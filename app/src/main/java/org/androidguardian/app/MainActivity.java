@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
    add(card,on?"Habilitado — conexão não verificada":"Desabilitado",16,on?0xff60a5fa:0xffcbd5e1);
    add(card,info.packageName,12,0xffcbd5e1);
   }
+  Button about=new Button(this);about.setText("Sobre o aplicativo");about.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Android Guardian").setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!").setPositiveButton("Fechar",null).show());l.addView(about);
   for(String n:new String[]{"Guardian Battery","Guardian Shield","Guardian Cleaner","Guardian Manager","Guardian AI"})add(l,n+" — em desenvolvimento",20,0xff60a5fa);
  }
  private void add(LinearLayout l,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(4),dp(6),dp(4),dp(6));l.addView(t);}
