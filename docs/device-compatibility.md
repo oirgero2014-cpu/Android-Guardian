@@ -1,0 +1,2 @@
+# Compatibilidade
+Android 14 (API 34) ou superior. POCO X6 Pro é aparelho inicial de testes, não requisito. Usar APIs públicas e detecção de capacidades em tempo de execução; recursos privilegiados opcionais. Não presumir disponibilidade de comandos específicos Xiaomi em outras marcas. Testar Android 14, 15 e 16 em diferentes fabricantes, incluindo Samsung, Motorola, Pixel, Xiaomi e outros. Versões futuras exigem validação. Informar recursos indisponíveis sem falhas ou alterações automáticas inseguras.
