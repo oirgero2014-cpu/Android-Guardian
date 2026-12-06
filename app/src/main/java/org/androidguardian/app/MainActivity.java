@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class MainActivity extends Activity {
+ private String serviceKey(AccessibilityServiceInfo s){ServiceInfo i=s.getResolveInfo().serviceInfo;return new android.content.ComponentName(i.packageName,i.name).flattenToString();}
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  @Override public void onCreate(Bundle b){super.onCreate(b);}
  @Override public void onResume(){super.onResume();render();}
@@ -30,7 +31,7 @@ public class MainActivity extends Activity {
   add(l,"Guardian Watch",24,0xff4ade80);
   AccessibilityManager m=getSystemService(AccessibilityManager.class);
   Set<String> enabled=new HashSet<>();
-  for(AccessibilityServiceInfo s:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) enabled.add(s.getId());
+  for(AccessibilityServiceInfo s:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) enabled.add(serviceKey(s));
   java.util.List<AccessibilityServiceInfo> installed=m.getInstalledAccessibilityServiceList();
   add(l,"Habilitados: "+enabled.size()+" | Detectados: "+installed.size(),18,Color.WHITE);
   add(l,"A consulta não confirma conexão ativa.",14,0xffcbd5e1);
@@ -45,7 +46,7 @@ public class MainActivity extends Activity {
    ImageView icon=new ImageView(this);icon.setImageDrawable(info.applicationInfo.loadIcon(getPackageManager()));icon.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);heading.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
    add(heading,info.applicationInfo.loadLabel(getPackageManager()).toString(),18,Color.WHITE);
    add(card,s.getResolveInfo().loadLabel(getPackageManager()).toString(),14,0xffcbd5e1);
-   boolean on=enabled.contains(s.getId());
+   boolean on=enabled.contains(serviceKey(s));
    add(card,on?"Habilitado — conexão não verificada":"Desabilitado",16,on?0xff60a5fa:0xffcbd5e1);
    add(card,info.packageName,12,0xffcbd5e1);
   }
