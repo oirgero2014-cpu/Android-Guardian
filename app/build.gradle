@@ -1,0 +1,4 @@
+plugins { id 'com.android.application' }
+android { namespace 'org.androidguardian.app'; compileSdk 36
+ defaultConfig { applicationId 'org.androidguardian.app'; minSdk 26; targetSdk 36; versionCode 1; versionName '0.1.0-dev' }
+}
