@@ -35,6 +35,10 @@ public class MainActivity extends Activity {
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
+ private int filter=0;
+ private TextView monitorLabel;
+ private Button monitorButton;
+ private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
      new ComponentName("org.androidguardian.app",GuardianDiagnostics.class.getName()))
      .daemon(false).processNameSuffix("guardian_diagnostics").version(2);
@@ -70,7 +74,8 @@ public class MainActivity extends Activity {
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
  }
- @Override public void onResume(){super.onResume();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();}
+ @Override public void onResume(){super.onResume();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
+ @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
@@ -122,23 +127,38 @@ public class MainActivity extends Activity {
    if(advanced!=null)recordDiagnostic(advanced);
    render();
  }
- private void recordDiagnostic(WatchSnapshot snapshot){
-   StringBuilder broken=new StringBuilder();
-   for(String component:snapshot.enabledComponents()){
-     if(snapshot.status(component)==WatchStatus.State.INTERRUPTED){
-       if(broken.length()>0)broken.append(", ");
-       broken.append(component);
-     }
+ private void recordDiagnostic(WatchSnapshot snapshot){ DiagnosticHistory.record(this,"Manual",snapshot); }
+ private void updateMonitorUi(){
+   if(monitorLabel!=null)monitorLabel.setText(GuardianMonitorService.summary);
+   if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
+ }
+ private void toggleMonitor(){
+   if(GuardianMonitorService.active){
+     stopService(new Intent(this,GuardianMonitorService.class));return;
    }
-   String entry=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date())+
-     " — "+snapshot.enabledComponents().size()+" habilitados; "+
-     (broken.length()==0?"nenhuma falha registrada":("falhas: "+broken));
-   android.content.SharedPreferences prefs=getSharedPreferences("guardian_history",MODE_PRIVATE);
-   String old=prefs.getString("entries","");
-   String[] lines=(entry+"\n"+old).split("\n");
-   StringBuilder bounded=new StringBuilder();
-   for(int i=0;i<Math.min(lines.length,20);i++)bounded.append(lines[i]).append('\n');
-   prefs.edit().putString("entries",bounded.toString()).apply();
+   if(!GuardianMonitorService.canDiagnose()){
+     new AlertDialog.Builder(this).setTitle("Guardian Watch")
+       .setMessage("Primeiro execute o diagnóstico via Shizuku e autorize a consulta. O monitor não modifica permissões.")
+       .setPositiveButton("Diagnosticar",(d,w)->requestDiagnostic()).setNegativeButton("Cancelar",null).show();
+     return;
+   }
+   new AlertDialog.Builder(this).setTitle("Iniciar monitoramento?")
+     .setMessage("O Guardian consultará os serviços aproximadamente a cada minuto enquanto o Android permitir. Notificará novas falhas registradas, sem modificar permissões. Você pode parar a qualquer momento. O monitor não é garantido se o sistema encerrar o aplicativo.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Iniciar",(d,w)->{
+       if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+         requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},43);
+       else startMonitor();
+     }).show();
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+   super.onRequestPermissionsResult(request,permissions,results);
+   if(request==43 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)startMonitor();
+   else if(request==43)Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
+ }
+ private void startMonitor(){
+   if(!GuardianMonitorService.canDiagnose()){Toast.makeText(this,"Shizuku indisponível.",Toast.LENGTH_LONG).show();return;}
+   try{startForegroundService(new Intent(this,GuardianMonitorService.class));}
+   catch(RuntimeException e){Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();}
  }
  private void showHistory(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_history",MODE_PRIVATE);
@@ -198,13 +218,34 @@ public class MainActivity extends Activity {
    Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending);
    button(l,"Configurações de acessibilidade",this::openAccessibility);
    button(l,"Histórico de diagnósticos",this::showHistory);
-   int failures=0;
+   add(l,"Monitoramento em segundo plano",18,GREEN);
+   monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
+   monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
+   updateMonitorUi();
+   add(l,"Filtrar serviços",16,Color.WHITE);
+   Spinner spinner=new Spinner(this);
+   ArrayAdapter<String> filters=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
+     new String[]{"Todos","Habilitados","Falhas registradas","Desabilitados","Estado desconhecido"});
+   filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+   spinner.setAdapter(filters);l.addView(spinner);spinner.setSelection(filter,false);
+   spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+     @Override public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int position,long id){
+       if(filter!=position){filter=position;render();}
+     }
+     @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
+   });
+   int failures=0, visible=0;
    for(String component:all){
      AccessibilityServiceInfo service=installed.get(component);
      WatchStatus.State state=advanced!=null?advanced.status(component,api.contains(component)):
           WatchStatus.classify(configured==null?(api.contains(component)?Boolean.TRUE:null):configured.contains(component),
           api.contains(component)?Boolean.TRUE:null,null,null);
      if(state==WatchStatus.State.INTERRUPTED)failures++;
+     if(filter==1 && (state==WatchStatus.State.DISABLED || state==WatchStatus.State.UNKNOWN))continue;
+     if(filter==2 && state!=WatchStatus.State.INTERRUPTED)continue;
+     if(filter==3 && state!=WatchStatus.State.DISABLED)continue;
+     if(filter==4 && state!=WatchStatus.State.UNKNOWN)continue;
+     visible++;
      LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(8),dp(12),dp(8));
      GradientDrawable bg=new GradientDrawable();bg.setColor(0xff1f2937);bg.setCornerRadius(dp(12));card.setBackground(bg);
      LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(8),0,0);l.addView(card,cp);
@@ -228,6 +269,7 @@ public class MainActivity extends Activity {
          .setNegativeButton("Cancelar",null).setPositiveButton("Abrir configurações",(d,w)->openAccessibility()).show());
      }
    }
+   if(visible==0)add(l,"Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?0xfffca5a5:GREEN);
    button(l,"Sobre o aplicativo",()->new AlertDialog.Builder(this).setTitle("Android Guardian")
     .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
