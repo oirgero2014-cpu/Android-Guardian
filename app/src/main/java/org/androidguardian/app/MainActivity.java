@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
  private int filter=0;
  private TextView monitorLabel;
  private Button monitorButton;
+ private Button reviewButton;
  private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
      new ComponentName("org.androidguardian.app",GuardianDiagnostics.class.getName()))
@@ -129,7 +130,19 @@ public class MainActivity extends Activity {
  }
  private void recordDiagnostic(WatchSnapshot snapshot){ DiagnosticHistory.record(this,"Manual",snapshot); }
  private void updateMonitorUi(){
-   if(monitorLabel!=null)monitorLabel.setText(GuardianMonitorService.summary);
+   if(monitorLabel!=null){
+     boolean running=GuardianMonitorService.active;
+     String status=GuardianMonitorService.summary;
+     if(running){
+       long age=MonitorFreshness.ageSeconds(GuardianMonitorService.lastSuccessfulReading,android.os.SystemClock.elapsedRealtime());
+       if(age<0)status+="\nAguardando primeira consulta válida.";
+       else if(MonitorFreshness.isStale(age))status+="\nDados desatualizados (há "+age+" s). Não presumir proteção.";
+       else status+="\nÚltima consulta válida há "+age+" s.";
+       monitorLabel.setTextColor(age<0 || MonitorFreshness.isStale(age)?0xfffbbf24:SUB);
+     }else monitorLabel.setTextColor(SUB);
+     monitorLabel.setText(status);
+   }
+   if(reviewButton!=null)reviewButton.setEnabled(!pending);
    if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
  }
  private void toggleMonitor(){
@@ -221,6 +234,7 @@ public class MainActivity extends Activity {
    add(l,"Monitoramento em segundo plano",18,GREEN);
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
+   reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
    updateMonitorUi();
    add(l,"Filtrar serviços",16,Color.WHITE);
    Spinner spinner=new Spinner(this);
@@ -269,7 +283,9 @@ public class MainActivity extends Activity {
          .setNegativeButton("Cancelar",null).setPositiveButton("Abrir configurações",(d,w)->openAccessibility()).show());
      }
    }
-   if(visible==0)add(l,"Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
+   if(visible==0)add(l,filter==2 && advanced!=null?
+       "Nenhuma falha registrada nesta consulta avançada. Isso não confirma o funcionamento individual.":
+       "Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?0xfffca5a5:GREEN);
    button(l,"Sobre o aplicativo",()->new AlertDialog.Builder(this).setTitle("Android Guardian")
     .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")

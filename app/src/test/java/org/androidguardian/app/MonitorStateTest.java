@@ -24,6 +24,16 @@ public class MonitorStateTest {
         assertFalse(state.accept(WatchSnapshot.parse("")).known);
         assertTrue(state.accept(sample(true)).newlyFailed.isEmpty());
     }
+    @Test public void enabledChangesAreRecordedWithoutFailureAlert() {
+        MonitorState state=new MonitorState();
+        state.accept(sample(false));
+        WatchSnapshot empty=WatchSnapshot.parse("Enabled services:{}\nBinding services:{}\nCrashed services:{}\n");
+        MonitorState.Result result=state.accept(empty);
+        assertTrue(result.changed);
+        assertTrue(result.newlyFailed.isEmpty());
+        assertFalse(state.accept(empty).changed);
+        assertTrue(state.accept(sample(false)).changed);
+    }
     @Test public void initialFailureAlerts() {
         assertTrue(new MonitorState().accept(sample(true)).newlyFailed.contains(GATOR));
     }

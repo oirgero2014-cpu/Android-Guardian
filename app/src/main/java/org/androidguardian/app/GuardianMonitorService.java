@@ -26,6 +26,7 @@ public final class GuardianMonitorService extends Service {
     private static final int ONGOING_ID = 301, ALERT_ID = 302;
     private static final long INTERVAL = 60_000L, TIMEOUT = 15_000L;
     static volatile boolean active;
+    static volatile long lastSuccessfulReading = -1L;
     static volatile String summary = "Monitoramento parado.";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -73,6 +74,8 @@ public final class GuardianMonitorService extends Service {
             summary = "Android não permitiu iniciar o monitoramento.";
             stopSelf(); return START_NOT_STICKY;
         }
+        lastSuccessfulReading = -1L;
+        summary = "Iniciando consulta…";
         active = true; sample();
         return START_NOT_STICKY;
     }
@@ -138,6 +141,7 @@ public final class GuardianMonitorService extends Service {
         MonitorState.Result result = state.accept(snapshot);
         if (!result.known) publish("Consulta indisponível — nenhuma falha presumida.");
         else {
+            lastSuccessfulReading = android.os.SystemClock.elapsedRealtime();
             if (result.changed) DiagnosticHistory.record(this, "Monitor", snapshot);
             String time = java.text.DateFormat.getTimeInstance().format(new java.util.Date());
             publish("Última consulta: " + time + " · " + snapshot.enabledComponents().size()
@@ -161,7 +165,7 @@ public final class GuardianMonitorService extends Service {
         if (old != null) try { Shizuku.unbindUserService(args, old, true); } catch (RuntimeException ignored) {}
     }
     @Override public void onDestroy() {
-        disposed = true; active = false;
+        disposed = true; active = false; lastSuccessfulReading = -1L;
         if (!summary.startsWith("Monitoramento interrompido") && !summary.startsWith("Monitoramento não iniciado")
             && !summary.startsWith("Android não permitiu")) summary = "Monitoramento parado.";
         handler.removeCallbacksAndMessages(null);

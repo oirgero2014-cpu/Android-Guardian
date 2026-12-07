@@ -8,3 +8,6 @@ Filtros de serviços habilitados, falhas, desabilitados e desconhecidos. A recup
 
 ## Validação de campo pendente
 No POCO X6 Pro: instalação, autorização de notificações, início e parada pelo aplicativo e notificação, consulta com tela apagada, falha natural, alerta único e recorrência após recuperação, perda do Shizuku, revogação de notificações, Doze, consumo de bateria. O Android pode atrasar ou interromper a execução; não promete proteção contínua 24 horas. A adequação para distribuição em lojas precisa ser avaliada antes de publicação oficial.
+
+## Evidência de campo — 7 de dezembro de 2026
+Vídeo de 54 s enviado pelo responsável do projeto, no POCO X6 Pro. A tela mostrou oito serviços habilitados e oito reportados pela API, consulta Shizuku concluída às 18:48:56, acesso às configurações (Gator ativado), histórico manual e confirmação de início do monitor. A primeira consulta do monitor às 18:49:20 registrou oito habilitados e zero falhas. O vídeo não cobre um ciclo completo de 60 s após o início, nem demonstra alerta real, parada, independência com tela apagada ou consumo.
