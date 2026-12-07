@@ -14,3 +14,6 @@ Histórico: agora registra também mudança no conjunto de serviços habilitados
 5. Parar monitor; confirmar indicação de parada e ausência da notificação persistente.
 
 Ainda pendente: teste de alertas com falha natural, consumo, comportamento após Doze e compatibilidade com outras versões Android.
+
+## Evidência de campo — 7 de dezembro de 2026
+Vídeo de 71,7 s enviado por Rogério, no POCO X6 Pro. A interface da 0.4 abriu com oito habilitados e oito reportados pela API. Solicitação de acesso Shizuku, histórico manual às 18:56:00 (zero falhas), primeiro diagnóstico do monitor às 18:56:28 (oito habilitados, zero falhas), idade de leitura avançando de 2 a 35 s; botão Revisar falhas agora levou ao filtro Falhas registradas, mensagem de nenhuma falha e consulta Shizuku concluída às 18:56:36. Sem travamentos aparentes no vídeo. Não foi observado um segundo ciclo do monitor, atraso acima de 120 s, falha real, parada, tela apagada ou consumo. A versão permanece experimental.
