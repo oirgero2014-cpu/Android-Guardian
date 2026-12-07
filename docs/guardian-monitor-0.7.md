@@ -1,0 +1,7 @@
+# Guardian 0.7.0-dev
+
+Após teste 0.6 no POCO, o relatório agora distingue callbacks recebidos de tela ligada/apagada, retorno à atividade, gatilhos antecipados, eventos que não precisaram iniciar consulta nova (tentativa recente ou ocupada), tentativas iniciais/periódicas, idade da leitura no último evento e atraso até a próxima leitura válida. A diferença de elapsedRealtime e uptimeMillis estima suspensão do sistema, não tempo de tela apagada. O contador de eventos não comprova entrega de todos os broadcasts nem o instante físico de despertar. Mantém a política de 60 s, sem sobreposição, alarmes exatos, wake locks ou reinício automático.
+
+Central de módulos com atalhos Watch, Battery, Shield e Recovery. Shield inicial: contagem de componentes de acessibilidade e leitores de notificações configurados quando legíveis, estado das notificações, sobreposição e exceção de bateria do próprio Guardian; atalhos às telas oficiais de configurações. Não acessa conteúdo de notificações, não altera permissões, não inventaria sobreposições de outros apps nem comprova funcionamento. Cleaner, Manager, AI planejados.
+
+Teste de campo: abrir Shield, verificar atalhos e retornar; iniciar Watch, bloquear por 10 min, desbloquear e abrir relatório sem reiniciar sessão; verificar eventos recebidos, idade e atraso. Testar Recovery e Battery sem alterações.

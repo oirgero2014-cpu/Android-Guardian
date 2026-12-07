@@ -208,10 +208,18 @@ public class MainActivity extends Activity {
    l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
    add(l,"Android Guardian",30,GREEN);
    add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
-   add(l,"Versão 0.6.0 • desenvolvimento",14,SUB);
-   add(l,"Módulos disponíveis",18,GREEN);
-   button(l,"Guardian Battery — diagnóstico da bateria",this::showBattery);
-   add(l,"Guardian Watch",24,GREEN);
+   add(l,"Versão 0.7.0 • desenvolvimento",14,SUB);
+   add(l,"Central de módulos",20,GREEN);
+   LinearLayout modules=new LinearLayout(this); modules.setOrientation(LinearLayout.VERTICAL); l.addView(modules);
+   TextView watchHeader=new TextView(this);
+   watchHeader.setText("Guardian Watch"); watchHeader.setTextColor(GREEN); watchHeader.setTextSize(24);
+   watchHeader.setPadding(dp(4),dp(12),dp(4),dp(6));
+   module(modules,"Guardian Watch","Monitoramento e diagnóstico",android.R.drawable.ic_menu_view,()->scroll.smoothScrollTo(0,watchHeader.getTop()));
+   module(modules,"Guardian Battery","Carga e temperatura",android.R.drawable.ic_menu_compass,this::showBattery);
+   module(modules,"Guardian Shield","Permissões especiais · inicial",android.R.drawable.ic_lock_lock,this::showShield);
+   module(modules,"Guardian Recovery","Revisão de falhas e recuperação assistida",android.R.drawable.ic_menu_rotate,()->{filter=2;requestDiagnostic();scroll.post(()->scroll.smoothScrollTo(0,watchHeader.getTop()));});
+   add(l,"Em desenvolvimento: Cleaner · Manager · AI",14,SUB);
+   l.addView(watchHeader);
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
    Set<String> api=new LinkedHashSet<>();
    Map<String,AccessibilityServiceInfo> installed=new LinkedHashMap<>();
@@ -297,9 +305,43 @@ public class MainActivity extends Activity {
    button(l,"Sobre o aplicativo",()->new AlertDialog.Builder(this).setTitle("Android Guardian")
     .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show());
-   add(l,"Próximos módulos",18,GREEN);
-   for(String n:new String[]{"Guardian Shield","Guardian Cleaner","Guardian Manager","Guardian AI"})add(l,n+" — planejado, ainda não disponível",16,SUB);
+
    scroll.post(()->{if(!destroyed)scroll.scrollTo(0,previous);});
+ }
+ private void module(LinearLayout parent,String title,String description,int image,Runnable action){
+   Button card=new Button(this);
+   card.setText(title+"\n"+description); card.setAllCaps(false); card.setTextSize(15);
+   card.setTextColor(Color.WHITE); card.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
+   card.setPadding(dp(14),dp(10),dp(14),dp(10)); card.setMinHeight(dp(64));
+   card.setCompoundDrawablesWithIntrinsicBounds(image,0,0,0); card.setCompoundDrawablePadding(dp(12));
+   GradientDrawable background=new GradientDrawable(); background.setColor(0xff273449); background.setCornerRadius(dp(12));
+   card.setBackground(background); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+   p.setMargins(0,dp(4),0,dp(4)); parent.addView(card,p); card.setOnClickListener(v->action.run());
+ }
+ private void showShield(){
+   Set<String> access=readSettings();
+   Set<String> listeners=null;
+   try { listeners=ServiceComponents.parseSetting(Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners")); }
+   catch(RuntimeException ignored) {}
+   android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
+   android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+   String text="Serviços de acessibilidade configurados: "+(access==null?"indisponível":access.size())
+       +"\nLeitores de notificações configurados: "+(listeners==null?"indisponível":listeners.size())
+       +"\n\nPermissões do próprio Guardian:"
+       +"\nNotificações: "+(nm==null?"indisponível":nm.areNotificationsEnabled()?"permitidas":"não permitidas")
+       +"\nSobreposição: "+(Settings.canDrawOverlays(this)?"permitida":"não permitida")
+       +"\nExceção à otimização de bateria: "+(power==null?"indisponível":power.isIgnoringBatteryOptimizations(getPackageName())?"sim":"não")
+       +"\n\nConsulta pontual. Não lê conteúdo de notificações, não altera permissões e não verifica funcionamento dos leitores. Sobreposição de outros apps: consulte as configurações do Android.";
+   new AlertDialog.Builder(this).setTitle("Guardian Shield — diagnóstico inicial").setMessage(text)
+       .setNegativeButton("Fechar",null).setPositiveButton("Configurações",(d,w)->shieldSettings()).show();
+ }
+ private void shieldSettings(){
+   String[] names={"Acessibilidade","Acesso a notificações","Sobreposição de apps","Acesso de uso","Otimização de bateria"};
+   String[] actions={Settings.ACTION_ACCESSIBILITY_SETTINGS,Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
+       Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Settings.ACTION_USAGE_ACCESS_SETTINGS,Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS};
+   new AlertDialog.Builder(this).setTitle("Permissões especiais — configurações do Android")
+       .setItems(names,(d,i)->{try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
+       .setNegativeButton("Cancelar",null).show();
  }
  private void showBattery(){
    android.os.PowerManager power=getSystemService(android.os.PowerManager.class);

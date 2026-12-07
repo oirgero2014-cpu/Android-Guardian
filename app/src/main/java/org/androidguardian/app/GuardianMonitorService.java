@@ -39,17 +39,19 @@ public final class GuardianMonitorService extends Service {
     private boolean disposed;
     private boolean wakeReceiverRegistered;
     private long lastAttempt = -1L;
-    private int wakeRefreshes;
+    private WakeTrace wakeTrace;
     private static GuardianMonitorService runningInstance;
     private final android.content.BroadcastReceiver wakeReceiver = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) catchUpIfDue();
+            if (!active || disposed || wakeTrace == null) return;
+            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) catchUpIfDue(true);
+            else if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) { wakeTrace.off(); persistReport(false); }
         }
     };
     private static SessionMetrics metrics;
     private static String sessionStarted;
     static final String REPORT_PREFS = "guardian_session";
-    private final Runnable tick = this::sample;
+    private final Runnable tick = () -> sample(false);
     private final Shizuku.OnBinderDeadListener dead = () -> handler.post(() -> {
         if (!active || disposed) return;
         handler.removeCallbacksAndMessages(null);
@@ -90,14 +92,17 @@ public final class GuardianMonitorService extends Service {
         lastSuccessfulReading = -1L;
         summary = "Iniciando consulta…";
         metrics = new SessionMetrics(android.os.SystemClock.elapsedRealtime());
+        wakeTrace = new WakeTrace(android.os.SystemClock.elapsedRealtime(), android.os.SystemClock.uptimeMillis());
         sessionStarted = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
         active = true;
         runningInstance = this;
         try {
-            registerReceiver(wakeReceiver, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON), RECEIVER_NOT_EXPORTED);
+            android.content.IntentFilter screenEvents = new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);
+            screenEvents.addAction(Intent.ACTION_SCREEN_OFF);
+            registerReceiver(wakeReceiver, screenEvents, RECEIVER_NOT_EXPORTED);
             wakeReceiverRegistered = true;
         } catch (RuntimeException ignored) { /* Opening the activity still provides a catch-up opportunity. */ }
-        persistReport(false); sample();
+        persistReport(false); sample(false);
         return START_NOT_STICKY;
     }
     private Notification ongoing(String message) {
@@ -124,17 +129,20 @@ public final class GuardianMonitorService extends Service {
     }
     static void onActivityResumed() {
         GuardianMonitorService service = runningInstance;
-        if (service != null) service.catchUpIfDue();
+        if (service != null) service.catchUpIfDue(false);
     }
-    private void catchUpIfDue() {
-        if (!WakeRefreshPolicy.shouldRefresh(active && !disposed, connection != null,
-            lastAttempt, android.os.SystemClock.elapsedRealtime(), INTERVAL)) return;
-        wakeRefreshes++;
+    private void catchUpIfDue(boolean screen) {
+        if (!active || disposed || wakeTrace == null) return;
+        boolean due = wakeTrace.event(screen, connection != null, lastAttempt, lastSuccessfulReading,
+            android.os.SystemClock.elapsedRealtime(), INTERVAL);
+        persistReport(false);
+        if (!due) return;
         summary = "Retomando consulta após repouso ou retorno ao app…";
-        sample();
+        sample(true);
     }
-    private void sample() {
+    private void sample(boolean triggered) {
         if (!active || disposed || connection != null) return;
+        if (!triggered) wakeTrace.normalAttempt();
         handler.removeCallbacks(tick);
         lastAttempt = android.os.SystemClock.elapsedRealtime();
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -192,7 +200,9 @@ public final class GuardianMonitorService extends Service {
     private void recordSample(boolean known) {
         if (metrics == null) return;
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
-        metrics.record(known, power != null && !power.isInteractive(), android.os.SystemClock.elapsedRealtime());
+        long now = android.os.SystemClock.elapsedRealtime();
+        metrics.record(known, power != null && !power.isInteractive(), now);
+        if (known && wakeTrace != null) wakeTrace.valid(now);
         persistReport(false);
     }
     private static String reportText(long now) {
@@ -202,8 +212,22 @@ public final class GuardianMonitorService extends Service {
             + "\nConsultas indisponíveis: " + metrics.unavailable()
             + "\nVálidas com aparelho não interativo: " + metrics.nonInteractive()
             + "\nMaior intervalo sem leitura válida: " + metrics.maxObservedGapSeconds(now) + " s"
-            + "\nConsultas antecipadas ao despertar/retornar: " + (runningInstance == null ? 0 : runningInstance.wakeRefreshes)
+            + (runningInstance == null ? "" : runningInstance.wakeReport(now))
             + "\n\nNão interativo indica repouso ou suspensão do aparelho. Não prova que a tela esteve apagada durante todo o intervalo. Os dados não garantem funcionamento contínuo.";
+    }
+    private String wakeReport(long now) {
+        if (wakeTrace == null) return "";
+        return "\n\nDiagnóstico de retomada (0.7)"
+            + "\nReceptor de tela: " + (wakeReceiverRegistered ? "registrado" : "indisponível")
+            + "\nEventos recebidos: tela ligada " + wakeTrace.screenOn + " / apagada " + wakeTrace.screenOff
+            + "\nRetornos à atividade: " + wakeTrace.resumed
+            + "\nGatilhos de consulta antecipada: " + wakeTrace.triggered
+            + "\nEventos sem nova consulta: recente " + wakeTrace.recent + " / ocupada " + wakeTrace.busy
+            + "\nTentativas iniciais/periódicas: " + wakeTrace.scheduled
+            + "\nIdade da última leitura válida no último evento: " + (wakeTrace.ageAtEvent < 0 ? "indisponível" : wakeTrace.ageAtEvent/1000 + " s")
+            + "\nDo último evento recebido à próxima leitura válida: " + (wakeTrace.delay < 0 ? "não observada" : wakeTrace.delay/1000 + " s")
+            + "\nSuspensão estimada pelos relógios: " + wakeTrace.suspendedMillis(now, android.os.SystemClock.uptimeMillis())/1000 + " s"
+            + "\nEventos recebidos não medem o instante físico de despertar; suspensão não equivale a tempo de tela apagada.";
     }
     private void persistReport(boolean ended) {
         if (metrics == null) return;
