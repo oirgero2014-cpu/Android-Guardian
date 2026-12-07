@@ -1,0 +1,3 @@
+# Desenvolvimento colaborativo
+
+Preservar Android 14+, suporte multimarcas, autoria de Rogério dos Santos, identidade visual e escopo aprovado. Organizar frentes independentes: interface, Watch, integração Shizuku/ADB/root opcional, Battery, Shield, Cleaner, Manager, AI local, idiomas e qualidade. Priorizar Watch e integração. Cada contribuição deve usar branch própria, revisão de código, testes e compilação CI antes de integrar. Não contornar consentimento ou proteções Android. Reutilizar bibliotecas confiáveis após revisão de licença e segurança. Convidar colaboradores voluntários por meio do GitHub; nenhuma frente é considerada atribuída até confirmação de um colaborador. Não publicar APK oficial antes de validação e assinatura.
