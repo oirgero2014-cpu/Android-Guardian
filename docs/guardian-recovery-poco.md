@@ -14,3 +14,14 @@ A inicialização direta da atividade recuperou o processo, mas não o vínculo;
 
 ## Próximos marcos
 Validar APK no aparelho, autorização Shizuku-Next, contagem (inclusive serviços sem feedback), falha e retorno, usuários secundários e fabricantes variados. Investigar identificação de componentes vinculados sem adivinhar por rótulos. Só após isso avaliar reconexão seletiva automatizada com consentimento individual, proteção contra alterações concorrentes, revogação intencional, interrupção no meio da operação e tentativas limitadas. Avaliar notificação e monitoramento em segundo plano com as restrições da plataforma. Não ocultar permissões de aplicativos de segurança nem prometer que o sistema não encerrará processos.
+
+## Validação no aparelho — versão 0.2.0-dev, 07/12/2026
+
+Vídeo de campo de 56 segundos, às 18h29 (horário de Brasília), no POCO X6 Pro:
+- Aplicativo abriu e exibiu 8 componentes habilitados e 8 reportados pela API.
+- Consulta avançada via Shizuku terminou às 18:29:41, sem falhas registradas no histórico local.
+- Acesso às configurações de acessibilidade e retorno ao aplicativo funcionaram.
+- Histórico local apresentou a consulta efetuada; os itens Gator, Shizuku-Next, Smart Launcher Gestures, Volume++ e Circle To Search aparecem na lista.
+- Nenhum travamento visível na gravação.
+
+Resultado: validação positiva da consulta básica e da consulta Shizuku nesse aparelho. A contagem convergiu nesta amostra; isso não comprova saúde funcional individual, monitoramento contínuo, detecção de uma nova falha pelo APK nem recuperação automática. Próximo teste: aguardar uma falha natural, executar diagnóstico e verificar identificação e recuperação assistida sem desabilitar outros serviços.
