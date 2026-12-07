@@ -37,6 +37,15 @@ public final class GuardianMonitorService extends Service {
     private NotificationManager notifications;
     private ServiceConnection connection;
     private boolean disposed;
+    private boolean wakeReceiverRegistered;
+    private long lastAttempt = -1L;
+    private int wakeRefreshes;
+    private static GuardianMonitorService runningInstance;
+    private final android.content.BroadcastReceiver wakeReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) catchUpIfDue();
+        }
+    };
     private static SessionMetrics metrics;
     private static String sessionStarted;
     static final String REPORT_PREFS = "guardian_session";
@@ -82,7 +91,13 @@ public final class GuardianMonitorService extends Service {
         summary = "Iniciando consulta…";
         metrics = new SessionMetrics(android.os.SystemClock.elapsedRealtime());
         sessionStarted = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
-        active = true; persistReport(false); sample();
+        active = true;
+        runningInstance = this;
+        try {
+            registerReceiver(wakeReceiver, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON), RECEIVER_NOT_EXPORTED);
+            wakeReceiverRegistered = true;
+        } catch (RuntimeException ignored) { /* Opening the activity still provides a catch-up opportunity. */ }
+        persistReport(false); sample();
         return START_NOT_STICKY;
     }
     private Notification ongoing(String message) {
@@ -107,8 +122,21 @@ public final class GuardianMonitorService extends Service {
     private void schedule() {
         if (active && !disposed) { handler.removeCallbacks(tick); handler.postDelayed(tick, INTERVAL); }
     }
+    static void onActivityResumed() {
+        GuardianMonitorService service = runningInstance;
+        if (service != null) service.catchUpIfDue();
+    }
+    private void catchUpIfDue() {
+        if (!WakeRefreshPolicy.shouldRefresh(active && !disposed, connection != null,
+            lastAttempt, android.os.SystemClock.elapsedRealtime(), INTERVAL)) return;
+        wakeRefreshes++;
+        summary = "Retomando consulta após repouso ou retorno ao app…";
+        sample();
+    }
     private void sample() {
         if (!active || disposed || connection != null) return;
+        handler.removeCallbacks(tick);
+        lastAttempt = android.os.SystemClock.elapsedRealtime();
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             || !notifications.areNotificationsEnabled()) {
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
@@ -174,6 +202,7 @@ public final class GuardianMonitorService extends Service {
             + "\nConsultas indisponíveis: " + metrics.unavailable()
             + "\nVálidas com aparelho não interativo: " + metrics.nonInteractive()
             + "\nMaior intervalo sem leitura válida: " + metrics.maxObservedGapSeconds(now) + " s"
+            + "\nConsultas antecipadas ao despertar/retornar: " + (runningInstance == null ? 0 : runningInstance.wakeRefreshes)
             + "\n\nNão interativo indica repouso ou suspensão do aparelho. Não prova que a tela esteve apagada durante todo o intervalo. Os dados não garantem funcionamento contínuo.";
     }
     private void persistReport(boolean ended) {
@@ -203,6 +232,8 @@ public final class GuardianMonitorService extends Service {
     }
     @Override public void onDestroy() {
         if (active) persistReport(true);
+        if (wakeReceiverRegistered) { unregisterReceiver(wakeReceiver); wakeReceiverRegistered = false; }
+        if (runningInstance == this) runningInstance = null;
         metrics = null;
         disposed = true; active = false; lastSuccessfulReading = -1L;
         if (!summary.startsWith("Monitoramento interrompido") && !summary.startsWith("Monitoramento não iniciado")

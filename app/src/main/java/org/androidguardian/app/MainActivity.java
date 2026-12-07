@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
  }
- @Override public void onResume(){super.onResume();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
+ @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
@@ -208,6 +208,9 @@ public class MainActivity extends Activity {
    l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
    add(l,"Android Guardian",30,GREEN);
    add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
+   add(l,"Versão 0.6.0 • desenvolvimento",14,SUB);
+   add(l,"Módulos disponíveis",18,GREEN);
+   button(l,"Guardian Battery — diagnóstico da bateria",this::showBattery);
    add(l,"Guardian Watch",24,GREEN);
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
    Set<String> api=new LinkedHashSet<>();
@@ -294,8 +297,33 @@ public class MainActivity extends Activity {
    button(l,"Sobre o aplicativo",()->new AlertDialog.Builder(this).setTitle("Android Guardian")
     .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show());
-   for(String n:new String[]{"Guardian Battery","Guardian Shield","Guardian Cleaner","Guardian Manager","Guardian AI"})add(l,n+" — em desenvolvimento",20,BLUE);
+   add(l,"Próximos módulos",18,GREEN);
+   for(String n:new String[]{"Guardian Shield","Guardian Cleaner","Guardian Manager","Guardian AI"})add(l,n+" — planejado, ainda não disponível",16,SUB);
    scroll.post(()->{if(!destroyed)scroll.scrollTo(0,previous);});
+ }
+ private void showBattery(){
+   android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
+   Intent data=null;
+   try { data=registerReceiver(null,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED),RECEIVER_NOT_EXPORTED); }
+   catch(RuntimeException ignored) { /* Report unavailable instead of guessing. */ }
+   String level="Indisponível", charging="Indisponível", temp="Indisponível";
+   if(data!=null){
+     int l=data.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1);
+     int scale=data.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);
+     if(l>=0 && scale>0 && l<=scale)level=Math.round(100f*l/scale)+"%";
+     int status=data.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1);
+     switch(status){
+       case android.os.BatteryManager.BATTERY_STATUS_CHARGING: charging="Carregando";break;
+       case android.os.BatteryManager.BATTERY_STATUS_FULL: charging="Carga completa";break;
+       case android.os.BatteryManager.BATTERY_STATUS_DISCHARGING: charging="Descarregando";break;
+       case android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING: charging="Sem carregar";break;
+     }
+     if(data.hasExtra(android.os.BatteryManager.EXTRA_TEMPERATURE))temp=String.format(java.util.Locale.getDefault(),"%.1f °C",data.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,0)/10.0);
+   }
+   String saver=power==null?"Indisponível":power.isPowerSaveMode()?"Ativada":"Desativada";
+   new AlertDialog.Builder(this).setTitle("Guardian Battery — diagnóstico")
+     .setMessage("Carga atual: "+level+"\nEstado: "+charging+"\nTemperatura informada: "+temp+"\nEconomia de bateria: "+saver+"\n\nConsulta pontual, sem alterações. Não mede a saúde ou o consumo individual da bateria.")
+     .setPositiveButton("Fechar",null).show();
  }
  private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
  private Button button(LinearLayout l,String text,Runnable run){
