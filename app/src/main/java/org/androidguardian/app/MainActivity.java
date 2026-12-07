@@ -235,6 +235,10 @@ public class MainActivity extends Activity {
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
    reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
+   button(l,"Relatório de estabilidade",()->new AlertDialog.Builder(this)
+     .setTitle("Guardian Watch — estabilidade")
+     .setMessage(GuardianMonitorService.sessionReport(this))
+     .setPositiveButton("Fechar",null).show());
    updateMonitorUi();
    add(l,"Filtrar serviços",16,Color.WHITE);
    Spinner spinner=new Spinner(this);

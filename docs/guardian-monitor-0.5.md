@@ -1,0 +1,4 @@
+# Guardian Watch — 0.5.0-dev
+Relatório local da sessão do monitor: duração observada, consultas válidas e indisponíveis, consultas válidas concluídas com aparelho não interativo (PowerManager.isInteractive), maior período sem consulta válida desde o início. O estado não interativo não equivale exatamente ao estado físico da tela. Tempos monotônicos incluem suspensão. Última sessão fica salva localmente; se o processo desaparecer sem encerramento registrado, mostra último registro, não uma sessão concluída. Nova sessão substitui o relatório anterior; sem novos privilégios, wake locks ou restauração automática.
+
+Teste: iniciar monitor, esperar primeira consulta válida, apagar tela por 10 min, reabrir e tocar Relatório de estabilidade; anotar contagens/maior intervalo e parar monitor. O relatório atualizado permite verificar cobertura observada, mas não comprovam proteção contínua. Consumo e alertas reais ainda exigem teste de campo.

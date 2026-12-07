@@ -37,10 +37,14 @@ public final class GuardianMonitorService extends Service {
     private NotificationManager notifications;
     private ServiceConnection connection;
     private boolean disposed;
+    private static SessionMetrics metrics;
+    private static String sessionStarted;
+    static final String REPORT_PREFS = "guardian_session";
     private final Runnable tick = this::sample;
     private final Shizuku.OnBinderDeadListener dead = () -> handler.post(() -> {
         if (!active || disposed) return;
         handler.removeCallbacksAndMessages(null);
+        if (connection != null) recordSample(false);
         disconnect();
         publish("Shizuku desconectado — diagnóstico indisponível.");
         schedule();
@@ -76,7 +80,9 @@ public final class GuardianMonitorService extends Service {
         }
         lastSuccessfulReading = -1L;
         summary = "Iniciando consulta…";
-        active = true; sample();
+        metrics = new SessionMetrics(android.os.SystemClock.elapsedRealtime());
+        sessionStarted = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
+        active = true; persistReport(false); sample();
         return START_NOT_STICKY;
     }
     private Notification ongoing(String message) {
@@ -107,7 +113,7 @@ public final class GuardianMonitorService extends Service {
             || !notifications.areNotificationsEnabled()) {
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
-        if (!canDiagnose()) { publish("Shizuku indisponível — aguardando acesso autorizado."); schedule(); return; }
+        if (!canDiagnose()) { recordSample(false); publish("Shizuku indisponível — aguardando acesso autorizado."); schedule(); return; }
         ServiceConnection request = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                 if (connection != this || disposed) return;
@@ -128,6 +134,7 @@ public final class GuardianMonitorService extends Service {
             handler.postDelayed(() -> {
                 if (connection == request && !disposed) {
                     disconnect();
+                    recordSample(false);
                     summary = "Monitoramento interrompido: consulta excedeu o tempo limite.";
                     notifyAlert("Monitoramento interrompido", "Abra o Android Guardian para iniciar novamente.");
                     stopSelf();
@@ -139,6 +146,7 @@ public final class GuardianMonitorService extends Service {
         if (disposed || !active || connection != request) return;
         disconnect();
         MonitorState.Result result = state.accept(snapshot);
+        recordSample(result.known);
         if (!result.known) publish("Consulta indisponível — nenhuma falha presumida.");
         else {
             lastSuccessfulReading = android.os.SystemClock.elapsedRealtime();
@@ -153,6 +161,35 @@ public final class GuardianMonitorService extends Service {
         }
         schedule();
     }
+    private void recordSample(boolean known) {
+        if (metrics == null) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        metrics.record(known, power != null && !power.isInteractive(), android.os.SystemClock.elapsedRealtime());
+        persistReport(false);
+    }
+    private static String reportText(long now) {
+        return "Início: " + sessionStarted
+            + "\nDuração observada: " + metrics.elapsedSeconds(now) + " s"
+            + "\nConsultas válidas: " + metrics.valid()
+            + "\nConsultas indisponíveis: " + metrics.unavailable()
+            + "\nVálidas com aparelho não interativo: " + metrics.nonInteractive()
+            + "\nMaior intervalo sem leitura válida: " + metrics.maxObservedGapSeconds(now) + " s"
+            + "\n\nNão interativo indica repouso ou suspensão do aparelho. Não prova que a tela esteve apagada durante todo o intervalo. Os dados não garantem funcionamento contínuo.";
+    }
+    private void persistReport(boolean ended) {
+        if (metrics == null) return;
+        getSharedPreferences(REPORT_PREFS, MODE_PRIVATE).edit()
+            .putString("report", reportText(android.os.SystemClock.elapsedRealtime()))
+            .putBoolean("ended", ended).apply();
+    }
+    static String sessionReport(android.content.Context context) {
+        if (active && metrics != null) return "Sessão em andamento\n\n" + reportText(android.os.SystemClock.elapsedRealtime());
+        android.content.SharedPreferences prefs = context.getSharedPreferences(REPORT_PREFS, MODE_PRIVATE);
+        String saved = prefs.getString("report", "");
+        if (saved.isEmpty()) return "Nenhuma sessão registrada nesta versão.";
+        return (prefs.getBoolean("ended", false) ? "Última sessão encerrada" : "Último registro — encerramento não confirmado")
+            + "\n\n" + saved;
+    }
     private void notifyAlert(String title, String details) {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         notifications.notify(ALERT_ID, new Notification.Builder(this, ALERTS)
@@ -165,6 +202,8 @@ public final class GuardianMonitorService extends Service {
         if (old != null) try { Shizuku.unbindUserService(args, old, true); } catch (RuntimeException ignored) {}
     }
     @Override public void onDestroy() {
+        if (active) persistReport(true);
+        metrics = null;
         disposed = true; active = false; lastSuccessfulReading = -1L;
         if (!summary.startsWith("Monitoramento interrompido") && !summary.startsWith("Monitoramento não iniciado")
             && !summary.startsWith("Android não permitiu")) summary = "Monitoramento parado.";
