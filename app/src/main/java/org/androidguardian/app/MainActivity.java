@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
  }
  private void toggleMonitor(){
    if(GuardianMonitorService.active){
-     stopService(new Intent(this,GuardianMonitorService.class));return;
+     startService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.STOP));return;
    }
    if(!GuardianMonitorService.canDiagnose()){
      new AlertDialog.Builder(this).setTitle("Guardian Watch")
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
    l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
    add(l,"Android Guardian",30,GREEN);
    add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
-   add(l,"Versão 0.7.0 • desenvolvimento",14,SUB);
+   add(l,"Versão 0.8.0 • desenvolvimento",14,SUB);
    add(l,"Central de módulos",20,GREEN);
    LinearLayout modules=new LinearLayout(this); modules.setOrientation(LinearLayout.VERTICAL); l.addView(modules);
    TextView watchHeader=new TextView(this);

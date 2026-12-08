@@ -19,3 +19,7 @@ Sessão 20:34:12 terminou após 15 s (1 consulta válida); causa não confirmada
 ## Próxima validação
 
 Repouso de dez minutos sem encerrar monitoramento ou remover o aplicativo dos recentes; observar sessão, intervalos sem leitura, eventos de tela, leituras não interativas e eventual consulta antecipada ao retornar. Ainda não há evidência de recuperação automática após morte do processo.
+
+## Resultado do repouso prolongado
+
+Relatório às 21:20: mesma sessão (21:03:15), encerrada após 386 s. 3 consultas válidas, 1 indisponível, 2 não interativas, maior lacuna 208 s, 3 eventos de tela ligada e 4 de apagada, 4 tentativas periódicas, nenhum gatilho antecipado. A interrupção após a quarta tentativa é compatível com o caminho de timeout de 15 s da 0.7, mas a razão não foi registrada e não pode ser confirmada. Na 0.8, timeout passa a ser indisponibilidade recuperável, com retentativas limitadas em frequência, sem acumular leituras remotas simultâneas. O encerramento manual e a revogação de notificações continuam sendo respeitados. A retomada após morte do processo não é garantida.
