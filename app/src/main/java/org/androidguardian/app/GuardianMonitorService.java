@@ -23,7 +23,6 @@ import rikka.shizuku.Shizuku;
 public final class GuardianMonitorService extends Service {
     private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
     static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
-    static final String RESUME_EXTRA = "resumeAfterBoot";
     static final String STOP = "org.androidguardian.app.STOP_WATCH";
     private static final int ONGOING_ID = 301, ALERT_ID = 302;
     private static final long TIMEOUT = 15_000L;
@@ -86,6 +85,7 @@ public final class GuardianMonitorService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (STOP.equals(action)) {
             MonitorPreferences.setEnabled(this, false);
+            MonitorPreferences.recordStart(this, "Monitor parado pelo usuário.");
             if (active) stopReason = "solicitado pelo usuário";
             stopSelf(); return START_NOT_STICKY;
         }
@@ -94,9 +94,13 @@ public final class GuardianMonitorService extends Service {
             if (!active) stopSelf();
             return START_NOT_STICKY;
         }
-        if (active) return START_NOT_STICKY;
+        if (active) {
+            if (boot) MonitorPreferences.recordBoot(this, "Inicialização recebida: monitor já ativo.");
+            return START_NOT_STICKY;
+        }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED || !notifications.areNotificationsEnabled()) {
             summary = "Monitoramento não iniciado: permita notificações.";
+            MonitorPreferences.recordStart(this, summary);
             if (boot) GuardianBootReceiver.reportFailure(this, summary);
             stopSelf(); return START_NOT_STICKY;
         }
@@ -104,6 +108,7 @@ public final class GuardianMonitorService extends Service {
             startForeground(ONGOING_ID, ongoing("Iniciando consulta…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } catch (RuntimeException e) {
             summary = "Android não permitiu iniciar o monitoramento.";
+            MonitorPreferences.recordStart(this, summary);
             if (boot) GuardianBootReceiver.reportFailure(this, summary);
             stopSelf(); return START_NOT_STICKY;
         }
@@ -116,9 +121,7 @@ public final class GuardianMonitorService extends Service {
         basicMode = false;
         basicReadings = 0;
         runningInstance = this;
-        if (!boot && !MonitorPreferences.setEnabled(this, intent.getBooleanExtra(RESUME_EXTRA, false))) {
-            android.util.Log.w("GuardianMonitorService", "Não foi possível salvar preferência de retomada.");
-        }
+        MonitorPreferences.recordStart(this, boot ? "Serviço iniciado após reinicialização." : "Serviço iniciado pelo usuário.");
         if (boot) MonitorPreferences.recordBoot(this, "Monitor retomado após inicialização; aguardando consulta.");
         notifications.cancel(GuardianBootReceiver.STATUS_ID);
         try {

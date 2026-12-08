@@ -32,13 +32,13 @@ public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed;
- private boolean resumeAfterBoot;
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
  private int filter=0;
  private TextView monitorLabel;
  private Button monitorButton;
+ private Button bootButton;
  private Button reviewButton;
  private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
@@ -73,12 +73,10 @@ public class MainActivity extends Activity {
  };
  @Override public void onCreate(Bundle b){
    super.onCreate(b);
-   if(b!=null)resumeAfterBoot=b.getBoolean("resumeAfterBoot",false);
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
  }
  @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
- @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("resumeAfterBoot",resumeAfterBoot);}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
@@ -136,8 +134,9 @@ public class MainActivity extends Activity {
    if(monitorLabel!=null){
      boolean running=GuardianMonitorService.active;
      String status=GuardianMonitorService.summary;
-     if(!running)status+="\n"+MonitorPreferences.lastBoot(this);
-     status+="\nRetomada após reiniciar: "+(MonitorPreferences.enabled(this)?"autorizada":"desativada");
+     status+="\nRetomada após reiniciar: "+MonitorPreferences.authorization(this)
+       +"\nÚltima inicialização: "+MonitorPreferences.lastBoot(this)
+       +"\nÚltima tentativa de monitoramento: "+MonitorPreferences.lastStart(this);
      if(running){
        long age=MonitorFreshness.ageSeconds(GuardianMonitorService.lastSuccessfulReading,android.os.SystemClock.elapsedRealtime());
        if(age<0)status+="\nAguardando primeira consulta avançada válida.";
@@ -147,12 +146,13 @@ public class MainActivity extends Activity {
      }else monitorLabel.setTextColor(SUB);
      monitorLabel.setText(status);
    }
+   if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
    if(reviewButton!=null)reviewButton.setEnabled(!pending);
    if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
  }
  private void toggleMonitor(){
    if(GuardianMonitorService.active){
-     MonitorPreferences.setEnabled(this,false);
+     saveResumeChoice(false);
      startService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.STOP));return;
    }
    CheckBox resume=new CheckBox(this);
@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
      .setMessage("O Guardian consulta os serviços aproximadamente a cada minuto quando o Android permite. Sem Shizuku autorizado, mostra somente informações básicas, sem confirmar falhas. Você pode parar a qualquer momento. A retomada depende do sistema.")
      .setView(resume)
      .setNegativeButton("Cancelar",null).setPositiveButton("Iniciar",(d,w)->{
-       resumeAfterBoot=resume.isChecked();
+       if(!saveResumeChoice(resume.isChecked()))return;
        if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
          requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},43);
        else startMonitor();
@@ -171,12 +171,36 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
    super.onRequestPermissionsResult(request,permissions,results);
    if(request==43 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)startMonitor();
-   else if(request==43)Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
+   else if(request==43){
+     MonitorPreferences.recordStart(this,"Monitor não iniciado: notificações negadas.");
+     updateMonitorUi();Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
+   }
+ }
+ private boolean saveResumeChoice(boolean enable){
+   boolean saved=MonitorPreferences.setEnabled(this,enable);
+   updateMonitorUi();
+   if(!saved)Toast.makeText(this,"Não foi possível confirmar a gravação. Tente novamente.",Toast.LENGTH_LONG).show();
+   return saved;
+ }
+ private void toggleBootResume(){
+   if(MonitorPreferences.enabled(this)){
+     if(saveResumeChoice(false))Toast.makeText(this,"Retomada desativada.",Toast.LENGTH_SHORT).show();
+     return;
+   }
+   new AlertDialog.Builder(this).setTitle("Autorizar retomada automática?")
+     .setMessage("Após reiniciar e desbloquear o aparelho, o Guardian tentará iniciar o monitor visível, inclusive em modo básico se o Shizuku não estiver disponível. O sistema pode impedir a retomada. Você pode revogar aqui ou parar o monitor a qualquer momento.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Autorizar",(d,w)->{
+       if(saveResumeChoice(true))Toast.makeText(this,"Autorização de retomada salva.",Toast.LENGTH_SHORT).show();
+     }).show();
  }
  private void startMonitor(){
-   try{startForegroundService(new Intent(this,GuardianMonitorService.class)
-     .setAction(GuardianMonitorService.START).putExtra(GuardianMonitorService.RESUME_EXTRA,resumeAfterBoot));}
-   catch(RuntimeException e){Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();}
+   MonitorPreferences.recordStart(this,"Início solicitado pelo usuário.");
+   try{startForegroundService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.START));}
+   catch(RuntimeException e){
+     MonitorPreferences.recordStart(this,"Android não permitiu iniciar: "+e.getClass().getSimpleName());
+     Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();
+   }
+   updateMonitorUi();
  }
  private void showHistory(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_history",MODE_PRIVATE);
@@ -213,7 +237,7 @@ public class MainActivity extends Activity {
    l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
    add(l,"Android Guardian",30,GREEN);
    add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
-   add(l,"Versão 0.9.0 • desenvolvimento",14,SUB);
+   add(l,"Versão 0.9.1 • desenvolvimento",14,SUB);
    add(l,"Central de módulos",20,GREEN);
    LinearLayout modules=new LinearLayout(this); modules.setOrientation(LinearLayout.VERTICAL); l.addView(modules);
    TextView watchHeader=new TextView(this);
@@ -250,10 +274,7 @@ public class MainActivity extends Activity {
    add(l,"Monitoramento em segundo plano",18,GREEN);
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
-   button(l,"Desativar retomada automática",()->{
-     MonitorPreferences.setEnabled(this,false);updateMonitorUi();
-     Toast.makeText(this,"Retomada após reiniciar desativada.",Toast.LENGTH_SHORT).show();
-   });
+   bootButton=button(l,"Ativar retomada automática",this::toggleBootResume);
    reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
    button(l,"Relatório de estabilidade",()->new AlertDialog.Builder(this)
      .setTitle("Guardian Watch — estabilidade")

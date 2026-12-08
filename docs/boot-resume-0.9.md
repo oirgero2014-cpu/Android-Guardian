@@ -14,3 +14,10 @@
 4. Parar pelo botão da notificação, reiniciar e confirmar ausência de serviço.
 5. Repetir teste com opção desmarcada e com notificações revogadas. Não interpretar o resultado como garantia de continuidade durante Doze.
 6. Comparar bateria e latência com 0.8 usando sessões e condições semelhantes.
+
+## 0.9.1-dev — ajuste após teste de campo
+No teste real de 0.9.0, o receptor e a permissão estavam presentes, mas o serviço e o arquivo de preferência estavam ausentes. Não foi demonstrado bloqueio de boot pelo HyperOS.
+
+A autorização agora é gravada no momento da confirmação na atividade, não após o serviço entrar em primeiro plano. Há um botão independente para ativar/desativar a retomada, mesmo que o monitor esteja parado, e a tela mostra separadamente a autorização, o último evento de inicialização e a última tentativa de iniciar. O receptor registra também boot recebido sem autorização, sem iniciar nenhum serviço nesse caso. Parar mantém a revogação de retomada. Não se adiciona mecanismo para contornar force-stop, restrições do fabricante ou permissão de notificações.
+
+Teste de campo: ativar retomada explicitamente, conferir estado "autorizada", iniciar e reiniciar normalmente. Após desbloqueio, conferir notificação e último evento. Repetir com opção desativada. O teste depende de hardware real.

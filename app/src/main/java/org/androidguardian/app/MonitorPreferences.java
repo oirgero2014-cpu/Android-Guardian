@@ -3,20 +3,41 @@ package org.androidguardian.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Only explicit opt-in permits resuming after an ordinary reboot. */
+/** Explicit consent is stored independently of foreground service startup. */
 final class MonitorPreferences {
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("guardian_boot", Context.MODE_PRIVATE);
     }
-    static boolean enabled(Context context) { return prefs(context).getBoolean("resume", false); }
+    static Boolean choice(Context context) {
+        SharedPreferences p = prefs(context);
+        return p.contains("resume") ? p.getBoolean("resume", false) : null;
+    }
+    static boolean enabled(Context context) { return Boolean.TRUE.equals(choice(context)); }
+    static String authorization(Context context) {
+        return BootResumePolicy.authorizationLabel(choice(context));
+    }
     static boolean setEnabled(Context context, boolean enabled) {
-        return prefs(context).edit().putBoolean("resume", enabled).commit();
+        boolean saved = prefs(context).edit().putBoolean("resume", enabled).commit();
+        android.util.Log.i("GuardianMonitorService", "Autorização de retomada: " + enabled + ", gravação: " + saved);
+        return saved;
+    }
+    private static void record(Context context, String key, String tag, String status) {
+        android.util.Log.i(tag, status);
+        String time = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
+        if (!prefs(context).edit().putString(key, time + " — " + status).commit()) {
+            android.util.Log.w(tag, "Não foi possível persistir o diagnóstico.");
+        }
     }
     static void recordBoot(Context context, String status) {
-        android.util.Log.i("GuardianBootReceiver", status);
-        prefs(context).edit().putString("lastBoot", status).apply();
+        record(context, "lastBoot", "GuardianBootReceiver", status);
+    }
+    static void recordStart(Context context, String status) {
+        record(context, "lastStart", "GuardianMonitorService", status);
     }
     static String lastBoot(Context context) {
-        return prefs(context).getString("lastBoot", "Nenhuma retomada de inicialização registrada.");
+        return prefs(context).getString("lastBoot", "Nenhum evento registrado nesta instalação.");
+    }
+    static String lastStart(Context context) {
+        return prefs(context).getString("lastStart", "Nenhuma tentativa registrada.");
     }
 }

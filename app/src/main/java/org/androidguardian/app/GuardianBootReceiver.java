@@ -15,8 +15,14 @@ public final class GuardianBootReceiver extends BroadcastReceiver {
     private static final String CHANNEL = "guardian_boot_status";
     static final int STATUS_ID = 303;
     @Override public void onReceive(Context context, Intent intent) {
-        if (!BootResumePolicy.shouldResume(Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()),
-                MonitorPreferences.enabled(context))) return;
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+        BootResumePolicy.Decision decision = BootResumePolicy.decide(true, MonitorPreferences.choice(context));
+        if (decision != BootResumePolicy.Decision.RESUME) {
+            MonitorPreferences.recordBoot(context, decision == BootResumePolicy.Decision.NOT_CONFIGURED
+                ? "Inicialização recebida: retomada ainda não configurada."
+                : "Inicialização recebida: retomada desativada pelo usuário.");
+            return;
+        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 || manager == null || !manager.areNotificationsEnabled()) {
