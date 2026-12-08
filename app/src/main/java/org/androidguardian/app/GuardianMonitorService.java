@@ -243,6 +243,9 @@ public final class GuardianMonitorService extends Service {
             + "\nTentativas iniciais/periódicas: " + wakeTrace.scheduled
             + "\nIdade da última leitura válida no último evento: " + (wakeTrace.ageAtEvent < 0 ? "indisponível" : wakeTrace.ageAtEvent/1000 + " s")
             + "\nDo último evento recebido à próxima leitura válida: " + (wakeTrace.delay < 0 ? "não observada" : wakeTrace.delay/1000 + " s")
+            + "\nDa última tela ligada recebida à próxima leitura válida: " + (wakeTrace.screenOnDelay < 0 ? "não observada" : wakeTrace.screenOnDelay/1000 + " s")
+            + "\nMaior tempo observado após tela ligada: " + (wakeTrace.longestScreenOnDelay < 0 ? "não observado" : wakeTrace.longestScreenOnDelay/1000 + " s")
+            + "\nEventos de tela ligada com latência medida: " + wakeTrace.screenOnReadings + "/" + wakeTrace.screenOn
             + "\nSuspensão estimada pelos relógios: " + wakeTrace.suspendedMillis(now, android.os.SystemClock.uptimeMillis())/1000 + " s"
             + "\nEventos recebidos não medem o instante físico de despertar; suspensão não equivale a tempo de tela apagada.";
     }
