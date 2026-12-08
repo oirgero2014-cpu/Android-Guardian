@@ -143,7 +143,7 @@ public final class GuardianMonitorService extends Service {
             .addAction(new Notification.Action.Builder(null, "Parar", stop).build()).build();
     }
     private PendingIntent openApp() {
-        return PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class)
+        return PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class).setAction(MainActivity.OPEN_WATCH)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
