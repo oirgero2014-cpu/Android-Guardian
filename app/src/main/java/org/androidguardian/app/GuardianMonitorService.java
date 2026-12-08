@@ -19,9 +19,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import rikka.shizuku.Shizuku;
 
-/** User-started, read-only monitoring. No restart, wake lock or permission writes. */
+/** User-authorized, read-only monitoring. No wake lock or permission writes. */
 public final class GuardianMonitorService extends Service {
     private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
+    static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
+    static final String RESUME_EXTRA = "resumeAfterBoot";
     static final String STOP = "org.androidguardian.app.STOP_WATCH";
     private static final int ONGOING_ID = 301, ALERT_ID = 302;
     private static final long TIMEOUT = 15_000L;
@@ -37,6 +39,11 @@ public final class GuardianMonitorService extends Service {
     private NotificationManager notifications;
     private ServiceConnection connection;
     private boolean disposed;
+    private boolean basicMode;
+    private int basicReadings;
+    private final Shizuku.OnBinderReceivedListener received = () -> handler.post(() -> {
+        if (active && !disposed && basicMode && connection == null && !retry.readPending() && canDiagnose()) sample(false);
+    });
     private final MonitorRetryState retry = new MonitorRetryState();
     private String stopReason = "não identificado";
     private boolean wakeReceiverRegistered;
@@ -61,8 +68,7 @@ public final class GuardianMonitorService extends Service {
             disconnect();
             unavailable("Shizuku desconectado");
         } else {
-            publish("Shizuku desconectado — diagnóstico indisponível.");
-            schedule();
+            unavailable("Shizuku desconectado");
         }
     });
     static boolean canDiagnose() {
@@ -78,21 +84,31 @@ public final class GuardianMonitorService extends Service {
         notifications.createNotificationChannel(new NotificationChannel(ONGOING, "Guardian Watch", NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel(ALERTS, "Falhas de acessibilidade", NotificationManager.IMPORTANCE_DEFAULT));
         Shizuku.addBinderDeadListener(dead);
+        Shizuku.addBinderReceivedListener(received);
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || STOP.equals(intent.getAction())) {
-            if (active && STOP.equals(intent == null ? null : intent.getAction())) stopReason = "solicitado pelo usuário";
+        String action = intent == null ? null : intent.getAction();
+        if (STOP.equals(action)) {
+            MonitorPreferences.setEnabled(this, false);
+            if (active) stopReason = "solicitado pelo usuário";
             stopSelf(); return START_NOT_STICKY;
+        }
+        boolean boot = BOOT.equals(action);
+        if ((!boot && !START.equals(action)) || (boot && !MonitorPreferences.enabled(this))) {
+            if (!active) stopSelf();
+            return START_NOT_STICKY;
         }
         if (active) return START_NOT_STICKY;
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED || !notifications.areNotificationsEnabled()) {
             summary = "Monitoramento não iniciado: permita notificações.";
+            if (boot) GuardianBootReceiver.reportFailure(this, summary);
             stopSelf(); return START_NOT_STICKY;
         }
         try {
             startForeground(ONGOING_ID, ongoing("Iniciando consulta…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } catch (RuntimeException e) {
             summary = "Android não permitiu iniciar o monitoramento.";
+            if (boot) GuardianBootReceiver.reportFailure(this, summary);
             stopSelf(); return START_NOT_STICKY;
         }
         lastSuccessfulReading = -1L;
@@ -101,7 +117,14 @@ public final class GuardianMonitorService extends Service {
         wakeTrace = new WakeTrace(android.os.SystemClock.elapsedRealtime(), android.os.SystemClock.uptimeMillis());
         sessionStarted = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
         active = true;
+        basicMode = false;
+        basicReadings = 0;
         runningInstance = this;
+        if (!boot && !MonitorPreferences.setEnabled(this, intent.getBooleanExtra(RESUME_EXTRA, false))) {
+            android.util.Log.w("GuardianMonitorService", "Não foi possível salvar preferência de retomada.");
+        }
+        if (boot) MonitorPreferences.recordBoot(this, "Monitor retomado após inicialização; aguardando consulta.");
+        notifications.cancel(GuardianBootReceiver.STATUS_ID);
         try {
             android.content.IntentFilter screenEvents = new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);
             screenEvents.addAction(Intent.ACTION_SCREEN_OFF);
@@ -190,6 +213,7 @@ public final class GuardianMonitorService extends Service {
         if (!result.known) { unavailable("resposta indisponível ou inválida"); return; }
         else {
             retry.success();
+            basicMode = false;
             recordSample(true);
             lastSuccessfulReading = android.os.SystemClock.elapsedRealtime();
             if (result.changed) DiagnosticHistory.record(this, "Monitor", snapshot);
@@ -205,9 +229,26 @@ public final class GuardianMonitorService extends Service {
     }
     private void unavailable(String reason) {
         retry.failure(reason);
+        basicMode = true;
+        basicReadings++;
         recordSample(false);
-        publish("Consulta indisponível: " + reason + ". Nova tentativa em cerca de " + retry.delayMillis()/1000 + " s, se o Android permitir.");
+        publish(readBasic() + "\nDiagnóstico avançado indisponível: " + reason
+            + ". Nova tentativa em cerca de " + retry.delayMillis()/1000 + " s, se o Android permitir.");
         schedule();
+    }
+    private String readBasic() {
+        java.util.Set<String> configured = null;
+        Integer reported = null;
+        try {
+            configured = ServiceComponents.parseSetting(android.provider.Settings.Secure.getString(
+                getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES));
+        } catch (RuntimeException ignored) {}
+        try {
+            android.view.accessibility.AccessibilityManager manager = getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (manager != null) reported = manager.getEnabledAccessibilityServiceList(
+                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK).size();
+        } catch (RuntimeException ignored) {}
+        return BasicObservation.describe(configured, reported);
     }
     private void recordSample(boolean known) {
         if (metrics == null) return;
@@ -220,8 +261,8 @@ public final class GuardianMonitorService extends Service {
     private static String reportText(long now) {
         return "Início: " + sessionStarted
             + "\nDuração observada: " + metrics.elapsedSeconds(now) + " s"
-            + "\nConsultas válidas: " + metrics.valid()
-            + "\nConsultas indisponíveis: " + metrics.unavailable()
+            + "\nConsultas avançadas válidas: " + metrics.valid()
+            + "\nConsultas avançadas indisponíveis: " + metrics.unavailable()
             + "\nVálidas com aparelho não interativo: " + metrics.nonInteractive()
             + "\nMaior intervalo sem leitura válida: " + metrics.maxObservedGapSeconds(now) + " s"
             + (runningInstance == null ? "" : runningInstance.wakeReport(now))
@@ -229,7 +270,8 @@ public final class GuardianMonitorService extends Service {
     }
     private String wakeReport(long now) {
         if (wakeTrace == null) return "";
-        return "\n\nDiagnóstico de retomada (0.8)"
+        return "\n\nDiagnóstico de retomada (0.9)"
+            + "\nObservações básicas: " + basicReadings
             + "\nTempo limite excedido: " + retry.timeouts()
             + "\nConsultas indisponíveis consecutivas: " + retry.streak()
             + "\nÚltimo motivo de indisponibilidade: " + retry.lastReason()
@@ -283,7 +325,7 @@ public final class GuardianMonitorService extends Service {
         if (!summary.startsWith("Monitoramento interrompido") && !summary.startsWith("Monitoramento não iniciado")
             && !summary.startsWith("Android não permitiu")) summary = "Monitoramento parado.";
         handler.removeCallbacksAndMessages(null);
-        Shizuku.removeBinderDeadListener(dead); disconnect();
+        Shizuku.removeBinderDeadListener(dead); Shizuku.removeBinderReceivedListener(received); disconnect();
         worker.shutdownNow(); stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

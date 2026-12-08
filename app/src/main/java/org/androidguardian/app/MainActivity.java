@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed;
+ private boolean resumeAfterBoot;
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
@@ -72,10 +73,12 @@ public class MainActivity extends Activity {
  };
  @Override public void onCreate(Bundle b){
    super.onCreate(b);
+   if(b!=null)resumeAfterBoot=b.getBoolean("resumeAfterBoot",false);
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
  }
  @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
+ @Override public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("resumeAfterBoot",resumeAfterBoot);}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
@@ -133,11 +136,13 @@ public class MainActivity extends Activity {
    if(monitorLabel!=null){
      boolean running=GuardianMonitorService.active;
      String status=GuardianMonitorService.summary;
+     if(!running)status+="\n"+MonitorPreferences.lastBoot(this);
+     status+="\nRetomada após reiniciar: "+(MonitorPreferences.enabled(this)?"autorizada":"desativada");
      if(running){
        long age=MonitorFreshness.ageSeconds(GuardianMonitorService.lastSuccessfulReading,android.os.SystemClock.elapsedRealtime());
-       if(age<0)status+="\nAguardando primeira consulta válida.";
+       if(age<0)status+="\nAguardando primeira consulta avançada válida.";
        else if(MonitorFreshness.isStale(age))status+="\nDados desatualizados (há "+age+" s). Não presumir proteção.";
-       else status+="\nÚltima consulta válida há "+age+" s.";
+       else status+="\nÚltima consulta avançada válida há "+age+" s.";
        monitorLabel.setTextColor(age<0 || MonitorFreshness.isStale(age)?0xfffbbf24:SUB);
      }else monitorLabel.setTextColor(SUB);
      monitorLabel.setText(status);
@@ -147,17 +152,17 @@ public class MainActivity extends Activity {
  }
  private void toggleMonitor(){
    if(GuardianMonitorService.active){
+     MonitorPreferences.setEnabled(this,false);
      startService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.STOP));return;
    }
-   if(!GuardianMonitorService.canDiagnose()){
-     new AlertDialog.Builder(this).setTitle("Guardian Watch")
-       .setMessage("Primeiro execute o diagnóstico via Shizuku e autorize a consulta. O monitor não modifica permissões.")
-       .setPositiveButton("Diagnosticar",(d,w)->requestDiagnostic()).setNegativeButton("Cancelar",null).show();
-     return;
-   }
+   CheckBox resume=new CheckBox(this);
+   resume.setText("Retomar automaticamente após reiniciar o aparelho");
+   resume.setChecked(MonitorPreferences.enabled(this));
    new AlertDialog.Builder(this).setTitle("Iniciar monitoramento?")
-     .setMessage("O Guardian consultará os serviços aproximadamente a cada minuto enquanto o Android permitir. Notificará novas falhas registradas, sem modificar permissões. Você pode parar a qualquer momento. O monitor não é garantido se o sistema encerrar o aplicativo.")
+     .setMessage("O Guardian consulta os serviços aproximadamente a cada minuto quando o Android permite. Sem Shizuku autorizado, mostra somente informações básicas, sem confirmar falhas. Você pode parar a qualquer momento. A retomada depende do sistema.")
+     .setView(resume)
      .setNegativeButton("Cancelar",null).setPositiveButton("Iniciar",(d,w)->{
+       resumeAfterBoot=resume.isChecked();
        if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
          requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},43);
        else startMonitor();
@@ -169,8 +174,8 @@ public class MainActivity extends Activity {
    else if(request==43)Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
  }
  private void startMonitor(){
-   if(!GuardianMonitorService.canDiagnose()){Toast.makeText(this,"Shizuku indisponível.",Toast.LENGTH_LONG).show();return;}
-   try{startForegroundService(new Intent(this,GuardianMonitorService.class));}
+   try{startForegroundService(new Intent(this,GuardianMonitorService.class)
+     .setAction(GuardianMonitorService.START).putExtra(GuardianMonitorService.RESUME_EXTRA,resumeAfterBoot));}
    catch(RuntimeException e){Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();}
  }
  private void showHistory(){
@@ -208,7 +213,7 @@ public class MainActivity extends Activity {
    l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
    add(l,"Android Guardian",30,GREEN);
    add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
-   add(l,"Versão 0.8.0 • desenvolvimento",14,SUB);
+   add(l,"Versão 0.9.0 • desenvolvimento",14,SUB);
    add(l,"Central de módulos",20,GREEN);
    LinearLayout modules=new LinearLayout(this); modules.setOrientation(LinearLayout.VERTICAL); l.addView(modules);
    TextView watchHeader=new TextView(this);
@@ -245,6 +250,10 @@ public class MainActivity extends Activity {
    add(l,"Monitoramento em segundo plano",18,GREEN);
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
+   button(l,"Desativar retomada automática",()->{
+     MonitorPreferences.setEnabled(this,false);updateMonitorUi();
+     Toast.makeText(this,"Retomada após reiniciar desativada.",Toast.LENGTH_SHORT).show();
+   });
    reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
    button(l,"Relatório de estabilidade",()->new AlertDialog.Builder(this)
      .setTitle("Guardian Watch — estabilidade")
