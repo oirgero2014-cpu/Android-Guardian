@@ -41,10 +41,10 @@ public final class GuardianMonitorService extends Service {
     private boolean disposed;
     private boolean basicMode;
     private int basicReadings;
+    private final MonitorRetryState retry = new MonitorRetryState();
     private final Shizuku.OnBinderReceivedListener received = () -> handler.post(() -> {
         if (active && !disposed && basicMode && connection == null && !retry.readPending() && canDiagnose()) sample(false);
     });
-    private final MonitorRetryState retry = new MonitorRetryState();
     private String stopReason = "não identificado";
     private boolean wakeReceiverRegistered;
     private long lastAttempt = -1L;
@@ -64,12 +64,8 @@ public final class GuardianMonitorService extends Service {
     private final Shizuku.OnBinderDeadListener dead = () -> handler.post(() -> {
         if (!active || disposed) return;
         handler.removeCallbacks(tick);
-        if (connection != null) {
-            disconnect();
-            unavailable("Shizuku desconectado");
-        } else {
-            unavailable("Shizuku desconectado");
-        }
+        if (connection != null) disconnect();
+        unavailable("Shizuku desconectado");
     });
     static boolean canDiagnose() {
         try {
