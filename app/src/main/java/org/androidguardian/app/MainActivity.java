@@ -8,6 +8,11 @@ import android.os.Looper;
 import android.os.IBinder;
 import android.os.UserHandle;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.window.OnBackInvokedCallback;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.*;
 import android.view.accessibility.AccessibilityManager;
@@ -27,7 +32,13 @@ import java.util.concurrent.ExecutorService;
 import rikka.shizuku.Shizuku;
 
 public class MainActivity extends Activity {
- private static final int GREEN=0xff4ade80, SUB=0xffcbd5e1, BLUE=0xff60a5fa;
+ private static final int GREEN=0xff62f3a3, SUB=0xffb8ccc2, BLUE=0xff8fc5ff;
+ private static final int DARK=0xff08130f, GLASS=0xff142a22, BORDER=0xff355d49;
+ static final String OPEN_WATCH="org.androidguardian.app.OPEN_WATCH";
+ private GuardianNavigation.Screen page=GuardianNavigation.Screen.WELCOME;
+ private TextView homeStatus;
+ private boolean backRegistered;
+ private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
@@ -38,6 +49,7 @@ public class MainActivity extends Activity {
  private int filter=0;
  private TextView monitorLabel;
  private Button monitorButton;
+ private Button bootButton;
  private Button reviewButton;
  private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
@@ -72,13 +84,21 @@ public class MainActivity extends Activity {
  };
  @Override public void onCreate(Bundle b){
    super.onCreate(b);
+   page=GuardianNavigation.restore(b==null?null:b.getString("page"),OPEN_WATCH.equals(getIntent().getAction()));
+   if(OPEN_WATCH.equals(getIntent().getAction()))getIntent().setAction(null);
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
+ }
+ @Override protected void onSaveInstanceState(Bundle out){out.putString("page",page.name());super.onSaveInstanceState(out);}
+ @Override protected void onNewIntent(Intent intent){
+   super.onNewIntent(intent);setIntent(intent);
+   if(OPEN_WATCH.equals(intent.getAction())){intent.setAction(null);navigate(GuardianNavigation.Screen.WATCH);}
  }
  @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
+   if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
    Shizuku.removeBinderDeadListener(deadListener);
    unbindDiagnostic();worker.shutdownNow();super.onDestroy();
@@ -130,34 +150,43 @@ public class MainActivity extends Activity {
  }
  private void recordDiagnostic(WatchSnapshot snapshot){ DiagnosticHistory.record(this,"Manual",snapshot); }
  private void updateMonitorUi(){
+   if(homeStatus!=null){
+     boolean running=GuardianMonitorService.active;
+     homeStatus.setText(running?"Monitor em execução · consulte o Watch":"Monitor não está em execução · abra o Watch para iniciar");
+     homeStatus.setTextColor(running?GREEN:SUB);
+   }
    if(monitorLabel!=null){
      boolean running=GuardianMonitorService.active;
      String status=GuardianMonitorService.summary;
+     status+="\nRetomada após reiniciar: "+MonitorPreferences.authorization(this)
+       +"\nÚltima inicialização: "+MonitorPreferences.lastBoot(this)
+       +"\nÚltima tentativa de monitoramento: "+MonitorPreferences.lastStart(this);
      if(running){
        long age=MonitorFreshness.ageSeconds(GuardianMonitorService.lastSuccessfulReading,android.os.SystemClock.elapsedRealtime());
-       if(age<0)status+="\nAguardando primeira consulta válida.";
+       if(age<0)status+="\nAguardando primeira consulta avançada válida.";
        else if(MonitorFreshness.isStale(age))status+="\nDados desatualizados (há "+age+" s). Não presumir proteção.";
-       else status+="\nÚltima consulta válida há "+age+" s.";
+       else status+="\nÚltima consulta avançada válida há "+age+" s.";
        monitorLabel.setTextColor(age<0 || MonitorFreshness.isStale(age)?0xfffbbf24:SUB);
      }else monitorLabel.setTextColor(SUB);
      monitorLabel.setText(status);
    }
+   if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
    if(reviewButton!=null)reviewButton.setEnabled(!pending);
    if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
  }
  private void toggleMonitor(){
    if(GuardianMonitorService.active){
+     saveResumeChoice(false);
      startService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.STOP));return;
    }
-   if(!GuardianMonitorService.canDiagnose()){
-     new AlertDialog.Builder(this).setTitle("Guardian Watch")
-       .setMessage("Primeiro execute o diagnóstico via Shizuku e autorize a consulta. O monitor não modifica permissões.")
-       .setPositiveButton("Diagnosticar",(d,w)->requestDiagnostic()).setNegativeButton("Cancelar",null).show();
-     return;
-   }
+   CheckBox resume=new CheckBox(this);
+   resume.setText("Retomar automaticamente após reiniciar o aparelho");
+   resume.setChecked(MonitorPreferences.enabled(this));
    new AlertDialog.Builder(this).setTitle("Iniciar monitoramento?")
-     .setMessage("O Guardian consultará os serviços aproximadamente a cada minuto enquanto o Android permitir. Notificará novas falhas registradas, sem modificar permissões. Você pode parar a qualquer momento. O monitor não é garantido se o sistema encerrar o aplicativo.")
+     .setMessage("O Guardian consulta os serviços aproximadamente a cada minuto quando o Android permite. Sem Shizuku autorizado, mostra somente informações básicas, sem confirmar falhas. Você pode parar a qualquer momento. A retomada depende do sistema.")
+     .setView(resume)
      .setNegativeButton("Cancelar",null).setPositiveButton("Iniciar",(d,w)->{
+       if(!saveResumeChoice(resume.isChecked()))return;
        if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
          requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},43);
        else startMonitor();
@@ -166,12 +195,36 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
    super.onRequestPermissionsResult(request,permissions,results);
    if(request==43 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)startMonitor();
-   else if(request==43)Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
+   else if(request==43){
+     MonitorPreferences.recordStart(this,"Monitor não iniciado: notificações negadas.");
+     updateMonitorUi();Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
+   }
+ }
+ private boolean saveResumeChoice(boolean enable){
+   boolean saved=MonitorPreferences.setEnabled(this,enable);
+   updateMonitorUi();
+   if(!saved)Toast.makeText(this,"Não foi possível confirmar a gravação. Tente novamente.",Toast.LENGTH_LONG).show();
+   return saved;
+ }
+ private void toggleBootResume(){
+   if(MonitorPreferences.enabled(this)){
+     if(saveResumeChoice(false))Toast.makeText(this,"Retomada desativada.",Toast.LENGTH_SHORT).show();
+     return;
+   }
+   new AlertDialog.Builder(this).setTitle("Autorizar retomada automática?")
+     .setMessage("Após reiniciar e desbloquear o aparelho, o Guardian tentará iniciar o monitor visível, inclusive em modo básico se o Shizuku não estiver disponível. O sistema pode impedir a retomada. Você pode revogar aqui ou parar o monitor a qualquer momento.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Autorizar",(d,w)->{
+       if(saveResumeChoice(true))Toast.makeText(this,"Autorização de retomada salva.",Toast.LENGTH_SHORT).show();
+     }).show();
  }
  private void startMonitor(){
-   if(!GuardianMonitorService.canDiagnose()){Toast.makeText(this,"Shizuku indisponível.",Toast.LENGTH_LONG).show();return;}
-   try{startForegroundService(new Intent(this,GuardianMonitorService.class));}
-   catch(RuntimeException e){Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();}
+   MonitorPreferences.recordStart(this,"Início solicitado pelo usuário.");
+   try{startForegroundService(new Intent(this,GuardianMonitorService.class).setAction(GuardianMonitorService.START));}
+   catch(RuntimeException e){
+     MonitorPreferences.recordStart(this,"Android não permitiu iniciar: "+e.getClass().getSimpleName());
+     Toast.makeText(this,"Android não permitiu iniciar o monitor.",Toast.LENGTH_LONG).show();
+   }
+   updateMonitorUi();
  }
  private void showHistory(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_history",MODE_PRIVATE);
@@ -203,23 +256,19 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
-   scroll=new ScrollView(this);scroll.setFitsSystemWindows(true);scroll.setBackgroundColor(0xff111827);
-   LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
-   l.setPadding(dp(16),dp(24),dp(16),dp(24));scroll.addView(l);setContentView(scroll);
-   add(l,"Android Guardian",30,GREEN);
-   add(l,"Seu Android. Sua liberdade. Sua proteção.",16,Color.WHITE);
-   add(l,"Versão 0.8.0 • desenvolvimento",14,SUB);
-   add(l,"Central de módulos",20,GREEN);
-   LinearLayout modules=new LinearLayout(this); modules.setOrientation(LinearLayout.VERTICAL); l.addView(modules);
-   TextView watchHeader=new TextView(this);
-   watchHeader.setText("Guardian Watch"); watchHeader.setTextColor(GREEN); watchHeader.setTextSize(24);
-   watchHeader.setPadding(dp(4),dp(12),dp(4),dp(6));
-   module(modules,"Guardian Watch","Monitoramento e diagnóstico",android.R.drawable.ic_menu_view,()->scroll.smoothScrollTo(0,watchHeader.getTop()));
-   module(modules,"Guardian Battery","Carga e temperatura",android.R.drawable.ic_menu_compass,this::showBattery);
-   module(modules,"Guardian Shield","Permissões especiais · inicial",android.R.drawable.ic_lock_lock,this::showShield);
-   module(modules,"Guardian Recovery","Revisão de falhas e recuperação assistida",android.R.drawable.ic_menu_rotate,()->{filter=2;requestDiagnostic();scroll.post(()->scroll.smoothScrollTo(0,watchHeader.getTop()));});
-   add(l,"Em desenvolvimento: Cleaner · Manager · AI",14,SUB);
-   l.addView(watchHeader);
+   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null;
+   if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
+     getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+     backRegistered=true;
+   }else if(page==GuardianNavigation.Screen.WELCOME && backRegistered){
+     getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);backRegistered=false;
+   }
+   LinearLayout l=surface();
+   if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
+   if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
+   button(l,"‹  Central de módulos",()->navigate(GuardianNavigation.Screen.HOME));
+   add(l,"Guardian Watch",28,GREEN);
+   add(l,"Monitoramento e diagnóstico de acessibilidade",15,SUB);
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
    Set<String> api=new LinkedHashSet<>();
    Map<String,AccessibilityServiceInfo> installed=new LinkedHashMap<>();
@@ -245,6 +294,7 @@ public class MainActivity extends Activity {
    add(l,"Monitoramento em segundo plano",18,GREEN);
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
+   bootButton=button(l,"Ativar retomada automática",this::toggleBootResume);
    reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
    button(l,"Relatório de estabilidade",()->new AlertDialog.Builder(this)
      .setTitle("Guardian Watch — estabilidade")
@@ -276,7 +326,7 @@ public class MainActivity extends Activity {
      if(filter==4 && state!=WatchStatus.State.UNKNOWN)continue;
      visible++;
      LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(8),dp(12),dp(8));
-     GradientDrawable bg=new GradientDrawable();bg.setColor(0xff1f2937);bg.setCornerRadius(dp(12));card.setBackground(bg);
+     GradientDrawable bg=new GradientDrawable();bg.setColor(0xff183027);bg.setCornerRadius(dp(12));card.setBackground(bg);
      LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(8),0,0);l.addView(card,cp);
      String label=component.substring(0,component.indexOf('/'));
      if(service!=null){
@@ -302,21 +352,115 @@ public class MainActivity extends Activity {
        "Nenhuma falha registrada nesta consulta avançada. Isso não confirma o funcionamento individual.":
        "Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?0xfffca5a5:GREEN);
-   button(l,"Sobre o aplicativo",()->new AlertDialog.Builder(this).setTitle("Android Guardian")
-    .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
-    .setPositiveButton("Fechar",null).show());
-
    scroll.post(()->{if(!destroyed)scroll.scrollTo(0,previous);});
  }
- private void module(LinearLayout parent,String title,String description,int image,Runnable action){
-   Button card=new Button(this);
-   card.setText(title+"\n"+description); card.setAllCaps(false); card.setTextSize(15);
-   card.setTextColor(Color.WHITE); card.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
-   card.setPadding(dp(14),dp(10),dp(14),dp(10)); card.setMinHeight(dp(64));
-   card.setCompoundDrawablesWithIntrinsicBounds(image,0,0,0); card.setCompoundDrawablePadding(dp(12));
-   GradientDrawable background=new GradientDrawable(); background.setColor(0xff273449); background.setCornerRadius(dp(12));
-   card.setBackground(background); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
-   p.setMargins(0,dp(4),0,dp(4)); parent.addView(card,p); card.setOnClickListener(v->action.run());
+ private void navigate(GuardianNavigation.Screen next){
+   page=next;
+   scroll=null;
+   render();
+ }
+ private GradientDrawable panel(int start,int end,int stroke,int radius){
+   GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});
+   g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;
+ }
+ private LinearLayout surface(){
+   scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
+   scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff142d22,DARK,0xff040a07}));
+   scroll.setOnApplyWindowInsetsListener((v,insets)->{
+     android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+     v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+     return insets;
+   });
+   LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
+   l.setPadding(dp(22),dp(24),dp(22),dp(24));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
+   setContentView(scroll);scroll.requestApplyInsets();return l;
+ }
+ private TextView label(LinearLayout l,String text,int size,int color,boolean bold,int gravity){
+   TextView t=new TextView(this);t.setText(text);t.setTextColor(color);t.setTextSize(size);
+   t.setGravity(gravity);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+   t.setPadding(0,dp(4),0,dp(4));l.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;
+ }
+ private void gap(LinearLayout l,int height){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(height)));}
+ private void emblem(LinearLayout l,int size){
+   ImageView image=new ImageView(this);image.setImageResource(R.drawable.guardian_emblem);
+   image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(size),dp(size));params.gravity=Gravity.CENTER_HORIZONTAL;
+   l.addView(image,params);
+ }
+ private LinearLayout glass(LinearLayout l){
+   LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);c.setPadding(dp(16),dp(15),dp(16),dp(15));
+   c.setBackground(panel(0xff203b30,0xff101f19,BORDER,22));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(8),0,dp(8));l.addView(c,p);return c;
+ }
+ private Button action(LinearLayout l,String text,boolean primary,Runnable run){
+   Button b=new Button(this);b.setAllCaps(false);b.setText(text);b.setTextSize(16);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+   b.setTextColor(primary?DARK:Color.WHITE);b.setMinHeight(dp(54));b.setPadding(dp(14),dp(10),dp(14),dp(10));
+   b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(primary?0x33000000:0x3362f3a3),
+      panel(primary?0xff9dffc6:GLASS,primary?GREEN:0xff10231a,primary?0: BORDER,18),null));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(6),0,dp(6));l.addView(b,p);
+   b.setOnClickListener(v->run.run());return b;
+ }
+ private void renderWelcome(LinearLayout l){
+   l.setGravity(Gravity.CENTER_VERTICAL);
+   label(l,"ANDROID  •  GUARDIAN",12,GREEN,true,Gravity.CENTER);
+   gap(l,24);emblem(l,152);gap(l,18);
+   label(l,"Android Guardian",34,Color.WHITE,true,Gravity.CENTER);
+   label(l,"Seu Android. Sua liberdade. Sua proteção.",17,GREEN,false,Gravity.CENTER);
+   gap(l,18);
+   LinearLayout intro=glass(l);
+   label(intro,"Cuidado inteligente com seu Android.",18,Color.WHITE,true,Gravity.CENTER);
+   label(intro,"Monitoramento, diagnóstico e controle nas suas mãos.",15,SUB,false,Gravity.CENTER);
+   gap(l,18);action(l,"Entrar no Guardian  ›",true,()->navigate(GuardianNavigation.Screen.HOME));
+   gap(l,10);
+   label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
+   label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
+   label(l,"Versão 0.9.2-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+ }
+ private void renderHome(LinearLayout l){
+   emblem(l,64);
+   label(l,"Android Guardian",28,Color.WHITE,true,Gravity.CENTER);
+   label(l,"CENTRAL DE MÓDULOS",12,GREEN,true,Gravity.CENTER);
+   gap(l,10);
+   LinearLayout status=glass(l);
+   label(status,"Guardian Watch",22,Color.WHITE,true,Gravity.START);
+   homeStatus=label(status,"",15,SUB,false,Gravity.START);
+   label(status,"Acompanhe os serviços de acessibilidade. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
+   action(status,"Abrir Watch  ›",true,()->navigate(GuardianNavigation.Screen.WATCH));
+   label(l,"Ferramentas",20,Color.WHITE,true,Gravity.START);
+   module(l,"Guardian Battery","Carga e temperatura","BAT",this::showBattery);
+   module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
+   module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
+     filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
+   });
+   gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
+   upcoming(l,"Guardian Cleaner","Guardian Manager","Guardian AI");
+   action(l,"Sobre o aplicativo",false,this::showAbout);
+   action(l,"‹  Voltar à capa",false,()->navigate(GuardianNavigation.Screen.WELCOME));
+   updateMonitorUi();
+ }
+ private void upcoming(LinearLayout l,String... names){
+   LinearLayout c=glass(l);
+   for(String name:names)label(c,name+"  ·  em breve",15,SUB,false,Gravity.START);
+ }
+ private void module(LinearLayout l,String title,String description,String shortName,Runnable run){
+   Button card=new Button(this);card.setAllCaps(false);card.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+   card.setTextSize(16);card.setTextColor(Color.WHITE);card.setMinHeight(dp(78));
+   card.setPadding(dp(16),dp(12),dp(16),dp(12));
+   String heading=shortName+"   /   "+title+"  ›";
+   android.text.SpannableString titleAndDesc=new android.text.SpannableString(heading+"\n"+description);
+   titleAndDesc.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,heading.length(),0);
+   titleAndDesc.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,shortName.length(),0);
+   titleAndDesc.setSpan(new android.text.style.ForegroundColorSpan(SUB),heading.length()+1,titleAndDesc.length(),0);
+   titleAndDesc.setSpan(new android.text.style.RelativeSizeSpan(0.88f),heading.length()+1,titleAndDesc.length(),0);
+   card.setText(titleAndDesc);
+   card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),panel(0xff203b30,0xff101f19,BORDER,20),null));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(5));l.addView(card,p);
+   card.setOnClickListener(v->run.run());
+ }
+ private void showAbout(){
+   new AlertDialog.Builder(this).setTitle("Android Guardian")
+    .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
+    .setPositiveButton("Fechar",null).show();
  }
  private void showShield(){
    Set<String> access=readSettings();
@@ -369,7 +513,7 @@ public class MainActivity extends Activity {
  }
  private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
  private Button button(LinearLayout l,String text,Runnable run){
-   Button b=new Button(this);b.setText(text);b.setOnClickListener(v->run.run());l.addView(b);return b;
+   return action(l,text,false,run);
  }
  private void add(LinearLayout l,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(4),dp(6),dp(4),dp(6));l.addView(t);}
 }
