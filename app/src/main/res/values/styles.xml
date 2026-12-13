@@ -1,0 +1,11 @@
+<resources>
+    <style name="GuardianTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#08130F</item>
+        <item name="android:windowSplashScreenBackground">#08130F</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/guardian_launcher</item>
+        <item name="android:colorAccent">#62F3A3</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
