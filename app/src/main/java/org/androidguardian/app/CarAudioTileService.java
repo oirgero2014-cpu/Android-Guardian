@@ -24,6 +24,8 @@ public final class CarAudioTileService extends TileService {
         else openControl();
     }
 
+    // API 33 has only the Intent overload; the guarded fallback cannot run on API 34+.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     private void openControl() {
         Intent intent = new Intent(this, MainActivity.class).setAction(MainActivity.OPEN_AUDIO).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         try {
