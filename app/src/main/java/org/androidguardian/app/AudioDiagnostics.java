@@ -2,6 +2,7 @@ package org.androidguardian.app;
 
 import android.content.Context;
 import android.media.AudioDeviceInfo;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import java.text.DateFormat;
 import java.util.Date;
@@ -10,7 +11,7 @@ import java.util.Set;
 
 /** Two local snapshots of public audio indicators; never accesses the microphone or changes routing. */
 final class AudioDiagnostics {
-    private static final String PREFS = "guardian_audio_comparison";
+    private static final String PREFS = "guardian_audio_comparison_v2";
     static String capture(Context context) {
         String time = DateFormat.getDateTimeInstance().format(new Date());
         AudioManager audio = context.getSystemService(AudioManager.class);
@@ -26,6 +27,14 @@ final class AudioDiagnostics {
                 .append(" · mudo: ").append(audio.isStreamMute(AudioManager.STREAM_MUSIC) ? "sim" : "não");
         } catch (RuntimeException ignored) { result.append("\nVolume/mudo: indisponível"); }
         try {
+            AudioAttributes media=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+            Set<String> routes=new LinkedHashSet<>();
+            for(AudioDeviceInfo output:audio.getAudioDevicesForAttributes(media))routes.add(type(output.getType()));
+            result.append("\nSaída prevista para mídia (API): ")
+                .append(routes.isEmpty()?"não informada":android.text.TextUtils.join(", ",routes));
+        } catch(RuntimeException ignored){result.append("\nSaída prevista para mídia: indisponível");}
+        try {
             AudioDeviceInfo communication = audio.getCommunicationDevice();
             result.append("\nSaída de comunicação selecionada: ")
                 .append(communication == null ? "não informada" : type(communication.getType()));
@@ -40,15 +49,15 @@ final class AudioDiagnostics {
         return result.toString();
     }
 
-    static void save(Context context, boolean withMic, String snapshot) {
+    static void save(Context context, boolean soundPresent, String snapshot) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(withMic ? "b" : "a", snapshot).apply();
+            .putString(soundPresent ? "b" : "a", snapshot).apply();
     }
     static String report(Context context) {
         android.content.SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return "A — tentativa com áudio mudo / microfone fechado\n" + p.getString("a", "Ainda não capturado.")
-            + "\n\nB — tentativa com áudio presente / microfone aberto\n" + p.getString("b", "Ainda não capturado.")
-            + "\n\nAs condições A e B são informadas pelo usuário. Os indicadores são locais, não comprovam a saída de mídia efetiva do Android Auto e não identificam quem possui o foco de áudio. Não há gravação de voz.";
+        return "A — Android Auto conectado, som mudo\n" + p.getString("a", "Ainda não capturado.")
+            + "\n\nB — Android Auto conectado, som presente\n" + p.getString("b", "Ainda não capturado.")
+            + "\n\nAs condições A e B são informadas pelo usuário. Os indicadores são locais, não comprovam a saída de mídia efetiva do Android Auto e não identificam quem possui o foco de áudio. O Guardian não acessa microfone nem altera a rota.";
     }
     static void clear(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();

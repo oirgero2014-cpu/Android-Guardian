@@ -6,16 +6,15 @@ import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 import android.widget.Toast;
 
-/** A user-tapped launch shortcut, not a microphone toggle or an audio health indicator. */
+/** A user-tapped launch shortcut to the read-only car-audio diagnosis. */
 public final class CarAudioTileService extends TileService {
     @Override public void onStartListening() {
         super.onStartListening();
         Tile tile = getQsTile();
         if (tile == null) return;
-        boolean engaged = CarAudioSessionService.engaged();
-        tile.setState(engaged ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        tile.setState(Tile.STATE_INACTIVE);
         tile.setLabel("Guardian Áudio Car");
-        tile.setSubtitle(engaged ? "Microfone ativo · abrir" : "Abrir controle sem gravação");
+        tile.setSubtitle("Diagnóstico do Android Auto");
         tile.updateTile();
     }
 

@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
  private boolean quickLoading;
  private TextView shizukuStatus;
  private Runnable audioCapture;
- private CarAudioShellBridge audioBridge;
+ private CarAudioDiagnosticBridge audioBridge;
  private AlertDialog audioDialog;
  private boolean openAudioRequested;
   private AppInventory.IconLoader cardIcons;
@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
    if(destroyed)return;
    if(code==45){
      Toast.makeText(this,result==PackageManager.PERMISSION_GRANTED
-         ?"Shizuku autorizado. Toque em Ligar novamente.":"Shizuku não autorizado.",Toast.LENGTH_LONG).show();
+         ?"Shizuku autorizado. Toque em Consultar rota novamente.":"Shizuku não autorizado.",Toast.LENGTH_LONG).show();
      return;
    }
    if(code!=42 || !permissionRequestPending)return;
@@ -251,9 +251,6 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
    super.onRequestPermissionsResult(request,permissions,results);
    if(request==43 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)startMonitor();
-   else if(request==44){
-     Toast.makeText(this,"Permissões verificadas. Volte ao Guardian Audio e toque em Ligar quando estiver pronto.",Toast.LENGTH_LONG).show();
-   }
    else if(request==43){
      MonitorPreferences.recordStart(this,"Monitor não iniciado: notificações negadas.");
      updateMonitorUi();Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
@@ -536,7 +533,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.8-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.9-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -558,7 +555,7 @@ public class MainActivity extends Activity {
    });
    module(l,"Guardian Manager","Painel de aplicativos, filtros e seleção","APP",this::showInventory);
    module(l,"Autorizações de acessibilidade","Serviços instalados · ativar e desativar","ACE",this::showAccessibilityCatalog);
-   module(l,"Guardian Audio","Comando Shizuku · microfone sem arquivo","AUD",this::showAudio);
+   module(l,"Guardian Audio","Diagnóstico de mídia do Android Auto · sem microfone","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);
@@ -634,89 +631,85 @@ public class MainActivity extends Activity {
    if(audioDialog!=null && audioDialog.isShowing())return;
    LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
    panel.setPadding(dp(18),dp(8),dp(18),dp(8));
-   label(panel,"Recuperação de áudio — experimental",18,Color.WHITE,true,Gravity.START);
-   label(panel,"Ligar executa o comando próprio pelo Shizuku, sem abrir aShell ou gravador. O Guardian solicita uma entrada de comunicação, sem ler amostras, salvar arquivos ou transmitir voz. O Android indica o microfone ativo. Até 60 min; o som do carro depende do aparelho.",14,SUB,false,Gravity.START);
+   label(panel,"Diagnóstico de mídia — Android Auto",18,Color.WHITE,true,Gravity.START);
+   label(panel,"Microfone removido",16,GREEN,true,Gravity.START);
+   label(panel,"Não inicia sessão de voz, não captura áudio, não altera volume, foco, Bluetooth ou rotas. A recuperação automática anterior foi removida porque não restabeleceu o som no POCO e interferiu em outros microfones.",14,SUB,false,Gravity.START);
    gap(panel,10);
-   TextView status=label(panel,"",16,GREEN,true,Gravity.START);
-   TextView shizuku=label(panel,"",14,SUB,false,Gravity.START);
-   LinearLayout actions=new LinearLayout(this);
-   Button on=new Button(this);on.setAllCaps(false);on.setText("Ligar");
-   Button off=new Button(this);off.setAllCaps(false);off.setText("Desligar");
-   actions.addView(on,new LinearLayout.LayoutParams(0,-2,1));
-   actions.addView(off,new LinearLayout.LayoutParams(0,-2,1));
-   panel.addView(actions);
-   on.setOnClickListener(v->startAudioSession());
-   off.setOnClickListener(v->{
-     CarAudioLaunchGate.cancel();
-     if(CarAudioSessionService.engaged()){
-       try{startService(new Intent(this,CarAudioSessionService.class).setAction(CarAudioSessionService.STOP));}
-       catch(RuntimeException e){stopService(new Intent(this,CarAudioSessionService.class));}
-     }
-   });
-   Button direct=button(panel,"Teste direto (sem Shizuku)",()->CarAudioRecovery.openControl(this));
-   button(panel,"Ver comando para aShell",()->CarAudioRecovery.showCommand(this));
-   button(panel,"Diagnóstico de áudio A/B",this::showAudioDiagnostics);
+   TextView route=label(panel,AudioDiagnostics.capture(this),14,Color.WHITE,false,Gravity.START);
+   button(panel,"Atualizar indicadores",()->route.setText(AudioDiagnostics.capture(this)));
+   button(panel,"Consultar rota via Shizuku",this::showAudioRoute);
+   button(panel,"Comparar estados A/B",this::showAudioDiagnostics);
+   button(panel,"Abrir configurações do Android Auto",this::openAndroidAutoSettings);
    ScrollView content=new ScrollView(this);content.addView(panel);
    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
-     .setView(content).setPositiveButton("Fechar",null).create();
+      .setView(content).setPositiveButton("Fechar",null).create();
    audioDialog=dialog;
-   Runnable refresh=new Runnable(){public void run(){
-     if(!dialog.isShowing() || destroyed)return;
-     boolean engaged=CarAudioSessionService.engaged();
-     boolean launching=audioBridge!=null && audioBridge.pending();
-     status.setText(launching?"Executando comando via Shizuku…":CarAudioSessionService.status());
-     shizuku.setText("Shizuku: "+ShizukuUsage.state(MainActivity.this).label);
-     on.setEnabled(!engaged && !launching);off.setEnabled(engaged);direct.setEnabled(!engaged && !launching);
-     handler.postDelayed(this,500L);
-   }};
-   dialog.setOnDismissListener(d->{handler.removeCallbacks(refresh);if(audioDialog==dialog)audioDialog=null;});
-   dialog.show();handler.post(refresh);
+   dialog.setOnDismissListener(d->{if(audioDialog==dialog)audioDialog=null;});
+   dialog.show();
  }
- private void startAudioSession(){
-   if(CarAudioSessionService.engaged() || audioBridge!=null && audioBridge.pending())return;
-   java.util.ArrayList<String> missing=new java.util.ArrayList<>();
-   for(String permission:new String[]{android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.POST_NOTIFICATIONS})
-     if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
-   if(!missing.isEmpty()){requestPermissions(missing.toArray(new String[0]),44);return;}
-   android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
-   if(nm==null || !nm.areNotificationsEnabled()){
-     Toast.makeText(this,"Permita notificações para iniciar o teste.",Toast.LENGTH_LONG).show();return;
+ private void openAndroidAutoSettings(){
+   try{
+     startActivity(new Intent("com.google.android.projection.gearhead.SETTINGS").setPackage("com.google.android.projection.gearhead"));
+   }catch(RuntimeException ignored){
+     try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.google.android.projection.gearhead")));}
+     catch(RuntimeException ex){Toast.makeText(this,"Configurações do Android Auto indisponíveis.",Toast.LENGTH_LONG).show();}
    }
+ }
+ private void showAudioRoute(){
    ShizukuUsage.State state=ShizukuUsage.state(this);
    if(state==ShizukuUsage.State.NEEDS_PERMISSION){
-     try{Shizuku.requestPermission(45);}
-     catch(RuntimeException ignored){Toast.makeText(this,"Não foi possível solicitar Shizuku.",Toast.LENGTH_LONG).show();}
+     try{Shizuku.requestPermission(45);}catch(RuntimeException ignored){Toast.makeText(this,"Shizuku indisponível.",Toast.LENGTH_SHORT).show();}
      return;
    }
    if(state!=ShizukuUsage.State.AUTHORIZED){
-     Toast.makeText(this,"Inicie e autorize Shizuku para usar Ligar, ou escolha Teste direto.",Toast.LENGTH_LONG).show();return;
+     Toast.makeText(this,"Inicie e autorize o Shizuku para diagnóstico avançado. Indicadores básicos disponíveis.",Toast.LENGTH_LONG).show();
+     return;
    }
-   if(audioBridge==null)audioBridge=new CarAudioShellBridge(this);
-   audioBridge.start(success->{
-     if(!success && !destroyed)Toast.makeText(this,"Comando Shizuku não confirmado. Teste direto disponível.",Toast.LENGTH_LONG).show();
+   if(audioBridge!=null && audioBridge.pending()){
+     Toast.makeText(this,"Consulta em andamento.",Toast.LENGTH_SHORT).show();return;
+   }
+   Toast.makeText(this,"Consultando a rota de mídia, sem alterar o sistema…",Toast.LENGTH_SHORT).show();
+   captureAudioState(result->showAudioReport("Diagnóstico de mídia",result));
+ }
+ private void captureAudioState(java.util.function.Consumer<String> callback){
+   String basic=AudioDiagnostics.capture(this);
+   if(ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED || audioBridge!=null && audioBridge.pending()){
+     callback.accept(basic+"\n\nShizuku: consulta avançada indisponível.");return;
+   }
+   if(audioBridge==null)audioBridge=new CarAudioDiagnosticBridge(this);
+   audioBridge.read(detail->{
+     if(destroyed || isFinishing())return;
+     callback.accept(basic+"\n\nRoteamento informado pelo sistema (Shizuku)\n"
+       +(detail.isEmpty()?"Campos de rota não reconhecidos ou consulta indisponível.":detail));
    });
  }
+ private void showAudioReport(String title,String report){
+   if(destroyed || isFinishing())return;
+   new AlertDialog.Builder(this).setTitle(title).setMessage(report)
+     .setPositiveButton("Fechar",null).setNeutralButton("Copiar",(dialog,which)->{
+       android.content.ClipboardManager clip=getSystemService(android.content.ClipboardManager.class);
+       if(clip!=null)clip.setPrimaryClip(android.content.ClipData.newPlainText("Guardian Audio",report));
+     }).show();
+ }
  private void showAudioDiagnostics(){
-   String[] items={"Abrir controle — sem gravação", "Capturar A em 12 s — som mudo, microfone fechado","Capturar B em 12 s — som presente, microfone aberto","Ver ou copiar comparação","Limpar capturas"};
-   new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
+   String[] items={"Capturar A em 12 s — carro conectado, som mudo",
+      "Capturar B em 12 s — carro conectado, som presente","Ver ou copiar comparação","Limpar capturas"};
+   new AlertDialog.Builder(this).setTitle("Comparar áudio — carro estacionado")
      .setItems(items,(d,i)->{
-       if(i==0){ CarAudioRecovery.openControl(this); }
-       else if(i<3){
+       if(i<2){
          if(audioCapture!=null)handler.removeCallbacks(audioCapture);
-         boolean withMic=i==2;
+         boolean soundPresent=i==1;
          audioCapture=()->{
-           AudioDiagnostics.save(this,withMic,AudioDiagnostics.capture(this));audioCapture=null;
-           Toast.makeText(this,"Captura "+(withMic?"B":"A")+" registrada.",Toast.LENGTH_SHORT).show();
+           audioCapture=null;
+           captureAudioState(result->{
+             AudioDiagnostics.save(this,soundPresent,result);
+             Toast.makeText(this,"Captura "+(soundPresent?"B":"A")+" registrada.",Toast.LENGTH_SHORT).show();
+           });
          };
          handler.postDelayed(audioCapture,12000L);
-         Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada e mantenha o aparelho ativo.",Toast.LENGTH_LONG).show();
-       }else if(i==3){
-         String report=AudioDiagnostics.report(this);
-         new AlertDialog.Builder(this).setTitle("Comparação de áudio").setMessage(report)
-           .setPositiveButton("Fechar",null).setNeutralButton("Copiar",(dialog,which)->{
-             android.content.ClipboardManager clip=getSystemService(android.content.ClipboardManager.class);
-             if(clip!=null)clip.setPrimaryClip(android.content.ClipData.newPlainText("Guardian Audio",report));
-           }).show();
+         Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada; o Guardian não aciona o microfone.",Toast.LENGTH_LONG).show();
+       }else if(i==2){
+         showAudioReport("Comparação de áudio",AudioDiagnostics.report(this));
        }else {
          if(audioCapture!=null){handler.removeCallbacks(audioCapture);audioCapture=null;}
          AudioDiagnostics.clear(this);
