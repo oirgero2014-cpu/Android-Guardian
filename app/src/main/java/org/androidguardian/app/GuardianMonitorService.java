@@ -24,7 +24,7 @@ public final class GuardianMonitorService extends Service {
     private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
     static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
     static final String STOP = "org.androidguardian.app.STOP_WATCH";
-    private static final int ONGOING_ID = 301, ALERT_ID = 302;
+    private static final int ONGOING_ID = 301, ALERT_ID = 302, PERMISSION_ALERT_ID = 304;
     private static final long TIMEOUT = 15_000L;
     static volatile boolean active;
     static volatile long lastSuccessfulReading = -1L;
@@ -32,6 +32,17 @@ public final class GuardianMonitorService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final MonitorState state = new MonitorState();
+    private final PermissionWatch permissionWatch = new PermissionWatch();
+    private boolean permissionObserverRegistered;
+    private final Runnable permissionTick = this::checkWatchedPermissions;
+    private final android.database.ContentObserver permissionObserver =
+        new android.database.ContentObserver(handler) {
+            @Override public void onChange(boolean selfChange) {
+                if (!active || disposed) return;
+                handler.removeCallbacks(permissionTick);
+                handler.postDelayed(permissionTick, 2000L);
+            }
+        };
     private final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
         new ComponentName("org.androidguardian.app", GuardianDiagnostics.class.getName()))
         .tag("guardian_watch_monitor").daemon(false).processNameSuffix("guardian_watch_monitor").version(3);
@@ -130,6 +141,12 @@ public final class GuardianMonitorService extends Service {
             registerReceiver(wakeReceiver, screenEvents, RECEIVER_NOT_EXPORTED);
             wakeReceiverRegistered = true;
         } catch (RuntimeException ignored) { /* Opening the activity still provides a catch-up opportunity. */ }
+        try {
+            getContentResolver().registerContentObserver(
+                android.provider.Settings.Secure.getUriFor(android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                false, permissionObserver);
+            permissionObserverRegistered = true;
+        } catch (RuntimeException ignored) { /* Periodic reads still available. */ }
         persistReport(false); sample(false);
         return START_NOT_STICKY;
     }
@@ -168,6 +185,38 @@ public final class GuardianMonitorService extends Service {
         summary = "Retomando consulta após repouso ou retorno ao app…";
         sample(true);
     }
+    static void onPermissionSelectionChanged() {
+        GuardianMonitorService service = runningInstance;
+        if (service != null) service.checkWatchedPermissions();
+    }
+    private void checkWatchedPermissions() {
+        if (!active || disposed) return;
+        java.util.Set<String> configured = null;
+        try {
+            configured = ServiceComponents.parseSetting(android.provider.Settings.Secure.getString(
+                getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES));
+        } catch (RuntimeException ignored) { }
+        PermissionWatch.Result result = permissionWatch.accept(PermissionSelection.read(this), configured);
+        if (!result.known) return;
+        if (!result.newlyMissing.isEmpty()) {
+            String details = android.text.TextUtils.join(", ", result.newlyMissing);
+            DiagnosticHistory.event(this, "Permissão vigiada ausente: " + details);
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                notifications.notify(PERMISSION_ALERT_ID, new Notification.Builder(this, ALERTS)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle("Acessibilidade: serviço vigiado desabilitado")
+                    .setContentText(result.missing.size() + " serviço(s) não constam na lista habilitada. Revise se a alteração foi intencional.")
+                    .setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", result.missing)
+                        + "\nRevise no Guardian. O motivo não foi determinado."))
+                    .setContentIntent(openApp()).setAutoCancel(true).build());
+            }
+        } else if (result.missing.isEmpty()) {
+            notifications.cancel(PERMISSION_ALERT_ID);
+        }
+        if (!result.restored.isEmpty()) {
+            DiagnosticHistory.event(this, "Permissão vigiada novamente na lista: " + android.text.TextUtils.join(", ", result.restored));
+        }
+    }
     private void sample(boolean triggered) {
         if (!active || disposed || connection != null) return;
         if (!triggered) wakeTrace.normalAttempt();
@@ -178,6 +227,7 @@ public final class GuardianMonitorService extends Service {
             stopReason = "notificações desativadas";
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
+        checkWatchedPermissions();
         if (retry.readPending()) { unavailable("consulta anterior ainda pendente"); return; }
         if (!canDiagnose()) { unavailable("Shizuku indisponível ou sem autorização"); return; }
         ServiceConnection request = new ServiceConnection() {
@@ -318,6 +368,7 @@ public final class GuardianMonitorService extends Service {
     @Override public void onDestroy() {
         if (active) persistReport(true);
         if (wakeReceiverRegistered) { unregisterReceiver(wakeReceiver); wakeReceiverRegistered = false; }
+        if (permissionObserverRegistered) { getContentResolver().unregisterContentObserver(permissionObserver); permissionObserverRegistered = false; }
         if (runningInstance == this) runningInstance = null;
         metrics = null;
         disposed = true; active = false; lastSuccessfulReading = -1L;

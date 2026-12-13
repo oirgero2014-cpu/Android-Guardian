@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed;
+ private Runnable audioCapture;
+ private boolean inventoryLoading;
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
@@ -183,7 +185,7 @@ public class MainActivity extends Activity {
    resume.setText("Retomar automaticamente após reiniciar o aparelho");
    resume.setChecked(MonitorPreferences.enabled(this));
    new AlertDialog.Builder(this).setTitle("Iniciar monitoramento?")
-     .setMessage("O Guardian consulta os serviços aproximadamente a cada minuto quando o Android permite. Sem Shizuku autorizado, mostra somente informações básicas, sem confirmar falhas. Você pode parar a qualquer momento. A retomada depende do sistema.")
+     .setMessage("O Guardian consulta os serviços aproximadamente a cada minuto quando o Android permite. Serviços escolhidos são verificados também sem Shizuku. Sem acesso avançado, não confirma falhas de execução. Você pode parar a qualquer momento. A retomada depende do sistema.")
      .setView(resume)
      .setNegativeButton("Cancelar",null).setPositiveButton("Iniciar",(d,w)->{
        if(!saveResumeChoice(resume.isChecked()))return;
@@ -280,13 +282,17 @@ public class MainActivity extends Activity {
        }
      }catch(RuntimeException ignored){}
    }
-   Set<String> configured=advanced==null?readSettings():advanced.enabledComponents();
+   Set<String> localConfigured=readSettings();
+   Set<String> configured=advanced==null?localConfigured:advanced.enabledComponents();
    Set<String> all=new LinkedHashSet<>();
    if(configured!=null)all.addAll(configured);
-   all.addAll(api);all.addAll(installed.keySet());
+   Set<String> watched=PermissionSelection.read(this);
+   all.addAll(api);all.addAll(installed.keySet());all.addAll(watched);
    add(l,"Habilitados: "+(configured==null?"?":configured.size())+" | Reportados pela API: "+api.size(),18,Color.WHITE);
    add(l,message,14,SUB);
    add(l,"A conexão não garante funcionamento. Serviços omitidos pela API não são automaticamente considerados em falha.",14,SUB);
+   add(l,"Vigiados: "+watched.size()+" · marque os serviços habilitados que deseja acompanhar. O monitor avisa se saírem da lista, mesmo sem Shizuku.",14,GREEN);
+   button(l,"Ver somente serviços vigiados",()->{filter=5;render();});
    button(l,"Atualizar consulta básica",()->{advanced=null;message="Modo básico — consulta atualizada.";render();});
    Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending);
    button(l,"Configurações de acessibilidade",this::openAccessibility);
@@ -304,7 +310,7 @@ public class MainActivity extends Activity {
    add(l,"Filtrar serviços",16,Color.WHITE);
    Spinner spinner=new Spinner(this);
    ArrayAdapter<String> filters=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
-     new String[]{"Todos","Habilitados","Falhas registradas","Desabilitados","Estado desconhecido"});
+     new String[]{"Todos","Habilitados","Falhas registradas","Desabilitados","Estado desconhecido","Serviços vigiados"});
    filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
    spinner.setAdapter(filters);l.addView(spinner);spinner.setSelection(filter,false);
    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -324,6 +330,7 @@ public class MainActivity extends Activity {
      if(filter==2 && state!=WatchStatus.State.INTERRUPTED)continue;
      if(filter==3 && state!=WatchStatus.State.DISABLED)continue;
      if(filter==4 && state!=WatchStatus.State.UNKNOWN)continue;
+     if(filter==5 && !watched.contains(component))continue;
      visible++;
      LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(8),dp(12),dp(8));
      GradientDrawable bg=new GradientDrawable();bg.setColor(0xff183027);bg.setCornerRadius(dp(12));card.setBackground(bg);
@@ -340,6 +347,27 @@ public class MainActivity extends Activity {
      int color=state==WatchStatus.State.INTERRUPTED?0xfffca5a5:state==WatchStatus.State.CONNECTED?GREEN:state==WatchStatus.State.BINDING?0xfffbbf24:BLUE;
      add(card,statusLabel(state),16,color);
      add(card,component,12,SUB);
+     boolean selected=watched.contains(component);
+     boolean enabledKnown=localConfigured!=null && localConfigured.contains(component);
+     CheckBox watch=new CheckBox(this);
+     watch.setText("Vigiar autorização deste serviço");
+     watch.setTextColor(Color.WHITE);
+     watch.setChecked(selected);
+     watch.setEnabled(selected || enabledKnown);
+     card.addView(watch);
+     watch.setOnCheckedChangeListener((v,checked)->{
+       if(!PermissionSelection.set(this,component,checked)){
+         Toast.makeText(this,"Não foi possível salvar a seleção.",Toast.LENGTH_LONG).show();
+       }else GuardianMonitorService.onPermissionSelectionChanged();
+       render();
+     });
+     if(selected && localConfigured!=null && !localConfigured.contains(component)){
+       add(card,"Atenção: o serviço vigiado não consta na configuração habilitada. A alteração pode ter sido intencional.",14,0xfffbbf24);
+       button(card,"Revisar autorização",()->new AlertDialog.Builder(this)
+         .setTitle("Revisar autorização")
+         .setMessage("Confirme se deseja manter este serviço habilitado. O Guardian não altera a sua decisão nem concede permissões. Se o serviço foi desinstalado, remova a seleção de vigilância.")
+         .setNegativeButton("Cancelar",null).setPositiveButton("Abrir acessibilidade",(d,w)->openAccessibility()).show());
+     }
      if(state==WatchStatus.State.INTERRUPTED){
        final String name=label;
        button(card,"Recuperação assistida",()->new AlertDialog.Builder(this)
@@ -348,7 +376,7 @@ public class MainActivity extends Activity {
          .setNegativeButton("Cancelar",null).setPositiveButton("Abrir configurações",(d,w)->openAccessibility()).show());
      }
    }
-   if(visible==0)add(l,filter==2 && advanced!=null?
+   if(visible==0)add(l,filter==5?"Nenhum serviço selecionado. Abra Todos ou Habilitados e marque o serviço desejado.":filter==2 && advanced!=null?
        "Nenhuma falha registrada nesta consulta avançada. Isso não confirma o funcionamento individual.":
        "Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?0xfffca5a5:GREEN);
@@ -414,7 +442,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.9.2-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.10.0-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -432,8 +460,10 @@ public class MainActivity extends Activity {
    module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
+   module(l,"Guardian Manager","Busca local de aplicativos e configurações","APP",this::showInventory);
+   module(l,"Guardian Audio","Diagnóstico A/B de áudio do Android Auto","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
-   upcoming(l,"Guardian Cleaner","Guardian Manager","Guardian AI");
+   upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);
    action(l,"‹  Voltar à capa",false,()->navigate(GuardianNavigation.Screen.WELCOME));
    updateMonitorUi();
@@ -456,6 +486,50 @@ public class MainActivity extends Activity {
    card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),panel(0xff203b30,0xff101f19,BORDER,20),null));
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(5));l.addView(card,p);
    card.setOnClickListener(v->run.run());
+ }
+ private void showInventory(){
+   if(inventoryLoading)return;
+   inventoryLoading=true;
+   Toast.makeText(this,"Carregando inventário local…",Toast.LENGTH_SHORT).show();
+   worker.execute(()->{
+     java.util.List<AppInventory.Entry> apps;
+     try{apps=AppInventory.read(getPackageManager());}
+     catch(RuntimeException e){apps=null;}
+     final java.util.List<AppInventory.Entry> result=apps;
+     handler.post(()->{
+       inventoryLoading=false;
+       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.HOME)return;
+       if(result==null)Toast.makeText(this,"Inventário indisponível.",Toast.LENGTH_LONG).show();
+       else AppInventory.show(this,result);
+     });
+   });
+ }
+ private void showAudio(){
+   String[] items={"Capturar A em 12 s — som mudo, microfone fechado","Capturar B em 12 s — som presente, microfone aberto","Ver ou copiar comparação","Limpar capturas"};
+   new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
+     .setItems(items,(d,i)->{
+       if(i<2){
+         if(audioCapture!=null)handler.removeCallbacks(audioCapture);
+         boolean withMic=i==1;
+         audioCapture=()->{
+           AudioDiagnostics.save(this,withMic,AudioDiagnostics.capture(this));audioCapture=null;
+           Toast.makeText(this,"Captura "+(withMic?"B":"A")+" registrada.",Toast.LENGTH_SHORT).show();
+         };
+         handler.postDelayed(audioCapture,12000L);
+         Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada e mantenha o aparelho ativo.",Toast.LENGTH_LONG).show();
+       }else if(i==2){
+         String report=AudioDiagnostics.report(this);
+         new AlertDialog.Builder(this).setTitle("Comparação de áudio").setMessage(report)
+           .setPositiveButton("Fechar",null).setNeutralButton("Copiar",(dialog,which)->{
+             android.content.ClipboardManager clip=getSystemService(android.content.ClipboardManager.class);
+             if(clip!=null)clip.setPrimaryClip(android.content.ClipData.newPlainText("Guardian Audio",report));
+           }).show();
+       }else {
+         if(audioCapture!=null){handler.removeCallbacks(audioCapture);audioCapture=null;}
+         AudioDiagnostics.clear(this);
+         Toast.makeText(this,"Capturas apagadas.",Toast.LENGTH_SHORT).show();
+       }
+     }).setNegativeButton("Cancelar",null).show();
  }
  private void showAbout(){
    new AlertDialog.Builder(this).setTitle("Android Guardian")
