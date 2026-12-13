@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.1-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.2-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -506,7 +506,7 @@ public class MainActivity extends Activity {
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
    module(l,"Guardian Manager","Busca local de aplicativos e configurações","APP",this::showInventory);
-   module(l,"Guardian Audio","Diagnóstico A/B de áudio do Android Auto","AUD",this::showAudio);
+   module(l,"Guardian Audio","Atalho de recuperação e diagnóstico A/B do Android Auto","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);
@@ -594,19 +594,20 @@ public class MainActivity extends Activity {
    });
  }
  private void showAudio(){
-   String[] items={"Capturar A em 12 s — som mudo, microfone fechado","Capturar B em 12 s — som presente, microfone aberto","Ver ou copiar comparação","Limpar capturas"};
+   String[] items={"Abrir gravador — recuperação de áudio (teste)", "Capturar A em 12 s — som mudo, microfone fechado","Capturar B em 12 s — som presente, microfone aberto","Ver ou copiar comparação","Limpar capturas"};
    new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
      .setItems(items,(d,i)->{
-       if(i<2){
+       if(i==0){ CarAudioRecovery.confirmAndOpen(this); }
+       else if(i<3){
          if(audioCapture!=null)handler.removeCallbacks(audioCapture);
-         boolean withMic=i==1;
+         boolean withMic=i==2;
          audioCapture=()->{
            AudioDiagnostics.save(this,withMic,AudioDiagnostics.capture(this));audioCapture=null;
            Toast.makeText(this,"Captura "+(withMic?"B":"A")+" registrada.",Toast.LENGTH_SHORT).show();
          };
          handler.postDelayed(audioCapture,12000L);
          Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada e mantenha o aparelho ativo.",Toast.LENGTH_LONG).show();
-       }else if(i==2){
+       }else if(i==3){
          String report=AudioDiagnostics.report(this);
          new AlertDialog.Builder(this).setTitle("Comparação de áudio").setMessage(report)
            .setPositiveButton("Fechar",null).setNeutralButton("Copiar",(dialog,which)->{
