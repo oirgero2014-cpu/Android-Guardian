@@ -17,10 +17,9 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import java.util.Arrays;
 
 /** Explicit, temporary microphone session for the experimental car-audio workaround.
- * Raw samples are read only into a small in-memory buffer and immediately cleared.
+ * The audio input is activated but the Guardian never reads samples.
  * No files, networking, playback, audio-mode or routing changes. */
 public final class CarAudioSessionService extends Service {
     static final String START = "org.androidguardian.app.START_CAR_AUDIO";
@@ -83,7 +82,7 @@ public final class CarAudioSessionService extends Service {
         cancelled = false;
         current = this;
         publish("Iniciando microfone…");
-        Thread thread = new Thread(this::capture, "guardian-car-audio");
+        Thread thread = new Thread(this::holdInput, "guardian-car-audio");
         thread.start();
         return START_NOT_STICKY;
     }
@@ -104,7 +103,7 @@ public final class CarAudioSessionService extends Service {
                 if (minimum <= 0) continue;
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
                 candidate = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
                         .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(minimum, rate / 2))
@@ -119,9 +118,8 @@ public final class CarAudioSessionService extends Service {
         return null;
     }
 
-    private void capture() {
+    private void holdInput() {
         AudioRecord recording = null;
-        short[] samples = new short[2048];
         String ended = "Desligado — microfone indisponível.";
         try {
             recording = createRecorder();
@@ -129,39 +127,29 @@ public final class CarAudioSessionService extends Service {
                 recording.startRecording();
                 if (recording.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                     long deadline = SystemClock.elapsedRealtime() + LIMIT_MS;
-                    long lastReport = 0L;
-                    long lastRead = SystemClock.elapsedRealtime();
                     ended = "Desligado — sessão encerrada após 60 minutos.";
                     while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
-                        int read = recording.read(samples, 0, samples.length, AudioRecord.READ_NON_BLOCKING);
-                        Arrays.fill(samples, (short) 0);
-                        if (read < 0) { ended = "Desligado — captura interrompida pelo Android."; break; }
-                        if (read > 0) lastRead = SystemClock.elapsedRealtime();
-                        long now = SystemClock.elapsedRealtime();
-                        if (now - lastRead > 5000L) {
-                            ended = "Desligado — sem dados do microfone."; break;
+                        if (!canNotify() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            ended = "Desligado — permissão ou notificação indisponível."; break;
                         }
-                        if (now - lastReport >= 1000L) {
-                            lastReport = now;
-                            if (!canNotify()
-                                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                ended = "Desligado — permissão ou notificação indisponível."; break;
-                            }
-                            AudioRecordingConfiguration configuration = recording.getActiveRecordingConfiguration();
-                            String status = configuration != null && configuration.isClientSilenced()
-                                ? "Ligado — captura silenciada pelo Android"
-                                : "Ligado — sessão de microfone aberta";
-                            main.post(() -> { if (!cancelled && current == this) publish(status); });
+                        if (recording.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                            ended = "Desligado — entrada encerrada pelo Android."; break;
                         }
-                        // Non-blocking reads let the worker release its own recorder quickly when stopped.
-                        if (read == 0) SystemClock.sleep(20L);
+                        AudioRecordingConfiguration configuration = recording.getActiveRecordingConfiguration();
+                        String status = configuration == null
+                            ? "Ligado — entrada solicitada; estado não confirmado"
+                            : configuration.isClientSilenced()
+                            ? "Ligado — entrada silenciada pelo Android"
+                            : "Ligado — comunicação ativa, nenhuma voz lida";
+                        main.post(() -> { if (!cancelled && current == this) publish(status); });
+                        // No AudioRecord.read(), no waveform, no output file.
+                        SystemClock.sleep(500L);
                     }
                 }
             }
         } catch (RuntimeException ignored) {
             ended = "Desligado — microfone recusado ou interrompido.";
         } finally {
-            Arrays.fill(samples, (short) 0);
             if (recording != null) {
                 try { recording.stop(); } catch (RuntimeException ignored) { }
                 try { recording.release(); } catch (RuntimeException ignored) { }
@@ -196,7 +184,7 @@ public final class CarAudioSessionService extends Service {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.guardian_audio_tile)
-            .setContentTitle("Guardian Audio — teste do microfone")
+            .setContentTitle("Guardian Audio — sem gravação")
             .setContentText(text + " · nada salvo")
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
             .addAction(new Notification.Action.Builder(null, "Desligar", stop).build())
