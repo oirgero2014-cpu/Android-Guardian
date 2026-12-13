@@ -16,6 +16,12 @@ final class DiagnosticHistory {
         String entry = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date())
             + " — " + source + ": " + snapshot.enabledComponents().size() + " habilitados; "
             + (broken.length() == 0 ? "nenhuma falha registrada" : "falhas: " + broken);
+        recordEntry(context, entry);
+    }
+    static synchronized void event(Context context, String message) {
+        recordEntry(context, java.text.DateFormat.getDateTimeInstance().format(new java.util.Date()) + " — " + message);
+    }
+    private static void recordEntry(Context context, String entry) {
         SharedPreferences prefs = context.getSharedPreferences("guardian_history", Context.MODE_PRIVATE);
         String[] lines = (entry + "\n" + prefs.getString("entries", "")).split("\n");
         StringBuilder bounded = new StringBuilder();
