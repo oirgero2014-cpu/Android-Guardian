@@ -35,6 +35,7 @@ final class CarAudioShellBridge implements AutoCloseable {
         }
         @Override public void onServiceDisconnected(ComponentName name) { if (pending) complete(false); }
     };
+    CarAudioShellBridge(Activity activity) { this.activity = activity; }
     boolean pending() { return pending; }
     void start(java.util.function.Consumer<Boolean> callback) {
         if (closed || pending || ShizukuUsage.state(activity) != ShizukuUsage.State.AUTHORIZED) {
