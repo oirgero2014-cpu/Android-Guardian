@@ -3,6 +3,8 @@ package org.androidguardian.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ComponentName;
+import android.content.pm.ResolveInfo;
 import android.content.Intent;
 import android.widget.Toast;
 
@@ -17,7 +19,15 @@ final class CarAudioRecovery {
             .setPackage(RECORDER_PACKAGE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            return intent.resolveActivity(context.getPackageManager()) != null ? intent : null;
+            // MAIN/LAUNCHER activities need not declare CATEGORY_DEFAULT.
+            // Query the launcher filter directly, then deliver an explicit intent.
+            for (ResolveInfo candidate : context.getPackageManager().queryIntentActivities(intent, 0)) {
+                if (candidate.activityInfo != null && candidate.activityInfo.exported
+                    && RECORDER_PACKAGE.equals(candidate.activityInfo.packageName)) {
+                    return intent.setComponent(new ComponentName(RECORDER_PACKAGE, candidate.activityInfo.name));
+                }
+            }
+            return null;
         } catch (RuntimeException ignored) { return null; }
     }
 
