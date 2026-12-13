@@ -42,7 +42,9 @@ public class MainActivity extends Activity {
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
- private boolean pending, bound, destroyed;
+ private boolean pending, bound, destroyed, permissionRequestPending;
+ private boolean quickLoading;
+ private TextView shizukuStatus;
  private Runnable audioCapture;
  private boolean inventoryLoading;
  private int generation;
@@ -58,23 +60,26 @@ public class MainActivity extends Activity {
      new ComponentName("org.androidguardian.app",GuardianDiagnostics.class.getName()))
      .daemon(false).processNameSuffix("guardian_diagnostics").version(2);
  private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
-   if(code!=42 || destroyed)return;
+   if(code!=42 || destroyed || !permissionRequestPending)return;
+   permissionRequestPending=false;
+   if(!ShizukuUsage.enabled(this))return;
    if(result==PackageManager.PERMISSION_GRANTED) beginDiagnostic();
    else {pending=false;message="Acesso Shizuku não autorizado. Modo básico disponível.";render();}
  };
  private final Shizuku.OnBinderDeadListener deadListener=()->{
-   if(destroyed)return;
-   generation++; pending=false; bound=false; advanced=null;
+   if(destroyed || !ShizukuUsage.enabled(this))return;
+   generation++; pending=false; permissionRequestPending=false; bound=false; advanced=null;
    message="Conexão Shizuku perdida. Modo básico disponível.";render();
  };
+ private final Shizuku.OnBinderReceivedListener receivedListener=()->handler.post(()->{if(!destroyed)updateShizukuStatus();});
  private final ServiceConnection connection=new ServiceConnection(){
    @Override public void onServiceConnected(ComponentName name,IBinder binder){
-     if(!pending || destroyed)return;
+     if(!pending || destroyed || !ShizukuUsage.enabled(MainActivity.this))return;
      final int request=generation;
      final IGuardianDiagnostics remote=IGuardianDiagnostics.Stub.asInterface(binder);
      worker.execute(()->{
        WatchSnapshot result;
-       try {result=WatchSnapshot.parse(remote.readAccessibility());}
+       try {result=WatchSnapshot.parse(ShizukuUsage.enabled(MainActivity.this)?remote.readAccessibility():"");}
        catch(Exception e){result=WatchSnapshot.parse("");}
        final WatchSnapshot snapshot=result;
        handler.post(()->finishDiagnostic(request,snapshot));
@@ -90,24 +95,27 @@ public class MainActivity extends Activity {
    if(OPEN_WATCH.equals(getIntent().getAction()))getIntent().setAction(null);
    Shizuku.addRequestPermissionResultListener(permissionListener);
    Shizuku.addBinderDeadListener(deadListener);
+   Shizuku.addBinderReceivedListener(receivedListener);
  }
  @Override protected void onSaveInstanceState(Bundle out){out.putString("page",page.name());super.onSaveInstanceState(out);}
  @Override protected void onNewIntent(Intent intent){
    super.onNewIntent(intent);setIntent(intent);
    if(OPEN_WATCH.equals(intent.getAction())){intent.setAction(null);navigate(GuardianNavigation.Screen.WATCH);}
  }
- @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message="Modo básico — consulta atualizada.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
+ @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
-   destroyed=true;generation++;pending=false;handler.removeCallbacksAndMessages(null);
+   destroyed=true;generation++;pending=false;permissionRequestPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
    Shizuku.removeBinderDeadListener(deadListener);
+   Shizuku.removeBinderReceivedListener(receivedListener);
    unbindDiagnostic();worker.shutdownNow();super.onDestroy();
  }
  private void requestDiagnostic(){
-   if(pending)return;
+   if(pending || permissionRequestPending)return;
    advanced=null;
+   if(!ShizukuUsage.enabled(this)){message="Shizuku pausado no Guardian. Ative na central de módulos para consultar.";render();return;}
    if(!android.os.Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0))){
      message="Diagnóstico avançado disponível apenas no usuário principal nesta versão.";render();return;
    }
@@ -119,13 +127,14 @@ public class MainActivity extends Activity {
        message="Nesta versão experimental, apenas Shizuku iniciado via ADB (sem root).";render();return;
      }
      if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){
-       Shizuku.requestPermission(42);return;
+       permissionRequestPending=true;
+       try{Shizuku.requestPermission(42);}catch(RuntimeException e){permissionRequestPending=false;throw e;}return;
      }
      beginDiagnostic();
    }catch(RuntimeException e){message="Shizuku indisponível. Modo básico disponível.";render();}
  }
  private void beginDiagnostic(){
-   if(pending || destroyed)return;
+   if(pending || destroyed || ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
    pending=true;advanced=null;final int request=++generation;
    message="Consultando o Android via Shizuku…";render();
    try{
@@ -142,7 +151,7 @@ public class MainActivity extends Activity {
    try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}
  }
  private void finishDiagnostic(int request,WatchSnapshot snapshot){
-   if(destroyed || request!=generation || !pending)return;
+   if(destroyed || request!=generation || !pending || !ShizukuUsage.enabled(this))return;
    pending=false;generation++;unbindDiagnostic();
    advanced=snapshot.isComplete()?snapshot:null;
    message=advanced!=null?"Consulta Shizuku concluída — "+java.text.DateFormat.getTimeInstance().format(new java.util.Date()):
@@ -151,6 +160,34 @@ public class MainActivity extends Activity {
    render();
  }
  private void recordDiagnostic(WatchSnapshot snapshot){ DiagnosticHistory.record(this,"Manual",snapshot); }
+ private void updateShizukuStatus(){
+   if(shizukuStatus==null)return;
+   ShizukuUsage.State status=ShizukuUsage.state(this);
+   shizukuStatus.setText(status.label);
+   shizukuStatus.setTextColor(status==ShizukuUsage.State.AUTHORIZED?GREEN:status==ShizukuUsage.State.PAUSED?SUB:0xfffbbf24);
+ }
+ private void setShizukuUsage(boolean enabled){
+   if(!ShizukuUsage.setEnabled(this,enabled)){
+     Toast.makeText(this,"Não foi possível salvar a escolha.",Toast.LENGTH_LONG).show();render();return;
+   }
+   generation++;pending=false;permissionRequestPending=false;advanced=null;unbindDiagnostic();
+   message=enabled?"Uso avançado permitido no Guardian. Autorização do Shizuku continua necessária.":"Shizuku pausado no Guardian; monitoramento básico permanece disponível.";
+   GuardianMonitorService.onShizukuUsageChanged();
+   DiagnosticHistory.event(this,enabled?"Uso Shizuku permitido no Guardian":"Uso Shizuku pausado no Guardian");
+   render();
+ }
+ private void renderShizukuControl(LinearLayout l){
+   LinearLayout c=glass(l);
+   label(c,"Conexão avançada",20,Color.WHITE,true,Gravity.START);
+   android.widget.Switch toggle=new android.widget.Switch(this);
+   toggle.setText("Usar Shizuku / Shizuku-Next");toggle.setTextSize(16);toggle.setTextColor(Color.WHITE);
+   toggle.setMinHeight(dp(50));toggle.setChecked(ShizukuUsage.enabled(this));
+   c.addView(toggle,new LinearLayout.LayoutParams(-1,-2));
+   shizukuStatus=label(c,"",15,SUB,false,Gravity.START);
+   label(c,"Pausar afeta apenas o Guardian. Não desliga o servidor, a depuração ou outros aplicativos.",14,SUB,false,Gravity.START);
+   toggle.setOnCheckedChangeListener((button,checked)->setShizukuUsage(checked));
+   updateShizukuStatus();
+ }
  private void updateMonitorUi(){
    if(homeStatus!=null){
      boolean running=GuardianMonitorService.active;
@@ -163,7 +200,10 @@ public class MainActivity extends Activity {
      status+="\nRetomada após reiniciar: "+MonitorPreferences.authorization(this)
        +"\nÚltima inicialização: "+MonitorPreferences.lastBoot(this)
        +"\nÚltima tentativa de monitoramento: "+MonitorPreferences.lastStart(this);
-     if(running){
+     if(running && !ShizukuUsage.enabled(this)){
+       status+="\nDiagnóstico avançado pausado pelo usuário; vigilância básica continua.";
+       monitorLabel.setTextColor(SUB);
+     }else if(running){
        long age=MonitorFreshness.ageSeconds(GuardianMonitorService.lastSuccessfulReading,android.os.SystemClock.elapsedRealtime());
        if(age<0)status+="\nAguardando primeira consulta avançada válida.";
        else if(MonitorFreshness.isStale(age))status+="\nDados desatualizados (há "+age+" s). Não presumir proteção.";
@@ -173,7 +213,7 @@ public class MainActivity extends Activity {
      monitorLabel.setText(status);
    }
    if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
-   if(reviewButton!=null)reviewButton.setEnabled(!pending);
+   if(reviewButton!=null)reviewButton.setEnabled(!pending && ShizukuUsage.enabled(this));
    if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
  }
  private void toggleMonitor(){
@@ -258,7 +298,7 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
-   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null;
+   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -294,7 +334,7 @@ public class MainActivity extends Activity {
    add(l,"Vigiados: "+watched.size()+" · marque os serviços habilitados que deseja acompanhar. O monitor avisa se saírem da lista, mesmo sem Shizuku.",14,GREEN);
    button(l,"Ver somente serviços vigiados",()->{filter=5;render();});
    button(l,"Atualizar consulta básica",()->{advanced=null;message="Modo básico — consulta atualizada.";render();});
-   Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending);
+   Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
    button(l,"Configurações de acessibilidade",this::openAccessibility);
    button(l,"Histórico de diagnósticos",this::showHistory);
    add(l,"Monitoramento em segundo plano",18,GREEN);
@@ -442,7 +482,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.10.0-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.0-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -454,6 +494,8 @@ public class MainActivity extends Activity {
    homeStatus=label(status,"",15,SUB,false,Gravity.START);
    label(status,"Acompanhe os serviços de acessibilidade. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
    action(status,"Abrir Watch  ›",true,()->navigate(GuardianNavigation.Screen.WATCH));
+   renderShizukuControl(l);
+   renderQuickAccess(l);
    label(l,"Ferramentas",20,Color.WHITE,true,Gravity.START);
    module(l,"Guardian Battery","Carga e temperatura","BAT",this::showBattery);
    module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
@@ -467,6 +509,44 @@ public class MainActivity extends Activity {
    action(l,"Sobre o aplicativo",false,this::showAbout);
    action(l,"‹  Voltar à capa",false,()->navigate(GuardianNavigation.Screen.WELCOME));
    updateMonitorUi();
+ }
+ private void renderQuickAccess(LinearLayout l){
+   LinearLayout card=glass(l);
+   label(card,"Acessos rápidos",20,Color.WHITE,true,Gravity.START);
+   java.util.List<QuickAccess.Entry> entries=QuickAccess.saved(this);
+   label(card,entries.isEmpty()?"Escolha os aplicativos que você usa com frequência.":entries.size()+" atalhos salvos neste aparelho.",14,SUB,false,Gravity.START);
+   for(int i=0;i<Math.min(entries.size(),4);i++){
+     QuickAccess.Entry entry=entries.get(i);
+     LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+     Button open=new Button(this);open.setAllCaps(false);open.setText(entry.name);
+     open.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);open.setTextColor(Color.WHITE);
+     try{android.graphics.drawable.Drawable icon=getPackageManager().getApplicationIcon(entry.pkg);
+       icon.setBounds(0,0,dp(32),dp(32));open.setCompoundDrawables(icon,null,null,null);open.setCompoundDrawablePadding(dp(8));
+     }catch(PackageManager.NameNotFoundException | RuntimeException ignored){}
+     open.setOnClickListener(v->QuickAccess.launch(this,entry.pkg));
+     row.addView(open,new LinearLayout.LayoutParams(0,dp(58),1));
+     Button remove=new Button(this);remove.setText("×");remove.setContentDescription("Remover atalho de "+entry.name);
+     remove.setOnClickListener(v->{if(QuickAccess.remove(this,entry.pkg))render();else Toast.makeText(this,"Não foi possível remover.",Toast.LENGTH_SHORT).show();});
+     row.addView(remove,new LinearLayout.LayoutParams(dp(52),dp(58)));card.addView(row);
+   }
+   if(entries.size()>4)action(card,"Ver todos os atalhos",false,()->QuickAccess.showAll(this,this::selectQuickApps));
+   action(card,entries.isEmpty()?"Selecionar aplicativos":"Editar atalhos",true,this::selectQuickApps);
+ }
+ private void selectQuickApps(){
+   if(quickLoading)return;
+   quickLoading=true;
+   Toast.makeText(this,"Carregando aplicativos disponíveis…",Toast.LENGTH_SHORT).show();
+   worker.execute(()->{
+     java.util.List<QuickAccess.Entry> apps;
+     try{apps=QuickAccess.available(this);}catch(RuntimeException e){apps=null;}
+     final java.util.List<QuickAccess.Entry> result=apps;
+     handler.post(()->{
+       quickLoading=false;
+       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.HOME)return;
+       if(result==null)Toast.makeText(this,"Não foi possível consultar os aplicativos.",Toast.LENGTH_LONG).show();
+       else QuickAccess.showSelector(this,result,()->{if(!destroyed && page==GuardianNavigation.Screen.HOME)render();});
+     });
+   });
  }
  private void upcoming(LinearLayout l,String... names){
    LinearLayout c=glass(l);

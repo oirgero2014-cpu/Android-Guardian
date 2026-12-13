@@ -72,17 +72,31 @@ public final class GuardianMonitorService extends Service {
     static final String REPORT_PREFS = "guardian_session";
     private final Runnable tick = () -> sample(false);
     private final Shizuku.OnBinderDeadListener dead = () -> handler.post(() -> {
-        if (!active || disposed) return;
+        if (!active || disposed || !ShizukuUsage.enabled(this)) return;
         handler.removeCallbacks(tick);
         if (connection != null) disconnect();
         unavailable("Shizuku desconectado");
     });
-    static boolean canDiagnose() {
-        try {
-            return android.os.Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0))
-                && Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.getVersion() >= 13
-                && Shizuku.getUid() == 2000 && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
-        } catch (RuntimeException e) { return false; }
+    private boolean canDiagnose() {
+        return ShizukuUsage.state(this) == ShizukuUsage.State.AUTHORIZED;
+    }
+    static void onShizukuUsageChanged() {
+        GuardianMonitorService service = runningInstance;
+        if (service == null || !active || service.disposed) return;
+        service.handler.removeCallbacks(service.tick);
+        service.disconnect();
+        lastSuccessfulReading = -1L;
+        service.retry.success();
+        service.notifications.cancel(ALERT_ID);
+        service.sample(false);
+    }
+    private void localOnly() {
+        basicMode = true;
+        basicReadings++;
+        retry.success();
+        recordSample(false);
+        publish(readBasic() + "\nShizuku pausado neste aplicativo. Vigilância básica continua.");
+        schedule();
     }
     @Override public void onCreate() {
         super.onCreate();
@@ -228,18 +242,19 @@ public final class GuardianMonitorService extends Service {
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
         checkWatchedPermissions();
+        if (!ShizukuUsage.enabled(this)) { localOnly(); return; }
         if (retry.readPending()) { unavailable("consulta anterior ainda pendente"); return; }
         if (!canDiagnose()) { unavailable("Shizuku indisponível ou sem autorização"); return; }
         ServiceConnection request = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-                if (connection != this || disposed || !retry.beginRead()) return;
+                if (connection != this || disposed || !ShizukuUsage.enabled(GuardianMonitorService.this) || !retry.beginRead()) return;
                 IGuardianDiagnostics remote = IGuardianDiagnostics.Stub.asInterface(binder);
                 worker.execute(() -> {
                     WatchSnapshot snapshot;
-                    try { snapshot = WatchSnapshot.parse(remote.readAccessibility()); }
+                    try { snapshot = WatchSnapshot.parse(ShizukuUsage.enabled(GuardianMonitorService.this)?remote.readAccessibility():""); }
                     catch (Exception e) { snapshot = WatchSnapshot.parse(""); }
                     final WatchSnapshot result = snapshot;
-                    handler.post(() -> { retry.endRead(); finish(this, result); });
+                    handler.post(() -> { retry.endRead(); if(connection == this) finish(this, result); else if(active && !disposed && connection==null && ShizukuUsage.enabled(GuardianMonitorService.this)) sample(false); });
                 });
             }
             @Override public void onServiceDisconnected(ComponentName name) { finish(this, WatchSnapshot.parse("")); }
@@ -256,7 +271,7 @@ public final class GuardianMonitorService extends Service {
         } catch (RuntimeException e) { finish(request, WatchSnapshot.parse("")); }
     }
     private void finish(ServiceConnection request, WatchSnapshot snapshot) {
-        if (disposed || !active || connection != request) return;
+        if (disposed || !active || connection != request || !ShizukuUsage.enabled(this)) return;
         disconnect();
         MonitorState.Result result = state.accept(snapshot);
         if (!result.known) { unavailable("resposta indisponível ou inválida"); return; }
