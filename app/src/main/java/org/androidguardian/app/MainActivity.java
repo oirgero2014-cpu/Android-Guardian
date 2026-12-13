@@ -523,7 +523,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.5-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.6-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -538,12 +538,12 @@ public class MainActivity extends Activity {
    renderShizukuControl(l);
    renderQuickAccess(l);
    label(l,"Ferramentas",20,Color.WHITE,true,Gravity.START);
-   module(l,"Guardian Battery","Carga e temperatura","BAT",this::showBattery);
+   module(l,"Guardian Battery","Leituras de carga, corrente, tensão e condição","BAT",this::showBattery);
    module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
    module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
-   module(l,"Guardian Manager","Busca local de aplicativos e configurações","APP",this::showInventory);
+   module(l,"Guardian Manager","Filtros, seleção e configurações de aplicativos","APP",this::showInventory);
    module(l,"Guardian Audio","Ligar/desligar recuperação experimental do Android Auto","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
@@ -611,7 +611,7 @@ public class MainActivity extends Activity {
  private void showInventory(){
    if(inventoryLoading)return;
    new AlertDialog.Builder(this).setTitle("Consultar aplicativos instalados?")
-     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é mantido na memória, sem envio externo. Toque em um aplicativo para abrir as configurações oficiais do Android.")
+     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é mantido na memória, sem envio externo. Filtre e marque os aplicativos para revisão nesta sessão. A seleção não altera permissões. Toque no nome para abrir as configurações oficiais do Android.")
      .setNegativeButton("Cancelar",null).setPositiveButton("Consultar",(d,w)->loadInventory()).show();
  }
  private void loadInventory(){
@@ -736,30 +736,7 @@ public class MainActivity extends Activity {
        .setItems(names,(d,i)->{try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
        .setNegativeButton("Cancelar",null).show();
  }
- private void showBattery(){
-   android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
-   Intent data=null;
-   try { data=registerReceiver(null,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED),RECEIVER_NOT_EXPORTED); }
-   catch(RuntimeException ignored) { /* Report unavailable instead of guessing. */ }
-   String level="Indisponível", charging="Indisponível", temp="Indisponível";
-   if(data!=null){
-     int l=data.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1);
-     int scale=data.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);
-     if(l>=0 && scale>0 && l<=scale)level=Math.round(100f*l/scale)+"%";
-     int status=data.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1);
-     switch(status){
-       case android.os.BatteryManager.BATTERY_STATUS_CHARGING: charging="Carregando";break;
-       case android.os.BatteryManager.BATTERY_STATUS_FULL: charging="Carga completa";break;
-       case android.os.BatteryManager.BATTERY_STATUS_DISCHARGING: charging="Descarregando";break;
-       case android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING: charging="Sem carregar";break;
-     }
-     if(data.hasExtra(android.os.BatteryManager.EXTRA_TEMPERATURE))temp=String.format(java.util.Locale.getDefault(),"%.1f °C",data.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,0)/10.0);
-   }
-   String saver=power==null?"Indisponível":power.isPowerSaveMode()?"Ativada":"Desativada";
-   new AlertDialog.Builder(this).setTitle("Guardian Battery — diagnóstico")
-     .setMessage("Carga atual: "+level+"\nEstado: "+charging+"\nTemperatura informada: "+temp+"\nEconomia de bateria: "+saver+"\n\nConsulta pontual, sem alterações. Não mede a saúde ou o consumo individual da bateria.")
-     .setPositiveButton("Fechar",null).show();
- }
+ private void showBattery(){BatteryDashboard.show(this);}
  private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
  private Button button(LinearLayout l,String text,Runnable run){
    return action(l,text,false,run);
