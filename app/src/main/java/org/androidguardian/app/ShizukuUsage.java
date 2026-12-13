@@ -26,10 +26,10 @@ final class ShizukuUsage {
     }
     enum State {
         PAUSED("Pausado no Guardian · funções básicas disponíveis"),
-        OFFLINE("Servidor indisponível · inicie o Shizuku-Next"),
+        OFFLINE("Servidor indisponível · inicie o Shizuku (sem espera por Wi-Fi no Guardian)"),
         UNSUPPORTED("Servidor ou perfil não suportado nesta versão"),
         NEEDS_PERMISSION("Conectado · autorização ainda necessária"),
-        AUTHORIZED("Conectado e autorizado para o Guardian");
+        AUTHORIZED("Conectado e autorizado · conexão local Shizuku");
         final String label;
         State(String label) { this.label = label; }
     }

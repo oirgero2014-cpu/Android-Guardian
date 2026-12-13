@@ -15,8 +15,8 @@ final class CarAudioDiagnosticBridge implements AutoCloseable {
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
         new ComponentName("org.androidguardian.app",CarAudioDiagnosticsService.class.getName()))
-        .daemon(false).processNameSuffix("guardian_audio_diagnostics").version(1);
-    private boolean pending,closed;
+        .daemon(false).processNameSuffix("guardian_audio_diagnostics").version(2);
+    private boolean pending,closed,restart;
     private int generation;
     private java.util.function.Consumer<String> result;
     private final Runnable timeout=()->complete("");
@@ -24,10 +24,11 @@ final class CarAudioDiagnosticBridge implements AutoCloseable {
         @Override public void onServiceConnected(ComponentName name,IBinder binder){
             if(!pending||closed)return;
             final int request=generation;
+            final boolean stop=restart;
             ICarAudioDiagnostics remote=ICarAudioDiagnostics.Stub.asInterface(binder);
             worker.execute(()->{
                 String text="";
-                try{if(ShizukuUsage.state(activity)==ShizukuUsage.State.AUTHORIZED)text=remote.readAudioRouting();}
+                try{if(ShizukuUsage.state(activity)==ShizukuUsage.State.AUTHORIZED)text=stop?remote.stopAndroidAuto():remote.readAudioRouting();}
                 catch(Exception ignored){}
                 final String read=text==null?"":text;
                 main.post(()->{if(request==generation)complete(read);});
@@ -37,9 +38,11 @@ final class CarAudioDiagnosticBridge implements AutoCloseable {
     };
     CarAudioDiagnosticBridge(Activity activity){this.activity=activity;}
     boolean pending(){return pending;}
-    void read(java.util.function.Consumer<String> callback){
+    void read(java.util.function.Consumer<String> callback){request(false,callback);}
+    void restart(java.util.function.Consumer<String> callback){request(true,callback);}
+    private void request(boolean stop,java.util.function.Consumer<String> callback){
         if(closed||pending||ShizukuUsage.state(activity)!=ShizukuUsage.State.AUTHORIZED){callback.accept("");return;}
-        pending=true;generation++;result=callback;main.postDelayed(timeout,12_000L);
+        pending=true;restart=stop;generation++;result=callback;main.postDelayed(timeout,12_000L);
         try{Shizuku.bindUserService(args,connection);}catch(RuntimeException ignored){complete("");}
     }
     private void complete(String text){

@@ -155,7 +155,7 @@ final class BatteryDashboard {
             long minutes=remaining<0?-1:remaining/60_000;
             eta.setText(minutes<0?UNAVAILABLE:(minutes/60)+" h "+(minutes%60)+" min");
             conditionValue.setText(health(data==null?-1:data.getIntExtra(BatteryManager.EXTRA_HEALTH,-1)));
-            int cycle=data==null?-1:data.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT,-1);
+            int cycle=data==null || android.os.Build.VERSION.SDK_INT<34?-1:data.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT,-1);
             cycles.setText(cycle<0?UNAVAILABLE:String.valueOf(cycle));
             String tech=data==null?null:data.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY);
             chemistry.setText(tech==null||tech.trim().isEmpty()?UNAVAILABLE:tech);

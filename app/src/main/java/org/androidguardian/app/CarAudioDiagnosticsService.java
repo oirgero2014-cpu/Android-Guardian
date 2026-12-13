@@ -4,7 +4,7 @@ import android.os.Process;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
-/** Shizuku UserService: strictly read-only audio diagnosis, no microphone or routing command. */
+/** Shizuku UserService: audio diagnosis and explicitly requested Android Auto stop, no microphone or routing command. */
 public final class CarAudioDiagnosticsService extends ICarAudioDiagnostics.Stub {
     @Override public String readAudioRouting(){
         if(Process.myUid()!=2000)return "";
@@ -22,6 +22,18 @@ public final class CarAudioDiagnosticsService extends ICarAudioDiagnostics.Stub 
             }
             if(p.waitFor()!=0)return "";
             return selector.result();
+        }catch(Exception ignored){return "";}
+        finally{if(p!=null)p.destroy();}
+    }
+    @Override public String stopAndroidAuto(){
+        if(Process.myUid()!=2000)return "";
+        java.lang.Process p=null;
+        try{
+            p=new ProcessBuilder("/system/bin/am","force-stop","--user","0","com.google.android.projection.gearhead").redirectErrorStream(true).start();
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(p.getInputStream()))){
+                int lines=0;while(reader.readLine()!=null)if(++lines>100)return "";
+            }
+            return p.waitFor()==0?"STOPPED":"";
         }catch(Exception ignored){return "";}
         finally{if(p!=null)p.destroy();}
     }

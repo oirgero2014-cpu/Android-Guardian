@@ -29,7 +29,8 @@ public final class CarAudioTileService extends TileService {
         try {
             PendingIntent pending = PendingIntent.getActivity(this, 120,
                 intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            startActivityAndCollapse(pending);
+            if(android.os.Build.VERSION.SDK_INT>=34)startActivityAndCollapse(pending);
+            else startActivityAndCollapse(intent);
         } catch (RuntimeException ignored) {
             Toast.makeText(this, "Abra o Guardian Audio pelo aplicativo.", Toast.LENGTH_LONG).show();
         }

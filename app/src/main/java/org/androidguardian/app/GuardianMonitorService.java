@@ -130,7 +130,9 @@ public final class GuardianMonitorService extends Service {
             stopSelf(); return START_NOT_STICKY;
         }
         try {
-            startForeground(ONGOING_ID, ongoing("Iniciando consulta…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            if(android.os.Build.VERSION.SDK_INT>=34)
+                startForeground(ONGOING_ID, ongoing("Iniciando consulta…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(ONGOING_ID, ongoing("Iniciando consulta…"));
         } catch (RuntimeException e) {
             summary = "Android não permitiu iniciar o monitoramento.";
             MonitorPreferences.recordStart(this, summary);

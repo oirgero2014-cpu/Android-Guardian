@@ -522,7 +522,9 @@ public class MainActivity extends Activity {
  private void renderWelcome(LinearLayout l){
    l.setGravity(Gravity.CENTER_VERTICAL);
    label(l,"ANDROID  •  GUARDIAN",12,GREEN,true,Gravity.CENTER);
-   gap(l,24);emblem(l,152);gap(l,18);
+   gap(l,16);
+   emblem(l,168);
+   gap(l,12);
    label(l,"Android Guardian",34,Color.WHITE,true,Gravity.CENTER);
    label(l,"Seu Android. Sua liberdade. Sua proteção.",17,GREEN,false,Gravity.CENTER);
    gap(l,18);
@@ -533,7 +535,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.9-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão "+versionName()+"  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -548,7 +550,7 @@ public class MainActivity extends Activity {
    renderShizukuControl(l);
    renderQuickAccess(l);
    label(l,"Ferramentas",20,Color.WHITE,true,Gravity.START);
-   module(l,"Guardian Battery","Leituras de carga, corrente, tensão e condição","BAT",this::showBattery);
+   module(l,"Guardian Battery","Consumo por aplicativo, seleção e leituras de bateria","BAT",this::showBattery);
    module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
    module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
@@ -633,11 +635,12 @@ public class MainActivity extends Activity {
    panel.setPadding(dp(18),dp(8),dp(18),dp(8));
    label(panel,"Diagnóstico de mídia — Android Auto",18,Color.WHITE,true,Gravity.START);
    label(panel,"Microfone removido",16,GREEN,true,Gravity.START);
-   label(panel,"Não inicia sessão de voz, não captura áudio, não altera volume, foco, Bluetooth ou rotas. A recuperação automática anterior foi removida porque não restabeleceu o som no POCO e interferiu em outros microfones.",14,SUB,false,Gravity.START);
+   label(panel,"Não inicia sessão de voz, não captura áudio nem altera volume, foco, Bluetooth ou rotas. O reinício assistido pode interromper a conexão; use apenas com o carro estacionado.",14,SUB,false,Gravity.START);
    gap(panel,10);
    TextView route=label(panel,AudioDiagnostics.capture(this),14,Color.WHITE,false,Gravity.START);
    button(panel,"Atualizar indicadores",()->route.setText(AudioDiagnostics.capture(this)));
    button(panel,"Consultar rota via Shizuku",this::showAudioRoute);
+   button(panel,"Tentar recuperar áudio via Shizuku",this::tryAudioRecovery);
    button(panel,"Comparar estados A/B",this::showAudioDiagnostics);
    button(panel,"Abrir configurações do Android Auto",this::openAndroidAutoSettings);
    ScrollView content=new ScrollView(this);content.addView(panel);
@@ -646,6 +649,29 @@ public class MainActivity extends Activity {
    audioDialog=dialog;
    dialog.setOnDismissListener(d->{if(audioDialog==dialog)audioDialog=null;});
    dialog.show();
+ }
+ private void tryAudioRecovery(){
+   ShizukuUsage.State state=ShizukuUsage.state(this);
+   if(state==ShizukuUsage.State.NEEDS_PERMISSION){
+     try{Shizuku.requestPermission(45);}catch(RuntimeException ignored){}
+     return;
+   }
+   if(state!=ShizukuUsage.State.AUTHORIZED){Toast.makeText(this,state.label,Toast.LENGTH_LONG).show();return;}
+   if(audioBridge!=null && audioBridge.pending())return;
+   new AlertDialog.Builder(this).setTitle("Tentar recuperar áudio — carro estacionado")
+     .setMessage("O Guardian pode encerrar o Android Auto e abrir suas configurações para reconexão. Nenhum microfone será aberto; Wi-Fi e Bluetooth não serão desligados. A conexão será interrompida e não há garantia de recuperação do som.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Estou estacionado",(d,w)->{
+       if(ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
+       if(audioBridge==null)audioBridge=new CarAudioDiagnosticBridge(this);
+       audioBridge.restart(result->{
+         if(destroyed||isFinishing())return;
+         if("STOPPED".equals(result)){
+           Toast.makeText(this,"Android Auto encerrado. Reconecte e verifique o som.",Toast.LENGTH_LONG).show();
+           if(audioDialog!=null)audioDialog.dismiss();
+           openAndroidAutoSettings();
+         }else Toast.makeText(this,"Não foi possível confirmar o encerramento.",Toast.LENGTH_LONG).show();
+       });
+     }).show();
  }
  private void openAndroidAutoSettings(){
    try{
@@ -747,7 +773,11 @@ public class MainActivity extends Activity {
        .setItems(names,(d,i)->{if(i==0){showAccessibilityCatalog();return;}try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
        .setNegativeButton("Cancelar",null).show();
  }
- private void showBattery(){BatteryDashboard.show(this);}
+ private String versionName(){
+   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+   catch(PackageManager.NameNotFoundException e){return "indisponível";}
+ }
+ private void showBattery(){startActivity(new Intent(this,BatteryAppsActivity.class));}
  private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
  private Button button(LinearLayout l,String text,Runnable run){
    return action(l,text,false,run);
