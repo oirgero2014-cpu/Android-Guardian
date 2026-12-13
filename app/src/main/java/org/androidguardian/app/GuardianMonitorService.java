@@ -45,7 +45,7 @@ public final class GuardianMonitorService extends Service {
         };
     private final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
         new ComponentName("org.androidguardian.app", GuardianDiagnostics.class.getName()))
-        .tag("guardian_watch_monitor").daemon(false).processNameSuffix("guardian_watch_monitor").version(3);
+        .tag("guardian_watch_monitor").daemon(false).processNameSuffix("guardian_watch_monitor").version(4);
     private NotificationManager notifications;
     private ServiceConnection connection;
     private boolean disposed;

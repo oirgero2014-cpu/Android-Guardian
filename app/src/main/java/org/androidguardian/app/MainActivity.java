@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
  private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
      new ComponentName("org.androidguardian.app",GuardianDiagnostics.class.getName()))
-     .daemon(false).processNameSuffix("guardian_diagnostics").version(2);
+     .daemon(false).processNameSuffix("guardian_diagnostics").version(4);
  private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
    if(code!=42 || destroyed || !permissionRequestPending)return;
    permissionRequestPending=false;
@@ -337,6 +337,9 @@ public class MainActivity extends Activity {
    Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
    button(l,"Configurações de acessibilidade",this::openAccessibility);
    button(l,"Histórico de diagnósticos",this::showHistory);
+   button(l,"Encerramentos do próprio Guardian",()->new AlertDialog.Builder(this)
+     .setTitle("Histórico de encerramentos — Android")
+     .setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
    add(l,"Monitoramento em segundo plano",18,GREEN);
    monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
    monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
@@ -482,7 +485,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.0-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.1-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);

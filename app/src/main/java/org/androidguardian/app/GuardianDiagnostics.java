@@ -13,25 +13,17 @@ public final class GuardianDiagnostics extends IGuardianDiagnostics.Stub {
         try {
             p = new ProcessBuilder("/system/bin/dumpsys", "-t", "5", "accessibility")
                     .redirectErrorStream(true).start();
-            StringBuilder selected = new StringBuilder();
+            AccessibilityDumpSelector selector = new AccessibilityDumpSelector();
             int lines = 0;
-            boolean primary = false;
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (++lines > 20000 || line.length() > 32768) return "";
-                    String s = line.trim();
-                    if (s.equals("currentUserId=0")) primary = true;
-                    if (s.startsWith("Enabled services:") || s.startsWith("Binding services:")
-                            || s.startsWith("Crashed services:")) {
-                        selected.append(s).append('\n');
-                        if (selected.length() > 65536) return "";
-                    }
-                    if (s.contains("DUMP TIMEOUT")) return "";
+                    selector.accept(line);
                 }
             }
-            if (p.waitFor() != 0 || !primary) return "";
-            return selected.toString();
+            if (p.waitFor() != 0) return "";
+            return selector.result();
         } catch (Exception e) {
             return "";
         } finally {

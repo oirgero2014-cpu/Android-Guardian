@@ -18,3 +18,6 @@ A central mostra até quatro atalhos escolhidos, com opção para abrir todos e 
 7. Se houver aplicativo desinstalado, confirme que o atalho informa indisponibilidade e permite remoção.
 
 A versão é experimental. Testes de lógica e verificação de compilação não demonstram por si só que a integração funcione no POCO X6 Pro real.
+
+## 0.11.1 — diagnóstico com Segundo Espaço
+O relatório de campo de 13/12/2026 mostrou dois blocos Enabled/Binding/Crashed no POCO com HyperOS 3.0.10.0; dois serviços do primeiro bloco permaneciam habilitados e falhos. Também mostrou o encerramento do Guardian com descrição SwipeUpClean. O seletor agora identifica o bloco explicitamente rotulado do usuário principal (ID 0), quando este é o usuário ativo; ignora blocos de outros perfis, rejeita cabeçalhos/identidades ambíguas e preserva o formato legado de bloco único. A separação foi baseada na estrutura documentada pelo código AOSP e testada com uma reconstrução do relatório do POCO, pois os cabeçalhos completos não foram incluídos na amostra. O Guardian Watch também exibe os últimos encerramentos do próprio aplicativo informados pela API pública Android, sem Shizuku. O sistema ainda pode encerrar o monitor; isso não é uma proteção contra SwipeUpClean.
