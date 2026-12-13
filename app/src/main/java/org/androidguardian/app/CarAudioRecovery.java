@@ -34,7 +34,7 @@ final class CarAudioRecovery {
     static void confirmAndOpen(Activity activity) {
         new AlertDialog.Builder(activity)
             .setTitle("Recuperação de áudio — experimental")
-            .setMessage("Atalho conforme o teste no POCO X6 Pro. Com o carro estacionado, abra o gravador normal do aparelho e, se necessário, inicie uma gravação manualmente. Depois teste a música ao alternar aplicativos. O Guardian não grava nem armazena áudio, mas o gravador externo pode salvar a gravação. Encerre e descarte-a após o teste. O resultado depende do aparelho; não é uma correção definitiva do Android Auto.")
+            .setMessage("Atalho conforme o teste no POCO X6 Pro. Com o carro estacionado, abra o gravador normal do aparelho e, se necessário, inicie uma gravação manualmente. Depois teste a música ao alternar aplicativos. Este atalho não ativa o microfone pelo Guardian, mas o gravador externo pode salvar a gravação. Encerre e descarte-a após o teste. O resultado depende do aparelho; não é uma correção definitiva do Android Auto.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Abrir gravador", (dialog, which) -> open(activity))
             .setNeutralButton("Como adicionar ao painel", (dialog, which) ->

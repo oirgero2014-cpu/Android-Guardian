@@ -237,6 +237,9 @@ public class MainActivity extends Activity {
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
    super.onRequestPermissionsResult(request,permissions,results);
    if(request==43 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)startMonitor();
+   else if(request==44){
+     Toast.makeText(this,"Permissões verificadas. Volte ao Guardian Audio e toque em Ligar quando estiver pronto.",Toast.LENGTH_LONG).show();
+   }
    else if(request==43){
      MonitorPreferences.recordStart(this,"Monitor não iniciado: notificações negadas.");
      updateMonitorUi();Toast.makeText(this,"Monitor não iniciado: notificações negadas.",Toast.LENGTH_LONG).show();
@@ -485,7 +488,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.3-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.4-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -506,7 +509,7 @@ public class MainActivity extends Activity {
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
    module(l,"Guardian Manager","Busca local de aplicativos e configurações","APP",this::showInventory);
-   module(l,"Guardian Audio","Atalho de recuperação e diagnóstico A/B do Android Auto","AUD",this::showAudio);
+   module(l,"Guardian Audio","Ligar/desligar recuperação experimental do Android Auto","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);
@@ -594,6 +597,53 @@ public class MainActivity extends Activity {
    });
  }
  private void showAudio(){
+   LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+   panel.setPadding(dp(18),dp(8),dp(18),dp(8));
+   label(panel,"Teste de recuperação do áudio do carro",18,Color.WHITE,true,Gravity.START);
+   label(panel,"O microfone fica aberto até você desligar ou até 60 min (quando o sistema permite). Nenhuma gravação é salva ou transmitida. O som do carro não é verificado pelo Guardian.",14,SUB,false,Gravity.START);
+   gap(panel,10);
+   TextView status=label(panel,"",16,GREEN,true,Gravity.START);
+   LinearLayout actions=new LinearLayout(this);
+   Button on=new Button(this);on.setAllCaps(false);on.setText("Ligar");
+   Button off=new Button(this);off.setAllCaps(false);off.setText("Desligar");
+   actions.addView(on,new LinearLayout.LayoutParams(0,-2,1));
+   actions.addView(off,new LinearLayout.LayoutParams(0,-2,1));
+   panel.addView(actions);
+   on.setOnClickListener(v->startAudioSession());
+   off.setOnClickListener(v->{
+     if(CarAudioSessionService.engaged()){
+       try{startService(new Intent(this,CarAudioSessionService.class).setAction(CarAudioSessionService.STOP));}
+       catch(RuntimeException e){stopService(new Intent(this,CarAudioSessionService.class));}
+     }
+   });
+   Button external=button(panel,"Abrir gravador externo (alternativa)",()->CarAudioRecovery.confirmAndOpen(this));
+   button(panel,"Diagnóstico de áudio A/B",this::showAudioDiagnostics);
+   ScrollView content=new ScrollView(this);content.addView(panel);
+   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
+     .setView(content).setPositiveButton("Fechar",null).create();
+   Runnable refresh=new Runnable(){public void run(){
+     if(!dialog.isShowing() || destroyed)return;
+     boolean engaged=CarAudioSessionService.engaged();
+     status.setText(CarAudioSessionService.status());on.setEnabled(!engaged);off.setEnabled(engaged);external.setEnabled(!engaged);
+     handler.postDelayed(this,500L);
+   }};
+   dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));
+   dialog.show();handler.post(refresh);
+ }
+ private void startAudioSession(){
+   if(CarAudioSessionService.engaged())return;
+   java.util.ArrayList<String> missing=new java.util.ArrayList<>();
+   for(String permission:new String[]{android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.POST_NOTIFICATIONS})
+     if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
+   if(!missing.isEmpty()){requestPermissions(missing.toArray(new String[0]),44);return;}
+   android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+   if(nm==null || !nm.areNotificationsEnabled()){
+     Toast.makeText(this,"Permita notificações para iniciar o teste.",Toast.LENGTH_LONG).show();return;
+   }
+   try{startForegroundService(new Intent(this,CarAudioSessionService.class).setAction(CarAudioSessionService.START));}
+   catch(RuntimeException e){CarAudioSessionService.reportStartFailure();Toast.makeText(this,"Android não permitiu iniciar o microfone.",Toast.LENGTH_LONG).show();}
+ }
+ private void showAudioDiagnostics(){
    String[] items={"Abrir gravador — recuperação de áudio (teste)", "Capturar A em 12 s — som mudo, microfone fechado","Capturar B em 12 s — som presente, microfone aberto","Ver ou copiar comparação","Limpar capturas"};
    new AlertDialog.Builder(this).setTitle("Guardian Audio — carro estacionado")
      .setItems(items,(d,i)->{
