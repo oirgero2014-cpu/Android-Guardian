@@ -50,8 +50,7 @@ public class MainActivity extends Activity {
  private CarAudioShellBridge audioBridge;
  private AlertDialog audioDialog;
  private boolean openAudioRequested;
- private boolean inventoryLoading;
- private AppInventory.IconLoader cardIcons;
+  private AppInventory.IconLoader cardIcons;
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
@@ -353,7 +352,8 @@ public class MainActivity extends Activity {
    button(l,"Ver somente serviços vigiados",()->{filter=5;render();});
    button(l,"Atualizar consulta básica",()->{advanced=null;message="Modo básico — consulta atualizada.";render();});
    Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
-   button(l,"Configurações de acessibilidade",this::openAccessibility);
+   button(l,"Autorizações de acessibilidade",this::showAccessibilityCatalog);
+   button(l,"Configurações de acessibilidade do Android",this::openAccessibility);
    button(l,"Histórico de diagnósticos",this::showHistory);
    button(l,"Encerramentos do próprio Guardian",()->new AlertDialog.Builder(this)
      .setTitle("Histórico de encerramentos — Android")
@@ -536,7 +536,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.7-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.8-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);
@@ -556,7 +556,8 @@ public class MainActivity extends Activity {
    module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
-   module(l,"Guardian Manager","Filtros, seleção e configurações de aplicativos","APP",this::showInventory);
+   module(l,"Guardian Manager","Painel de aplicativos, filtros e seleção","APP",this::showInventory);
+   module(l,"Autorizações de acessibilidade","Serviços instalados · ativar e desativar","ACE",this::showAccessibilityCatalog);
    module(l,"Guardian Audio","Comando Shizuku · microfone sem arquivo","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
@@ -622,27 +623,12 @@ public class MainActivity extends Activity {
    card.setOnClickListener(v->run.run());
  }
  private void showInventory(){
-   if(inventoryLoading)return;
    new AlertDialog.Builder(this).setTitle("Consultar aplicativos instalados?")
-     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é mantido na memória, sem envio externo. Filtre e marque os aplicativos para revisão nesta sessão. A seleção não altera permissões. Toque no nome para abrir as configurações oficiais do Android.")
-     .setNegativeButton("Cancelar",null).setPositiveButton("Consultar",(d,w)->loadInventory()).show();
+     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é local, sem envio externo. Marque aplicativos para revisão; a seleção não altera permissões.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Consultar",(d,w)->startActivity(new Intent(this,AppCatalogActivity.class))).show();
  }
- private void loadInventory(){
-   if(inventoryLoading)return;
-   inventoryLoading=true;
-   Toast.makeText(this,"Carregando inventário local…",Toast.LENGTH_SHORT).show();
-   worker.execute(()->{
-     java.util.List<AppInventory.Entry> apps;
-     try{apps=AppInventory.read(getPackageManager());}
-     catch(RuntimeException e){apps=null;}
-     final java.util.List<AppInventory.Entry> result=apps;
-     handler.post(()->{
-       inventoryLoading=false;
-       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.HOME)return;
-       if(result==null)Toast.makeText(this,"Inventário indisponível.",Toast.LENGTH_LONG).show();
-       else AppInventory.show(this,result);
-     });
-   });
+ private void showAccessibilityCatalog(){
+   startActivity(new Intent(this,AppCatalogActivity.class).putExtra(AppCatalogActivity.EXTRA_ACCESSIBILITY,true));
  }
  private void showAudio(){
    if(audioDialog!=null && audioDialog.isShowing())return;
@@ -758,14 +744,14 @@ public class MainActivity extends Activity {
        +"\nExceção à otimização de bateria: "+(power==null?"indisponível":power.isIgnoringBatteryOptimizations(getPackageName())?"sim":"não")
        +"\n\nConsulta pontual. Não lê conteúdo de notificações, não altera permissões e não verifica funcionamento dos leitores. Sobreposição de outros apps: consulte as configurações do Android.";
    new AlertDialog.Builder(this).setTitle("Guardian Shield — diagnóstico inicial").setMessage(text)
-       .setNegativeButton("Fechar",null).setPositiveButton("Configurações",(d,w)->shieldSettings()).show();
+       .setNegativeButton("Fechar",null).setNeutralButton("Acessibilidade",(d,w)->showAccessibilityCatalog()).setPositiveButton("Configurações",(d,w)->shieldSettings()).show();
  }
  private void shieldSettings(){
    String[] names={"Acessibilidade","Acesso a notificações","Sobreposição de apps","Acesso de uso","Otimização de bateria"};
    String[] actions={Settings.ACTION_ACCESSIBILITY_SETTINGS,Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Settings.ACTION_USAGE_ACCESS_SETTINGS,Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS};
    new AlertDialog.Builder(this).setTitle("Permissões especiais — configurações do Android")
-       .setItems(names,(d,i)->{try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
+       .setItems(names,(d,i)->{if(i==0){showAccessibilityCatalog();return;}try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
        .setNegativeButton("Cancelar",null).show();
  }
  private void showBattery(){BatteryDashboard.show(this);}

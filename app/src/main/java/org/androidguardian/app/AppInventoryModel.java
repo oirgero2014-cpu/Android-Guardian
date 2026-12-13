@@ -16,6 +16,7 @@ final class AppInventoryModel {
     void setMarkedOnly(boolean value) { markedOnly = value; }
     boolean isMarked(String pkg) { return marked.contains(pkg); }
     int markedCount() { return marked.size(); }
+    Set<String> markedPackages() { return new LinkedHashSet<>(marked); }
     void mark(String pkg, boolean value) {
         if (value) marked.add(pkg);
         else marked.remove(pkg);
