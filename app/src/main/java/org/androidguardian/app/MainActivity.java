@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
  private TextView shizukuStatus;
  private Runnable audioCapture;
  private boolean inventoryLoading;
+ private AppInventory.IconLoader cardIcons;
  private int generation;
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
@@ -110,6 +111,7 @@ public class MainActivity extends Activity {
    Shizuku.removeRequestPermissionResultListener(permissionListener);
    Shizuku.removeBinderDeadListener(deadListener);
    Shizuku.removeBinderReceivedListener(receivedListener);
+   if(cardIcons!=null){cardIcons.close();cardIcons=null;}
    unbindDiagnostic();worker.shutdownNow();super.onDestroy();
  }
  private void requestDiagnostic(){
@@ -178,7 +180,7 @@ public class MainActivity extends Activity {
  }
  private void renderShizukuControl(LinearLayout l){
    LinearLayout c=glass(l);
-   label(c,"Conexão avançada",20,Color.WHITE,true,Gravity.START);
+   appCardHeader(c,"moe.shizuku.privileged.api",null,"Conexão avançada",null);
    android.widget.Switch toggle=new android.widget.Switch(this);
    toggle.setText("Usar Shizuku / Shizuku-Next");toggle.setTextSize(16);toggle.setTextColor(Color.WHITE);
    toggle.setMinHeight(dp(50));toggle.setChecked(ShizukuUsage.enabled(this));
@@ -379,19 +381,31 @@ public class MainActivity extends Activity {
      if(filter==5 && !watched.contains(component))continue;
      visible++;
      LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(8),dp(12),dp(8));
-     GradientDrawable bg=new GradientDrawable();bg.setColor(0xff183027);bg.setCornerRadius(dp(12));card.setBackground(bg);
+     card.setBackground(panel(0xff203c31,0xff142a22,BORDER,18));
      LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(8),0,0);l.addView(card,cp);
-     String label=component.substring(0,component.indexOf('/'));
+     String pkg=component.substring(0,component.indexOf('/'));
+     String label=pkg, serviceLabel=null;
+     android.content.pm.ApplicationInfo knownApp=null;
      if(service!=null){
        try{
          ServiceInfo info=service.getResolveInfo().serviceInfo;
-         label=info.applicationInfo.loadLabel(getPackageManager()).toString();
-         add(card,label,18,Color.WHITE);
-         add(card,service.getResolveInfo().loadLabel(getPackageManager()).toString(),14,SUB);
-       }catch(RuntimeException e){add(card,label,18,Color.WHITE);}
-     }else add(card,label,18,Color.WHITE);
-     int color=state==WatchStatus.State.INTERRUPTED?0xfffca5a5:state==WatchStatus.State.CONNECTED?GREEN:state==WatchStatus.State.BINDING?0xfffbbf24:BLUE;
-     add(card,statusLabel(state),16,color);
+         knownApp=info.applicationInfo;
+         label=knownApp.loadLabel(getPackageManager()).toString();
+         serviceLabel=service.getResolveInfo().loadLabel(getPackageManager()).toString();
+       }catch(RuntimeException ignored){}
+     }
+     appCardHeader(card,pkg,knownApp,label,serviceLabel);
+     int color=state==WatchStatus.State.INTERRUPTED?0xfffca5a5:state==WatchStatus.State.CONNECTED?GREEN:state==WatchStatus.State.BINDING?0xfffbbf24:
+         (state==WatchStatus.State.DISABLED || state==WatchStatus.State.UNKNOWN)?SUB:BLUE;
+     LinearLayout stateRow=new LinearLayout(this);
+     stateRow.setOrientation(LinearLayout.HORIZONTAL);stateRow.setGravity(Gravity.CENTER_VERTICAL);
+     View dot=new View(this);
+     GradientDrawable dotBg=new GradientDrawable();dotBg.setColor(color);dotBg.setShape(GradientDrawable.OVAL);dot.setBackground(dotBg);
+     dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+     LinearLayout.LayoutParams dotParams=new LinearLayout.LayoutParams(dp(9),dp(9));dotParams.setMarginEnd(dp(9));stateRow.addView(dot,dotParams);
+     TextView stateText=new TextView(this);stateText.setText(statusLabel(state));stateText.setTextColor(color);stateText.setTextSize(15);stateText.setPadding(0,dp(5),0,dp(5));
+     stateRow.addView(stateText,new LinearLayout.LayoutParams(0,-2,1));
+     LinearLayout.LayoutParams stateParams=new LinearLayout.LayoutParams(-1,-2);stateParams.topMargin=dp(8);card.addView(stateRow,stateParams);
      add(card,component,12,SUB);
      boolean selected=watched.contains(component);
      boolean enabledKnown=localConfigured!=null && localConfigured.contains(component);
@@ -454,6 +468,27 @@ public class MainActivity extends Activity {
    t.setGravity(gravity);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
    t.setPadding(0,dp(4),0,dp(4));l.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;
  }
+ /** Native application icon and accessible text; no downloaded or imitation logo. */
+ private void appCardHeader(LinearLayout card,String pkg,android.content.pm.ApplicationInfo knownApp,
+                            String title,String serviceLabel){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   row.setGravity(Gravity.CENTER_VERTICAL);
+   ImageView icon=new ImageView(this);
+   icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   icon.setPadding(dp(4),dp(4),dp(4),dp(4));
+   icon.setBackground(panel(0xffe1ece5,0xffb7cdc0,0xff648775,15));
+   icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   LinearLayout.LayoutParams iconParams=new LinearLayout.LayoutParams(dp(60),dp(60));iconParams.setMarginEnd(dp(12));
+   row.addView(icon,iconParams);
+   LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);
+   row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+   label(words,title,18,Color.WHITE,true,Gravity.START);
+   if(serviceLabel!=null&&!serviceLabel.isEmpty()&&!serviceLabel.equals(title))
+     label(words,serviceLabel,14,SUB,false,Gravity.START);
+   card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+   if(cardIcons==null)cardIcons=new AppInventory.IconLoader(this,52);
+   cardIcons.bind(icon,pkg,knownApp);
+ }
  private void gap(LinearLayout l,int height){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(height)));}
  private void emblem(LinearLayout l,int size){
    ImageView image=new ImageView(this);image.setImageResource(R.drawable.guardian_emblem);
@@ -488,7 +523,7 @@ public class MainActivity extends Activity {
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão 0.11.4-dev  •  experimental",12,SUB,false,Gravity.CENTER);
+   label(l,"Versão 0.11.5-dev  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
    emblem(l,64);

@@ -56,7 +56,7 @@ final class AppInventory {
         return result;
     }
     /** Only load icons for visible rows, retain a bounded cache, and release work with the dialog. */
-    private static final class IconLoader implements AutoCloseable {
+    static final class IconLoader implements AutoCloseable {
         private final PackageManager pm;
         private final int pixels;
         private final Handler main = new Handler(Looper.getMainLooper());
@@ -71,7 +71,8 @@ final class AppInventory {
             pm = activity.getApplicationContext().getPackageManager();
             pixels = Math.max(1, Math.min(192, dp(activity, iconDp)));
         }
-        void bind(ImageView view, String pkg) {
+        void bind(ImageView view, String pkg) { bind(view, pkg, null); }
+        void bind(ImageView view, String pkg, ApplicationInfo knownApp) {
             view.setTag(pkg);
             // Always reset recycled rows; system packages often have no custom icon.
             view.setImageResource(android.R.drawable.sym_def_app_icon);
@@ -86,7 +87,8 @@ final class AppInventory {
             worker.execute(() -> {
                 Bitmap result = null;
                 try {
-                    Drawable icon = pm.getApplicationIcon(pkg);
+                    Drawable icon = knownApp != null && pkg.equals(knownApp.packageName)
+                        ? knownApp.loadIcon(pm) : pm.getApplicationIcon(pkg);
                     if (icon != null) {
                         result = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888);
                         icon.setBounds(0, 0, pixels, pixels);
