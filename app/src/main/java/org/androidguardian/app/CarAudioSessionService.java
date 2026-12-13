@@ -102,6 +102,7 @@ public final class CarAudioSessionService extends Service {
                 int minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
                 if (minimum <= 0) continue;
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
                 candidate = new AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.MIC)
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
@@ -109,6 +110,9 @@ public final class CarAudioSessionService extends Service {
                     .setBufferSizeInBytes(Math.max(minimum, rate / 2))
                     .build();
                 if (candidate.getState() == AudioRecord.STATE_INITIALIZED) return candidate;
+            } catch (SecurityException denied) {
+                if (candidate != null) candidate.release();
+                return null;
             } catch (RuntimeException ignored) { }
             if (candidate != null) candidate.release();
         }
