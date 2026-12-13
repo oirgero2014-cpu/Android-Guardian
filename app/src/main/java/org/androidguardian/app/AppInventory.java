@@ -63,7 +63,7 @@ final class AppInventory {
                     || (e.system ? "sistema" : "usuário").contains(query)) matches.add(e);
             }
             adapter.clear(); adapter.addAll(matches);
-            count.setText(matches.size() + " de " + all.size() + " aplicativos · toque para abrir configurações");
+            count.setText(matches.size() + " de " + all.size() + " aplicativos visíveis · toque para abrir configurações");
         };
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}

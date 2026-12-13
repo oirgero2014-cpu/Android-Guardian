@@ -489,6 +489,12 @@ public class MainActivity extends Activity {
  }
  private void showInventory(){
    if(inventoryLoading)return;
+   new AlertDialog.Builder(this).setTitle("Consultar aplicativos instalados?")
+     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é mantido na memória, sem envio externo. Toque em um aplicativo para abrir as configurações oficiais do Android.")
+     .setNegativeButton("Cancelar",null).setPositiveButton("Consultar",(d,w)->loadInventory()).show();
+ }
+ private void loadInventory(){
+   if(inventoryLoading)return;
    inventoryLoading=true;
    Toast.makeText(this,"Carregando inventário local…",Toast.LENGTH_SHORT).show();
    worker.execute(()->{
