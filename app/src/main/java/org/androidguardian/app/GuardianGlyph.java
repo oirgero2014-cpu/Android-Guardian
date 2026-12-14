@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Original scalable monochrome UI icons; they remain crisp at Android text/display sizes. */
 final class GuardianGlyph extends Drawable {
-    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS }
+    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, BACK, CHECK, INFO, TERMINAL, EYE, CHART }
     private final Kind kind;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int color;
@@ -45,6 +45,27 @@ final class GuardianGlyph extends Drawable {
             case CPU:
                 rect(c,5,5,19,19,2,false);rect(c,9,9,15,15,1,false);
                 for(int x=8;x<=16;x+=4){c.drawLine(x,2,x,5,p);c.drawLine(x,19,x,22,p);c.drawLine(2,x,5,x,p);c.drawLine(19,x,22,x,p);}break;
+            case TERMINAL:
+                rect(c,2,3,22,21,3,false);c.drawLine(2,8,22,8,p);path(c,false,6,11,9,14,6,17);c.drawLine(12,17,17,17,p);break;
+            case EYE:
+                c.drawArc(1,6,23,24,205,130,false,p);c.drawArc(1,0,23,18,25,130,false,p);c.drawCircle(12,12,3,p);break;
+            case CHART:
+                path(c,false,3,13,9,7,13,11,21,3);path(c,false,16,3,21,3,21,8);c.drawLine(5,17,5,21,p);c.drawLine(12,15,12,21,p);c.drawLine(19,11,19,21,p);break;
+            case REFRESH:
+                c.drawArc(4,4,20,20,35,295,false,p);path(c,false,20,4,20,10,14,10);break;
+            case HISTORY:
+                c.drawCircle(12,12,9,p);path(c,false,12,6,12,12,16,14);break;
+            case STOP:
+                c.drawCircle(12,12,9,p);rect(c,8,8,16,16,1,true);break;
+            case DATA:
+                c.drawOval(4,3,20,9,p);path(c,false,4,6,4,18);path(c,false,20,6,20,18);
+                c.drawArc(4,9,20,15,0,180,false,p);c.drawArc(4,15,20,21,0,180,false,p);break;
+            case BACK:
+                path(c,false,14,4,6,12,14,20);c.drawLine(6,12,22,12,p);break;
+            case CHECK:
+                path(c,false,4,12,9,17,20,6);break;
+            case INFO:
+                c.drawCircle(12,12,9,p);c.drawLine(12,10,12,17,p);c.drawCircle(12,7,0.5f,p);break;
             case TOOLS:
                 path(c,false,3,3,7,3,10,6,7,9,3,7,3,3);c.drawLine(8,8,21,21,p);c.drawLine(3,21,16,8,p);path(c,false,14,4,18,2,18,6,22,6,20,10,16,10,14,8);break;
         }

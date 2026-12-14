@@ -60,7 +60,7 @@ public final class BatteryControlService extends IBatteryControl.Stub {
         if(Process.myUid()!=2000 || !valid(pkg) || action<STOP || action>CACHE_ONLY)return "Bloqueado";
         String apps=run("/system/bin/pm","list","packages","-3","--user","0");
         if(apps==null || !Arrays.asList(apps.split("\\r?\\n")).contains("package:"+pkg))return "Não é aplicativo de usuário do perfil principal";
-        if(action==CACHE_ONLY && !CacheBatchPolicy.eligible(pkg,false))return "Bloqueado";
+        if((action==CACHE_ONLY||action==STOP) && !CacheBatchPolicy.eligible(pkg,false))return "Bloqueado";
         if(action!=ENABLE) {
             // Check the enabled privileged roles again at execution, including current launcher.
             for(String setting:new String[]{"enabled_accessibility_services","enabled_notification_listeners","default_input_method","always_on_vpn_app"}) {

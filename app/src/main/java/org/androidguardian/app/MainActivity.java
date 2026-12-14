@@ -78,7 +78,12 @@ public class MainActivity extends Activity {
  private String message="Modo básico — sem acesso privilegiado.";
  private ScrollView scroll;
  private int filter=0;
- private TextView monitorLabel;
+ private TextView monitorLabel,watchTitle,watchStatus;
+ private WatchRadar radar;
+ private Switch watchSwitch;
+ private View serviceHeading;
+ private boolean jumpToServices;
+
  private Button monitorButton;
  private Button bootButton;
  private Button reviewButton;
@@ -234,6 +239,12 @@ public class MainActivity extends Activity {
      homeStatus.setText(running?"Monitor em execução · consulte o Watch":"Monitor não está em execução · abra o Watch para iniciar");
      homeStatus.setTextColor(running?GREEN:SUB);
    }
+   if(radar!=null){
+     boolean active=GuardianMonitorService.active;
+     radar.state(active);watchSwitch.setChecked(active);
+     watchTitle.setText(active?"Vigilância ativa":"Vigilância parada");
+     watchStatus.setText(active?"Monitoramento ativo":"Monitoramento parado");
+   }
    if(monitorLabel!=null){
      boolean running=GuardianMonitorService.active;
      String status=GuardianMonitorService.summary;
@@ -338,6 +349,7 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
+   radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
    overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
@@ -348,9 +360,17 @@ public class MainActivity extends Activity {
    LinearLayout l=surface();
    if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
-   button(l,"‹  Central de módulos",()->navigate(GuardianNavigation.Screen.HOME));
-   add(l,"Guardian Watch",28,GREEN);
-   add(l,"Monitoramento e diagnóstico de acessibilidade",15,SUB);
+   if(!lightUi&&!violetUi)scroll.setBackgroundColor(0xff0c151f);
+   label(l,"Guardian Watch",23,FG,true,Gravity.START);
+   LinearLayout hero=glass(l);
+   int cyan=lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
+   GradientDrawable rim=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{GREEN,cyan});
+   rim.setCornerRadius(dp(21));
+   GradientDrawable inner=panel(lightUi?0xffedf9f3:violetUi?0xff34254b:0xff173739,lightUi?0xffe0f3f5:violetUi?0xff171a35:0xff182433,0,19);
+   android.graphics.drawable.LayerDrawable frame=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{rim,inner});
+   frame.setLayerInset(1,dp(2),dp(2),dp(2),dp(2));hero.setBackground(frame);
+   hero.setPadding(dp(12),dp(12),dp(12),dp(12));
+   boolean apiKnown=false;
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
    Set<String> api=new LinkedHashSet<>();
    Map<String,AccessibilityServiceInfo> installed=new LinkedHashMap<>();
@@ -360,6 +380,7 @@ public class MainActivity extends Activity {
        for(AccessibilityServiceInfo s:m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
          if(key(s)!=null){api.add(key(s));installed.put(key(s),s);}
        }
+       apiKnown=true;
      }catch(RuntimeException ignored){}
    }
    Set<String> localConfigured=readSettings();
@@ -368,28 +389,49 @@ public class MainActivity extends Activity {
    if(configured!=null)all.addAll(configured);
    Set<String> watched=PermissionSelection.read(this);
    all.addAll(api);all.addAll(installed.keySet());all.addAll(watched);
-   add(l,"Habilitados: "+(configured==null?"?":configured.size())+" | Reportados pela API: "+api.size(),18,FG);
-   add(l,message,14,SUB);
-   add(l,"A conexão não garante funcionamento. Serviços omitidos pela API não são automaticamente considerados em falha.",14,SUB);
-   add(l,"Vigiados: "+watched.size()+" · marque os serviços habilitados que deseja acompanhar. O monitor avisa se saírem da lista, mesmo sem Shizuku.",14,GREEN);
-   button(l,"Ver somente serviços vigiados",()->{filter=5;render();});
-   button(l,"Atualizar consulta básica",()->{advanced=null;message="Modo básico — consulta atualizada.";render();});
-   Button diagnostic=button(l,"Diagnóstico via Shizuku",this::requestDiagnostic);diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
-   button(l,"Autorizações de acessibilidade",this::showAccessibilityCatalog);
-   button(l,"Configurações de acessibilidade do Android",this::openAccessibility);
-   button(l,"Histórico de diagnósticos",this::showHistory);
-   button(l,"Encerramentos do próprio Guardian",()->new AlertDialog.Builder(this)
-     .setTitle("Histórico de encerramentos — Android")
-     .setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
-   add(l,"Monitoramento em segundo plano",18,GREEN);
-   monitorLabel=new TextView(this);monitorLabel.setTextColor(SUB);monitorLabel.setTextSize(14);l.addView(monitorLabel);
-   monitorButton=button(l,"Iniciar monitoramento",this::toggleMonitor);
-   bootButton=button(l,"Ativar retomada automática",this::toggleBootResume);
-   reviewButton=button(l,"Revisar falhas agora",()->{filter=2;requestDiagnostic();});
-   button(l,"Relatório de estabilidade",()->new AlertDialog.Builder(this)
-     .setTitle("Guardian Watch — estabilidade")
-     .setMessage(GuardianMonitorService.sessionReport(this))
-     .setPositiveButton("Fechar",null).show());
+   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
+   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER);top.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+   hero.addView(top,new LinearLayout.LayoutParams(-1,-2));
+   radar=new WatchRadar(this,GREEN,cyan,SUB);
+   top.addView(radar,narrow?new LinearLayout.LayoutParams(dp(152),dp(152)):new LinearLayout.LayoutParams(0,dp(156),.46f));
+   LinearLayout stats=new LinearLayout(this);stats.setOrientation(LinearLayout.VERTICAL);stats.setPadding(dp(6),0,0,0);
+   top.addView(stats,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,.54f));
+   watchTitle=label(stats,"",17,FG,true,Gravity.START);
+   watchMetric(stats,"Habilitados",configured==null?"—":String.valueOf(configured.size()),GREEN);
+   watchMetric(stats,"Reportados pela API",apiKnown?String.valueOf(api.size()):"—",cyan);
+   watchMetric(stats,"Vigiados",String.valueOf(watched.size()),SUB);
+   LinearLayout strip=new LinearLayout(this);strip.setGravity(Gravity.CENTER_VERTICAL);strip.setPadding(dp(10),dp(7),dp(10),dp(7));strip.setBackground(panel(lightUi?0xfff6fffa:0x333c6272,lightUi?0xfff0f8ff:0x33435a73,BORDER,13));
+   LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(10);hero.addView(strip,sp);
+   LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);strip.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+   label(words,"Monitoramento em segundo plano",14,FG,true,Gravity.START);
+   watchStatus=label(words,"",13,SUB,false,Gravity.START);
+   watchSwitch=new Switch(this);watchSwitch.setMinHeight(dp(48));watchSwitch.setContentDescription("Monitoramento em segundo plano");
+   watchSwitch.setOnClickListener(v->{watchSwitch.setChecked(GuardianMonitorService.active);toggleMonitor();});strip.addView(watchSwitch);
+   monitorButton=action(l,"Iniciar monitoramento",true,this::toggleMonitor);
+   monitorButton.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000),panel(GREEN,cyan,0,15),null));
+   monitorButton.setTextColor(lightUi?Color.WHITE:0xff092126);
+   LinearLayout first=watchTileRow(l,narrow);
+   Button diagnostic=watchTile(first,"Diagnóstico Shizuku",ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Autorizado":"Verificar conexão",GuardianGlyph.Kind.TERMINAL,this::requestDiagnostic,narrow);
+   diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
+   watchTile(first,"Serviços vigiados","Ver selecionados",GuardianGlyph.Kind.EYE,()->{filter=5;jumpToServices=true;render();},narrow);
+   LinearLayout second=watchTileRow(l,narrow);
+   watchTile(second,"Histórico","Logs de eventos",GuardianGlyph.Kind.HISTORY,this::showHistory,narrow);
+   watchTile(second,"Relatório de estabilidade","Desempenho e alertas",GuardianGlyph.Kind.CHART,()->new AlertDialog.Builder(this)
+     .setTitle("Guardian Watch — estabilidade").setMessage(GuardianMonitorService.sessionReport(this)).setPositiveButton("Fechar",null).show(),narrow);
+   LinearLayout monitor=glass(l);
+   label(monitor,message,14,FG,true,Gravity.START);
+   label(monitor,"A ligação não comprova o funcionamento. A ausência na API não confirma falha.",13,SUB,false,Gravity.START);
+   monitorLabel=label(monitor,"",13,SUB,false,Gravity.START);
+   bootButton=button(monitor,"Ativar retomada automática",this::toggleBootResume);
+   LinearLayout third=watchTileRow(l,narrow);
+   watchTile(third,"Atualizar","Consulta básica",GuardianGlyph.Kind.REFRESH,()->{advanced=null;message="Modo básico — consulta atualizada.";render();},narrow);
+   reviewButton=watchTile(third,"Revisar falhas","Diagnóstico avançado",GuardianGlyph.Kind.TOOLS,()->{filter=2;requestDiagnostic();},narrow);
+   LinearLayout fourth=watchTileRow(l,narrow);
+   watchTile(fourth,"Autorizações","Serviços instalados",GuardianGlyph.Kind.LOCK,this::showAccessibilityCatalog,narrow);
+   watchTile(fourth,"Configurações","Acessibilidade Android",GuardianGlyph.Kind.APPS,this::openAccessibility,narrow);
+   button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
+   serviceHeading=label(l,"Serviços de acessibilidade",20,FG,true,Gravity.START);
+   label(l,"Marque os serviços habilitados que deseja vigiar.",13,SUB,false,Gravity.START);
    updateMonitorUi();
    add(l,"Filtrar serviços",16,FG);
    Spinner spinner=new Spinner(this);
@@ -476,14 +518,40 @@ public class MainActivity extends Activity {
        "Nenhuma falha registrada nesta consulta avançada. Isso não confirma o funcionamento individual.":
        "Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?errorColor():GREEN);
-   scroll.post(()->{if(!destroyed)scroll.scrollTo(0,previous);});
+   boolean jump=jumpToServices;jumpToServices=false;
+   scroll.post(()->{if(!destroyed&&page==GuardianNavigation.Screen.WATCH)scroll.scrollTo(0,jump?serviceHeading.getTop():previous);});
+ }
+ private void watchMetric(LinearLayout row,String title,String value,int color){
+   TextView chip=label(row,"●  "+title+": "+value,12,color,false,Gravity.START);
+   chip.setPadding(dp(6),dp(5),dp(6),dp(5));chip.setBackground(panel((color&0xffffff)|0x1d000000,(color&0xffffff)|0x10000000,(color&0xffffff)|0x55000000,8));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=dp(5);chip.setLayoutParams(p);
+ }
+ private LinearLayout watchTileRow(LinearLayout parent,boolean narrow){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(6);parent.addView(row,p);return row;
+ }
+ private Button watchTile(LinearLayout row,String title,String description,GuardianGlyph.Kind kind,Runnable run,boolean narrow){
+   Button b=new Button(this);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(14);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(102));b.setPadding(dp(10),dp(10),dp(10),dp(10));
+   android.text.SpannableString content=new android.text.SpannableString(title+"\n"+description);
+   content.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
+   content.setSpan(new android.text.style.RelativeSizeSpan(.82f),title.length()+1,content.length(),0);
+   content.setSpan(new android.text.style.ForegroundColorSpan(SUB),title.length()+1,content.length(),0);
+   b.setText(content);b.setCompoundDrawablesRelative(null,glyph(kind,row.getChildCount()==0?GREEN:lightUi?0xff006a81:0xff62e3f4,31),null,null);b.setCompoundDrawablePadding(dp(7));
+   b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),dockGlass(false,14),null));
+   LinearLayout.LayoutParams p=narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-1,1);
+   if(row.getChildCount()>0){if(narrow)p.topMargin=dp(6);else p.setMarginStart(dp(6));}
+   row.addView(b,p);b.setOnClickListener(v->run.run());
+   if(scroll!=null&&scroll.getScrollY()==0&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+     b.setAlpha(.6f);b.setTranslationY(dp(8));b.animate().alpha(1).translationY(0).setDuration(230).setStartDelay(row.getChildCount()*35L).start();
+   }return b;
  }
  private void navigate(GuardianNavigation.Screen next){
    page=next;
    scroll=null;
    render();
    if(scroll!=null && android.animation.ValueAnimator.areAnimatorsEnabled()){
-     scroll.setAlpha(0.85f);scroll.animate().alpha(1f).setDuration(170).start();
+     scroll.setAlpha(0.65f);scroll.setTranslationY(dp(12));scroll.animate().alpha(1f).translationY(0f).setDuration(220).start();
    }
  }
  private GradientDrawable panel(int start,int end,int stroke,int radius){

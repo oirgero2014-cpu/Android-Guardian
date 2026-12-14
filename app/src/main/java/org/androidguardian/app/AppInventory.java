@@ -24,9 +24,12 @@ import java.util.concurrent.Executors;
 final class AppInventory {
     static final class Entry {
         final String name, pkg;
-        final boolean system;
+        final boolean system,enabled;
         Entry(String name, String pkg, boolean system) {
-            this.name = name; this.pkg = pkg; this.system = system;
+            this(name,pkg,system,true);
+        }
+        Entry(String name,String pkg,boolean system,boolean enabled){
+            this.name = name; this.pkg = pkg; this.system = system;this.enabled=enabled;
         }
         @Override public String toString() { return name + " · " + (system ? "Sistema" : "Usuário") + "\n" + pkg; }
     }
@@ -35,7 +38,7 @@ final class AppInventory {
         for (ApplicationInfo app : pm.getInstalledApplications(0)) {
             String label = app.packageName;
             try { label = app.loadLabel(pm).toString(); } catch (RuntimeException ignored) {}
-            result.add(new Entry(label, app.packageName, (app.flags & (ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0));
+            result.add(new Entry(label, app.packageName, (app.flags & (ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0,app.enabled));
         }
         result.sort(Comparator.comparing((Entry e) -> e.name.toLowerCase(Locale.ROOT)).thenComparing(e -> e.pkg));
         return result;
