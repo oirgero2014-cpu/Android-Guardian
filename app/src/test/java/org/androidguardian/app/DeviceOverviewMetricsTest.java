@@ -10,7 +10,7 @@ public class DeviceOverviewMetricsTest {
         assertNull(DeviceOverviewMetrics.usedPercent(100,-1));
         assertNull(DeviceOverviewMetrics.usedPercent(100,101));
     }
-    @Test public void temperatureAndSocDon'tInventData(){
+    @Test public void temperatureAndSocDoNotInventData(){
         assertNull(DeviceOverviewMetrics.temperature(Integer.MIN_VALUE));
         assertEquals(35.3,DeviceOverviewMetrics.temperature(353),0.001);
         assertEquals("",DeviceOverviewMetrics.soc("unknown",null));
