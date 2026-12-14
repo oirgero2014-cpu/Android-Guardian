@@ -10,10 +10,8 @@ public final class BatteryControlService extends IBatteryControl.Stub {
     static final int STOP=1, DISABLE=2, ENABLE=3, CACHE_ONLY=4;
     private static final int MAX=2_000_000;
     private static boolean valid(String pkg) {
-        return pkg != null && pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") &&
-            pkg.length() <= 255 && !pkg.equals("org.androidguardian.app") && !pkg.equals(BuildConfig.APPLICATION_ID)
-            && !pkg.equals("com.google.android.projection.gearhead")
-            && !pkg.equals("moe.shizuku.privileged.api") && !pkg.toLowerCase(Locale.ROOT).contains("shizuku");
+        // All Guardian builds and critical packages are blocked consistently for every action.
+        return CacheBatchPolicy.eligible(pkg,false);
     }
     private static String run(String... args) {
         java.lang.Process p=null;
