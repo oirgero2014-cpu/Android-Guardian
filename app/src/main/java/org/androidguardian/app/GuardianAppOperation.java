@@ -4,7 +4,8 @@ package org.androidguardian.app;
 enum GuardianAppOperation {
     CACHE("Limpar cache",GuardianGlyph.Kind.BRUSH,GuardianSafety.Operation.CACHE),
     STOP("Forçar parada",GuardianGlyph.Kind.STOP,GuardianSafety.Operation.STOP),
-    DATA("Limpar dados",GuardianGlyph.Kind.DATA,GuardianSafety.Operation.CLEAR_DATA);
+    DATA("Limpar dados",GuardianGlyph.Kind.DATA,GuardianSafety.Operation.CLEAR_DATA),
+    UNINSTALL("Desinstalar",GuardianGlyph.Kind.TRASH,GuardianSafety.Operation.UNINSTALL);
     final String title;
     final GuardianGlyph.Kind icon;
     final GuardianSafety.Operation safety;
@@ -13,6 +14,6 @@ enum GuardianAppOperation {
         if(s!=null)try{return valueOf(s);}catch(IllegalArgumentException ignored){}
         return null;
     }
-    boolean allowsBatch(){return this!=DATA;}
+    boolean allowsBatch(){return this==CACHE||this==STOP;}
     boolean canSelect(boolean eligible,boolean enabled){return eligible&&(this!=STOP||enabled);}
 }

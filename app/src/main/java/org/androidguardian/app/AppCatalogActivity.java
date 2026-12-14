@@ -38,10 +38,11 @@ public final class AppCatalogActivity extends Activity {
     private void quickPanel(LinearLayout root){
         LinearLayout box=vertical();box.setPadding(dp(10),dp(8),dp(10),dp(10));box.setBackground(panel(CARD,BORDER,22));
         box.addView(text("Ações rápidas",16,FG,true));
-        LinearLayout row=new LinearLayout(this);line(box,row,7);
+        LinearLayout row=null;
         for(GuardianAppOperation mode:GuardianAppOperation.values()){
+            if(mode.ordinal()%2==0){row=new LinearLayout(this);line(box,row,7);}
             Button key=control(mode.title);key.setTextSize(12);key.setMinWidth(0);key.setMinimumWidth(0);key.setMinHeight(dp(62));
-            int color=mode==GuardianAppOperation.DATA?(light?0xffa52132:0xffffa6a6):mode==GuardianAppOperation.STOP?(light?0xff805100:0xffffd788):GREEN;
+            int color=(mode==GuardianAppOperation.DATA||mode==GuardianAppOperation.UNINSTALL)?(light?0xffa52132:0xffffa6a6):mode==GuardianAppOperation.STOP?(light?0xff805100:0xffffd788):GREEN;
             GuardianGlyph icon=new GuardianGlyph(mode.icon,color);icon.setBounds(0,0,dp(22),dp(22));
             key.setCompoundDrawables(null,icon,null,null);key.setCompoundDrawablePadding(dp(4));key.setPadding(dp(2),dp(6),dp(2),dp(6));
             key.setOnClickListener(v->openOperation(mode));
@@ -124,7 +125,7 @@ public final class AppCatalogActivity extends Activity {
         search.setBackground(panel(CARD,BORDER,14));search.setPadding(dp(14),dp(8),dp(14),dp(8));
         search.setMinHeight(dp(46));line(root,search,12);
         LinearLayout categories=new LinearLayout(this);
-        String[] names={"Todos","Usuário","Sistema","Desativados"};
+        String[] names={"Todos","Instalados","Sistema","Desativados"};
         for(int n=0;n<(accessibility?3:4);n++){
             final int choice=n;Button b=control(names[n]);tabs[n]=b;b.setTextSize(12);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,dp(4),0,dp(4));
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);if(n>0)p.setMarginStart(dp(6));
@@ -236,7 +237,7 @@ public final class AppCatalogActivity extends Activity {
             if(category==3&&app.entry.enabled)continue;
             if(model.matches(app.searchName(),app.entry.pkg,app.entry.system,query))visible.add(app);
         }
-        int[] totals={users+systems,users,systems,disabled};String[] names={"Todos","Usuário","Sistema","Desativados"};
+        int[] totals={users+systems,users,systems,disabled};String[] names={"Todos","Instalados","Sistema","Desativados"};
         for(int i=0;i<tabs.length;i++){
             if(tabs[i]==null)continue;
             tabs[i].setText(names[i]+(data==null?"":"\n"+totals[i]));
@@ -352,7 +353,8 @@ public final class AppCatalogActivity extends Activity {
         String[] labels=new String[targets.size()];
         for(int i=0;i<targets.size();i++){AppInventory.Entry e=targets.get(i);labels[i]=e.name+" · "+(op.allowsBatch()?"Revisão individual":"Confirmar no Android")+"\n"+e.pkg;}
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(op.title+" · "+targets.size()+" marcados")
-            .setItems(labels,(d,n)->{AppInventory.Entry item=targets.get(n);GuardianSafetyDialog.confirm(this,op.safety,item.name+" ("+item.pkg+")",()->{if(allowed.contains(item.pkg)&&autoEligible(item)){operationStatus="Confira no Android: "+item.name;model.mark(item.pkg,false);refresh();openAppSettings(item.pkg);}});})
+            .setItems(labels,(d,n)->{AppInventory.Entry item=targets.get(n);GuardianSafetyDialog.confirm(this,op.safety,item.name+" ("+item.pkg+")",()->{if(allowed.contains(item.pkg)&&autoEligible(item)){operationStatus="Confira no Android: "+item.name;if(op==GuardianAppOperation.UNINSTALL){refresh();openUninstall(item);}
+                else{model.mark(item.pkg,false);refresh();openAppSettings(item.pkg);}}});})
             .setNegativeButton("Voltar",null);
         if(!auto.isEmpty())dialog.setPositiveButton(op.title+" via Shizuku ("+auto.size()+")",(d,n)->{
             if(GuardianCopy.Lang.from(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("language",null))!=GuardianCopy.Lang.PT&&GuardianCopy.Lang.from(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("language",null))!=GuardianCopy.Lang.PTPT){
@@ -371,6 +373,21 @@ public final class AppCatalogActivity extends Activity {
             });
         });
         dialog.show();
+    }
+    private void openUninstall(AppInventory.Entry item){
+        // Recheck the live system flags and sensitive roles immediately before handing off.
+        try{
+            android.content.pm.ApplicationInfo info=getPackageManager().getApplicationInfo(item.pkg,0);
+            boolean system=(info.flags&(android.content.pm.ApplicationInfo.FLAG_SYSTEM|android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0;
+            if(!android.os.Process.myUserHandle().equals(android.os.UserHandle.getUserHandleForUid(0))
+                ||!autoEligible(new AppInventory.Entry(item.name,item.pkg,system,info.enabled))){
+                Toast.makeText(this,"Aplicativo protegido ou não elegível.",Toast.LENGTH_LONG).show();return;
+            }
+            startActivity(new Intent(Intent.ACTION_DELETE,Uri.fromParts("package",item.pkg,null)));
+            operationStatus="Solicitação aberta no Android. Cancele ou confirme; a lista será atualizada ao retornar.";
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException e){
+            operationStatus="Desinstalação indisponível. Nenhuma exclusão confirmada.";refresh();
+        }
     }
     private void openAppSettings(String pkg){
         try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",pkg,null)));}
