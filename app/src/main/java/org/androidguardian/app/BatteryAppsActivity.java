@@ -34,7 +34,7 @@ public final class BatteryAppsActivity extends Activity {
     private int generation;
     private double denominator;
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
-        new ComponentName("org.androidguardian.app",BatteryControlService.class.getName()))
+        new ComponentName(BuildConfig.APPLICATION_ID,BatteryControlService.class.getName()))
         .daemon(false).processNameSuffix("guardian_battery_control").version(1);
     private final Shizuku.OnRequestPermissionResultListener permission=(code,result)->{
         if(code==46 && !closed) main.post(()->{ if(!closed){if(result==PackageManager.PERMISSION_GRANTED)load();else status.setText("Shizuku não autorizado; consumo indisponível.");} });

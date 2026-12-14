@@ -14,7 +14,7 @@ final class CarAudioDiagnosticBridge implements AutoCloseable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
-        new ComponentName("org.androidguardian.app",CarAudioDiagnosticsService.class.getName()))
+        new ComponentName(BuildConfig.APPLICATION_ID,CarAudioDiagnosticsService.class.getName()))
         .daemon(false).processNameSuffix("guardian_audio_diagnostics").version(2);
     private boolean pending,closed,restart;
     private int generation;

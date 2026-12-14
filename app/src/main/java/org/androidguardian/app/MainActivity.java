@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
  private Button reviewButton;
  private final Runnable monitorUi=new Runnable(){public void run(){updateMonitorUi();handler.postDelayed(this,1000);}};
  private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
-     new ComponentName("org.androidguardian.app",GuardianDiagnostics.class.getName()))
+     new ComponentName(BuildConfig.APPLICATION_ID,GuardianDiagnostics.class.getName()))
      .daemon(false).processNameSuffix("guardian_diagnostics").version(4);
  private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
    if(destroyed)return;
