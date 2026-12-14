@@ -516,6 +516,7 @@ public class MainActivity extends Activity {
    LinearLayout fourth=watchTileRow(l,narrow);
    watchTile(fourth,"Autorizações","Serviços instalados",GuardianGlyph.Kind.LOCK,this::showAccessibilityCatalog,narrow);
    watchTile(fourth,"Configurações","Acessibilidade Android",GuardianGlyph.Kind.APPS,this::openAccessibility,narrow);
+   action(l,"Vigilância de permissões especiais  ›",false,()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
    serviceHeading=label(l,"Serviços de acessibilidade",20,FG,true,Gravity.START);
    label(l,"Marque os serviços habilitados que deseja vigiar.",13,SUB,false,Gravity.START);
@@ -775,6 +776,7 @@ public class MainActivity extends Activity {
    r=watchTileRow(l,narrow);
    watchTile(r,"Privacidade","Acessos especiais",GuardianGlyph.Kind.LOCK,this::showShield,narrow);
    watchTile(r,"Gerenciar apps","Cache, parada e dados",GuardianGlyph.Kind.APPS,this::showInventory,narrow);
+   action(l,"Vigiar permissões especiais  ›",false,()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    label(l,"Recursos frequentes",18,FG,true,Gravity.START);
    r=watchTileRow(l,narrow);
    watchTile(r,"Duplicados","Fotos e documentos",GuardianGlyph.Kind.DATA,this::showDuplicates,narrow);
@@ -948,13 +950,14 @@ public class MainActivity extends Activity {
    LinearLayout status=glass(l);
    label(status,"Guardian Watch",22,FG,true,Gravity.START);
    homeStatus=label(status,"",15,SUB,false,Gravity.START);
-   label(status,"Acompanhe os serviços de acessibilidade. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
+   label(status,"Acompanhe acessibilidade e permissões especiais escolhidas. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
    action(status,"Abrir Watch  ›",true,()->navigate(GuardianNavigation.Screen.WATCH));
    infoButton(status,GuardianSafety.Operation.WATCH);
    renderQuickAccess(l);
    label(l,"Ferramentas",20,FG,true,Gravity.START);
    module(l,"Guardian Battery","Consumo por aplicativo, seleção e leituras de bateria","BAT",this::showBattery);
    module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
+   module(l,"Vigilância de permissões","Notificações e administradores do dispositivo","ACE",()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
      filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
    });
