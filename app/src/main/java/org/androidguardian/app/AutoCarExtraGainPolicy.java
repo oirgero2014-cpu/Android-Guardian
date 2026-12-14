@@ -1,21 +1,15 @@
 package org.androidguardian.app;
 
-/** Conservative foreground trial only: never changes the Android media limit. */
+/** Bounded foreground gain, independent of the Android media volume setting. */
 final class AutoCarExtraGainPolicy {
-    static final int MAX_STEP=3; // 0.5 dB per step, up to +1.5 dB requested.
+    static final int MAX_STEP=10; // 0..100% in increments of 10%.
+    static final int MAX_GAIN_MB=150; // 1.5 dB ceiling, never overrides system volume limits.
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){
-        return !fixed&&AutoCarVolumePolicy.valid(min,max,current)&&current>min
-            && 2L*(current-min)<=max-min;
-    }
-    /** Return a quieter allowed step (near 40%), or -1 if no reduction is necessary/possible. */
-    static int prepareProgress(int min,int max,int current){
-        if(!AutoCarVolumePolicy.valid(min,max,current)||allowed(min,max,current,false)||current<=min)return -1;
-        int range=max-min;
-        int target=Math.max(1,(int)((2L*range)/5));
-        return allowed(min,max,min+target,false)&&target<current-min?target:-1;
+        return !fixed&&AutoCarVolumePolicy.valid(min,max,current);
     }
     static int gain(int step,int maxBandGain){
-        return Math.max(0,Math.min(maxBandGain,50*AutoCarEqPolicy.clamp(step,0,MAX_STEP)));
+        int cap=Math.max(0,Math.min(MAX_GAIN_MB,maxBandGain));
+        return Math.round(cap*AutoCarEqPolicy.clamp(step,0,MAX_STEP)/(float)MAX_STEP);
     }
 }

@@ -26,7 +26,7 @@ final class AutoCarExtraGainTrial {
             saved=eq.getProperties();
             count=eq.getNumberOfBands();
             short[] range=eq.getBandLevelRange();
-            max=Math.min(150,range[1]);
+            max=Math.min(AutoCarExtraGainPolicy.MAX_GAIN_MB,range[1]);
             if(count<1||count>32||range[0]>0||max<50)throw new IllegalStateException("Effect range unavailable");
             changed=true;
             for(short i=0;i<count;i++)eq.setBandLevel(i,(short)0);
@@ -43,7 +43,7 @@ final class AutoCarExtraGainTrial {
         for(short i=0;i<count;i++){
             eq.setBandLevel(i,(short)target);
             int actual=eq.getBandLevel(i);
-            if(actual<0||actual>150)throw new IllegalStateException("Unsupported gain");
+            if(actual<0||actual>AutoCarExtraGainPolicy.MAX_GAIN_MB)throw new IllegalStateException("Unsupported gain");
             highest=Math.max(highest,actual);
         }
         if(!valid(audio))throw new IllegalStateException("Trial interrupted");

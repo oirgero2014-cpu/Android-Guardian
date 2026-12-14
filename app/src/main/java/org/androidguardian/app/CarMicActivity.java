@@ -30,7 +30,7 @@ public final class CarMicActivity extends Activity {
     private boolean draggingVolume;
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
     private ExtraGainSeekBar extraSlider;
-    private Button extraToggle,extraDown,extraUp,extraPrepare;
+    private Button extraToggle,extraDown,extraUp;
     private TextView extraEligibility;
     private TextView extraStatus;
     private long lastVolumeAt;
@@ -175,7 +175,7 @@ public final class CarMicActivity extends Activity {
         section.setPadding(dp(8),dp(8),dp(8),dp(8));section.setBackground(GuardianStyle.glass(this,false));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);box.addView(section,lp);
         text(section,"Volume extra",16,true).setTextColor(0xffffd18a);
-        extraStatus=text(section,"Desligado · ganho experimental separado",12,false);
+        extraStatus=text(section,"Desligado · ganho extra 0%",12,false);
         extraStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         extraEligibility=text(section,"Verificando condição para ganho extra…",12,false);
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
@@ -191,21 +191,6 @@ public final class CarMicActivity extends Activity {
         extraToggle=new Button(this);extraToggle.setAllCaps(false);extraToggle.setText("Ativar ganho extra");
         extraToggle.setTextColor(0xffffd18a);extraToggle.setBackground(GuardianStyle.glass(this,false));
         extraToggle.setMinHeight(dp(48));section.addView(extraToggle,-1,-2);
-        extraPrepare=new Button(this);extraPrepare.setAllCaps(false);extraPrepare.setText("Preparar volume normal para o teste  ›");
-        extraPrepare.setTextColor(GREEN);extraPrepare.setBackground(GuardianStyle.glass(this,false));extraPrepare.setMinHeight(dp(48));
-        section.addView(extraPrepare,-1,-2);
-        extraPrepare.setOnClickListener(v->{
-            AudioManager audio=getSystemService(AudioManager.class);
-            try{
-                if(audio==null||audio.isVolumeFixed()||audio.getMode()!=AudioManager.MODE_NORMAL)return;
-                int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-                int current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-                if(!AutoCarVolumePolicy.valid(min,max,current))return;
-                int target=AutoCarExtraGainPolicy.prepareProgress(min,max,current);
-                if(target>=0&&target<current-min)setMediaVolume(target);
-                refreshExtraEligibility();
-            }catch(RuntimeException e){extraEligibility.setText("Não foi possível preparar o volume desta rota.");}
-        });
         extraToggle.setOnClickListener(v->{
             if(extraGain.active()){stopExtraGain("Desligado · ganho removido");return;}
             try{
@@ -213,11 +198,11 @@ public final class CarMicActivity extends Activity {
                     refreshExtraEligibility();return;
                 }
             }catch(RuntimeException e){extraStatus.setText("Não foi possível verificar o volume da rota.");return;}
-            CheckBox accept=new CheckBox(this);accept.setText("Entendo os riscos e quero testar com volume baixo.");
+            CheckBox accept=new CheckBox(this);accept.setText("Entendo os riscos e desejo testar o ganho extra.");
             accept.setPadding(dp(20),dp(8),dp(20),dp(8));
             android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
                 .setTitle("Ganho adicional experimental")
-                .setMessage("Som mais alto pode prejudicar a audição e distorcer ou danificar alto-falantes. Use somente com o carro parado, por sua conta e risco. Limite de 1,5 dB nas bandas; a rota pode ignorar o efeito. Não altera as proteções do Android.")
+                .setMessage("Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0% e é independente do volume normal, com limite técnico de +1,5 dB nas bandas. A rota pode não aplicar o efeito. Não altera as proteções do Android.")
                 .setView(accept).setNegativeButton("Cancelar",null).setPositiveButton("Ativar",(d,w)->startExtraGain()).create();
             dialog.setOnShowListener(d->{Button positive=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
                 positive.setEnabled(false);accept.setOnCheckedChangeListener((b,checked)->positive.setEnabled(checked));});
@@ -230,12 +215,12 @@ public final class CarMicActivity extends Activity {
                 if(fromUser)setExtraGainProgress(progress,false);
             }
         });
-        text(section,"100% do ganho extra corresponde ao limite experimental de até +1,5 dB. Teste limitado ao volume normal de até 50%, sem sobrepor o equalizador nem alterar o limite do Android. Encerra ao sair desta tela.",12,false);
+        text(section,"Ganho independente de 0 a 100% (passos de 10%). 100% representa até +1,5 dB nas bandas, não o dobro da potência. Evite volume alto. Não altera o limite do Android. Encerra ao sair desta tela.",12,false);
         refreshExtraEligibility();
     }
     private void refreshExtraEligibility(){
-        if(extraEligibility==null||extraPrepare==null||extraToggle==null)return;
-        boolean eligible=false,prepare=false;
+        if(extraEligibility==null||extraToggle==null)return;
+        boolean eligible=false,highVolume=false;
         String title="Rota de áudio indisponível.";
         try{
             AudioManager audio=getSystemService(AudioManager.class);
@@ -247,17 +232,14 @@ public final class CarMicActivity extends Activity {
                 else if(AutoCarVolumePolicy.valid(min,max,current)){
                     int pct=AutoCarVolumePolicy.percent(current-min,max-min);
                     eligible=AutoCarExtraGainPolicy.allowed(min,max,current,false);
-                    prepare=AutoCarExtraGainPolicy.prepareProgress(min,max,current)>=0;
-                    title=eligible?"Volume normal "+pct+"% · pronto para ativar (se o efeito for aceito).":
-                        current==min?"Volume no mínimo. Aumente um pouco o volume normal.":
-                        "Volume normal "+pct+"% · reduza para até 50% para liberar.";
+                    highVolume=pct>60;
+                    title="Volume normal "+pct+"% · ganho independente"+(highVolume?" · atenção ao volume alto.":".");
                 }
             }
         }catch(RuntimeException ignored){}
         extraEligibility.setText(title);
-        extraEligibility.setTextColor(eligible?GREEN:0xffffd18a);
+        extraEligibility.setTextColor(eligible&&!highVolume?GREEN:0xffffd18a);
         extraToggle.setEnabled(eligible||extraGain.active());
-        extraPrepare.setVisibility(prepare&&!extraGain.active()?View.VISIBLE:View.GONE);
     }
     private void refreshExtraGainControls(){
         if(extraSlider==null||extraDown==null||extraUp==null)return;
@@ -281,7 +263,7 @@ public final class CarMicActivity extends Activity {
             boolean motion=android.animation.ValueAnimator.areAnimatorsEnabled();
             extraSlider.setProgress(step,animate&&motion);
             int pct=Math.round(100f*step/AutoCarExtraGainPolicy.MAX_STEP);
-            extraStatus.setText(String.format(java.util.Locale.getDefault(),"Ganho escolhido: %d%% · até +%.1f dB · saída não verificada",pct,actual/100f));
+            extraStatus.setText(String.format(java.util.Locale.getDefault(),"Ganho escolhido: %d%% · até +%.2f dB · saída não verificada",pct,actual/100f));
             refreshExtraGainControls();
             extraSlider.confirmAdjustment();
         }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
@@ -306,7 +288,7 @@ public final class CarMicActivity extends Activity {
         extraGain.close();
         if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(0);refreshExtraGainControls();}
         if(extraToggle!=null)extraToggle.setText("Ativar ganho extra");
-        if(extraStatus!=null)extraStatus.setText(message);
+        if(extraStatus!=null)extraStatus.setText(message+" · ganho extra 0%");
     }
     private Button volumeButton(LinearLayout parent,String symbol,String description,Runnable action){
         Button button=new Button(this);button.setText(symbol);button.setTextSize(23);button.setTextColor(GREEN);
@@ -339,7 +321,7 @@ public final class CarMicActivity extends Activity {
             if(max<=min||min<0){refreshVolume();return;}
             int target=AutoCarVolumePolicy.target(min,max,progress);
             if(extraGain.active()&&!AutoCarExtraGainPolicy.allowed(min,max,target,audio.isVolumeFixed()))
-                stopExtraGain("Ganho extra encerrado: volume normal fora da faixa de teste.");
+                stopExtraGain("Ganho extra encerrado: volume ou rota indisponível.");
             audio.setStreamVolume(AudioManager.STREAM_MUSIC,target,0);
             refreshVolume();
         }catch(RuntimeException e){refreshVolume();Toast.makeText(this,"O Android não permitiu alterar o volume desta rota.",Toast.LENGTH_SHORT).show();}
