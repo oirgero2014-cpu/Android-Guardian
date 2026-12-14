@@ -218,7 +218,8 @@ public class MainActivity extends Activity {
    module(modules,"Guardian Battery","Carga e temperatura",android.R.drawable.ic_menu_compass,this::showBattery);
    module(modules,"Guardian Shield","Permissões especiais · inicial",android.R.drawable.ic_lock_lock,this::showShield);
    module(modules,"Guardian Recovery","Revisão de falhas e recuperação assistida",android.R.drawable.ic_menu_rotate,()->{filter=2;requestDiagnostic();scroll.post(()->scroll.smoothScrollTo(0,watchHeader.getTop()));});
-   add(l,"Em desenvolvimento: Cleaner · Manager · AI",14,SUB);
+   module(modules,"Guardian Manager","Ícones, pesquisa e aplicativos",android.R.drawable.ic_menu_manage,()->new AppManagerPanel(this).show());
+   add(l,"Em desenvolvimento: Cleaner · AI",14,SUB);
    l.addView(watchHeader);
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
    Set<String> api=new LinkedHashSet<>();
