@@ -158,11 +158,8 @@ public final class CarMicActivity extends Activity {
         text(box,"Controla o volume de mídia do Android. A central do carro pode ter volume independente.",12,false);
         Button equalizer=new Button(this);equalizer.setAllCaps(false);equalizer.setText("Equalizador e efeitos sonoros  ›");equalizer.setTextColor(GREEN);equalizer.setMinHeight(dp(48));equalizer.setBackground(GuardianStyle.glass(this,false));
         box.addView(equalizer,new LinearLayout.LayoutParams(-1,-2));
-        equalizer.setOnClickListener(v->{
-            try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}
-            catch(RuntimeException e){Toast.makeText(this,"Ajustes de som indisponíveis neste aparelho.",Toast.LENGTH_LONG).show();}
-        });
-        text(box,"Abre os ajustes de som do Android. Se o aparelho oferecer equalizador, configure-o lá. Ainda não controla bandas de outros players.",12,false);
+        equalizer.setOnClickListener(v->startActivity(new Intent(this,AutoCarEqualizerActivity.class)));
+        text(box,"Ajuste experimental de frequências e graves, conforme o suporte da saída de áudio.",12,false);
         refreshVolume();
     }
     private Button volumeButton(LinearLayout parent,String symbol,String description,Runnable action){
