@@ -41,6 +41,7 @@ public final class CarMicService extends Service {
         return START_NOT_STICKY;
     }
     private AudioRecord openMic(int mask){
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException();
         AudioRecord r=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
             .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(48000).setChannelMask(mask).build()).build();
