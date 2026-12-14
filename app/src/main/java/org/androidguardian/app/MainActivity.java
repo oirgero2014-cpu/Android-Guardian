@@ -209,30 +209,11 @@ public class MainActivity extends Activity {
      });
    });
  }
- private void copyLocalDiagnosticCommand(boolean grant){
-   android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
-   if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Guardian diagnóstico",LocalDiagnosticAccess.command(this,grant)));
-     Toast.makeText(this,"Comando copiado. Execute no shell ADB autorizado.",Toast.LENGTH_LONG).show();}
- }
  private void showLocalDiagnosticAccess(){
    if(!LocalDiagnosticAccess.supported()){
      new AlertDialog.Builder(this).setTitle("Diagnóstico local").setMessage("Somente APK de teste, no usuário principal.").setPositiveButton("Fechar",null).show();return;
    }
-   boolean granted=LocalDiagnosticAccess.granted(this),enabled=LocalDiagnosticAccess.optedIn(this);
-   String state=granted?(enabled?"Autorizado e habilitado":"Permissão concedida · uso pausado"):"Permissão não concedida";
-   new AlertDialog.Builder(this).setTitle("Diagnóstico local sem Shizuku")
-     .setMessage(state+"\n\nPermissão DUMP (leitura de diagnósticos), experimental. Não concede identidade shell, não altera configurações nem garante funcionamento no POCO. Os dados selecionados de acessibilidade ficam no aparelho. Para autorizar, copie o comando e execute no shell ADB autorizado (no PC use adb shell antes). Volte aqui para habilitar. Para retirar a permissão, copie e execute a revogação.")
-     .setNegativeButton("Fechar",null)
-     .setNeutralButton("Copiar revogação",(d,w)->copyLocalDiagnosticCommand(false))
-     .setPositiveButton(granted?(enabled?"Pausar":"Habilitar uso"):"Copiar autorização",(d,w)->{
-       if(!granted){copyLocalDiagnosticCommand(true);return;}
-       if(LocalDiagnosticAccess.setEnabled(this,!enabled)){
-         generation++;pending=false;advanced=null;unbindDiagnostic();
-         GuardianMonitorService.onShizukuUsageChanged();
-         render();
-         Toast.makeText(this,enabled?"Diagnóstico local pausado.":"Diagnóstico local habilitado. Revise falhas no Watch.",Toast.LENGTH_LONG).show();
-       }else Toast.makeText(this,"Autorização indisponível.",Toast.LENGTH_SHORT).show();
-     }).show();
+   startActivity(new Intent(this,LocalDiagnosticActivity.class));
  }
  private void beginDiagnostic(){
    if(pending || destroyed || ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
@@ -558,7 +539,7 @@ public class MainActivity extends Activity {
    LinearLayout fourth=watchTileRow(l,narrow);
    watchTile(fourth,"Autorizações","Serviços instalados",GuardianGlyph.Kind.LOCK,this::showAccessibilityCatalog,narrow);
    watchTile(fourth,"Configurações","Acessibilidade Android",GuardianGlyph.Kind.APPS,this::openAccessibility,narrow);
-   if(BuildConfig.DEBUG)action(l,"Diagnóstico local (ADB)  ›",false,this::showLocalDiagnosticAccess);
+   if(BuildConfig.DEBUG)action(l,"Autorização local · Shizuku / ADB  ›",false,this::showLocalDiagnosticAccess);
    action(l,"Vigilância de permissões especiais  ›",false,()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
    serviceHeading=label(l,"Serviços de acessibilidade",20,FG,true,Gravity.START);
@@ -971,7 +952,7 @@ public class MainActivity extends Activity {
  private void renderHome(LinearLayout l){
    renderShizukuControl(l);
    autoCarShortcut(l);
-   if(BuildConfig.DEBUG)action(l,"Diagnóstico local (ADB)  ›",false,this::showLocalDiagnosticAccess);
+   if(BuildConfig.DEBUG)action(l,"Autorização local · Shizuku / ADB  ›",false,this::showLocalDiagnosticAccess);
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
