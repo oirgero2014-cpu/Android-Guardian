@@ -29,14 +29,12 @@ public final class CarMicActivity extends Activity {
         }
     };
     private LinearLayout card;
-    private TextView status, detail, power;
+    private TextView status, detail;
+    private ImageView car;
+    private ProgressBar timer;
+    private Boolean displayed;
     private Button toggle;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private GradientDrawable shape(int bg,int stroke,int radius){
-        GradientDrawable d=new GradientDrawable();
-        d.setColor(bg);d.setCornerRadius(dp(radius));d.setStroke(dp(1),stroke);
-        return d;
-    }
     private TextView text(LinearLayout p,String s,int size,boolean bold){
         TextView t=new TextView(this);
         t.setText(s);t.setTextSize(size);t.setTextColor(bold?WHITE:LIGHT);
@@ -48,50 +46,59 @@ public final class CarMicActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         ScrollView scroll=new ScrollView(this);
-        scroll.setBackgroundColor(0xff081610);
+        scroll.setBackground(GuardianStyle.backdrop());scroll.setFillViewport(true);
         scroll.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(b.left,b.top,b.right,b.bottom);return i;
         });
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(22),dp(24),dp(22),dp(20));scroll.addView(body);
-        text(body,"Android Guardian",16,true).setTextColor(GREEN);
-        text(body,"Guardian Audio",27,true);
-        text(body,"Android Auto · Teste com o carro parado",15,false);
+        Button back=new Button(this,null,android.R.attr.borderlessButtonStyle);
+        back.setText("‹   Android Guardian");back.setTextColor(GREEN);back.setTextSize(16);
+        back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
+        text(body,"Guardian Audio",30,true).setGravity(Gravity.CENTER);
+        text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(16),dp(20),dp(16),dp(16));
+        card.setPadding(dp(16),dp(20),dp(16),dp(18));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(16),0,dp(16));body.addView(card,lp);
-        power=text(card,"MIC",22,false);power.setImportantForAccessibility(2);
-        power.setLayoutParams(new LinearLayout.LayoutParams(dp(88),dp(88)));
+        car=new ImageView(this);car.setImportantForAccessibility(2);
+        car.setImageResource(R.drawable.guardian_car);
+        car.setAdjustViewBounds(true);car.setMaxHeight(dp(184));card.addView(car,-1,-2);
         status=text(card,"",20,true);status.setAccessibilityLiveRegion(1);
-        detail=text(card,"",15,false);
-        toggle=new Button(this);toggle.setAllCaps(false);toggle.setTextSize(17);toggle.setMinHeight(dp(56));
+        detail=text(card,"",15,false);detail.setMinLines(2);
+        timer=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        timer.setMax(300);timer.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(8));
+        bar.setMargins(dp(6),dp(4),dp(6),dp(16));card.addView(timer,bar);
+        toggle=new Button(this);toggle.setAllCaps(false);toggle.setTextSize(17);toggle.setMinHeight(dp(58));
+        toggle.setPadding(dp(20),dp(12),dp(20),dp(12));
+        toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.guardian_power,0,0,0);
+        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xff10251d));
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running)stopService(new Intent(this,CarMicService.class));else startTest();});
-        text(body,"Sem salvar gravações",17,true);
-        text(body,"O áudio é descartado na hora. Nenhum arquivo é criado ou enviado.",15,false);
-        text(body,"Até 5 minutos em segundo plano",17,true);
-        text(body,"Continua ao minimizar. Desligue aqui ou pela notificação. O microfone pode interferir em chamadas e mensagens de voz.",15,false);
-        text(body,"Use apenas com o Android Auto conectado. Desligue antes de desconectar. O teste não garante a volta do som.",14,false);
+        text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
+        text(body,"Inicie a música no Spotify. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
+        text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
         setContentView(scroll);showState(null);
     }
     private void showState(String message){
         last=CarMicService.state; boolean on=CarMicService.running;
-        int edge=on?GREEN:LIGHT;
-        power.setTextColor(edge);power.setBackground(shape(0xff183e2b,edge,48));
-        card.setBackground(shape(on?0xff103925:0xff142920,on?0xff459767:0xff345444,22));
+        detail.setText(message!=null?message:last);
+        timer.setProgress(on?CarMicService.secondsLeft:0);
+        if(displayed!=null&&displayed==on)return;
+        displayed=on;
+        car.setAlpha(on?1f:.82f);
+        card.setBackground(GuardianStyle.glass(this,on));
         status.setTextColor(on?GREEN:WHITE);
         status.setText(on?"Teste em andamento":"Microfone desligado");
-        detail.setText(message!=null?message:last);
-        toggle.setText(on?"Desligar microfone":"Ligar microfone");
-        toggle.setTextColor(on?0xff772d20:0xff062415);
-        int bg=on?0xffffe5dd:GREEN;toggle.setBackground(shape(bg,bg,16));
+        toggle.setText(on?"Desligar teste":"Ligar teste de som");
+        GuardianStyle.primary(toggle,on);
     }
     @Override protected void onResume(){super.onResume();refresh.run();}
     @Override protected void onPause(){ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code==81)showState(allowed()?"Toque em Ligar microfone para iniciar.":"Autorize microfone e notificações para testar.");
+        if(code==81)showState(allowed()?"Toque em Ligar teste de som para iniciar.":"Autorize microfone e notificações para testar.");
     }
     private boolean allowed(){
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED

@@ -520,18 +520,24 @@ public class MainActivity extends Activity {
    b.setOnClickListener(v->run.run());return b;
  }
  private void renderWelcome(LinearLayout l){
+   scroll.setBackground(GuardianStyle.backdrop());
    l.setGravity(Gravity.CENTER_VERTICAL);
-   label(l,"ANDROID  •  GUARDIAN",12,GREEN,true,Gravity.CENTER);
-   gap(l,16);
-   emblem(l,168);
+   label(l,"ANDROID  •  GUARDIAN",13,0xff61eebe,true,Gravity.CENTER).setLetterSpacing(.13f);
    gap(l,12);
-   label(l,"Android Guardian",34,Color.WHITE,true,Gravity.CENTER);
-   label(l,"Seu Android. Sua liberdade. Sua proteção.",17,GREEN,false,Gravity.CENTER);
+   int size=Math.min(224,Math.round(getResources().getConfiguration().screenWidthDp*.46f));
+   LinearLayout.LayoutParams crest=new LinearLayout.LayoutParams(-1,dp(size));
+   crest.setMargins(-dp(20),0,-dp(20),0);
+   l.addView(new GuardianStyle.Crest(this),crest);
+   gap(l,12);
+   label(l,"Android Guardian",31,Color.WHITE,true,Gravity.CENTER);
+   label(l,"Seu Android. Sua liberdade. Sua proteção.",15,0xff69e8b2,false,Gravity.CENTER);
    gap(l,18);
-   LinearLayout intro=glass(l);
-   label(intro,"Cuidado inteligente com seu Android.",18,Color.WHITE,true,Gravity.CENTER);
+   LinearLayout intro=glass(l);intro.setBackground(GuardianStyle.glass(this,false));
+   label(intro,"Cuidado inteligente com seu Android.",16,Color.WHITE,true,Gravity.CENTER);
    label(intro,"Monitoramento, diagnóstico e controle nas suas mãos.",15,SUB,false,Gravity.CENTER);
-   gap(l,18);action(l,"Entrar no Guardian  ›",true,()->navigate(GuardianNavigation.Screen.HOME));
+   gap(l,12);
+   Button enter=action(l,"Entrar no Guardian   ›",true,()->navigate(GuardianNavigation.Screen.HOME));
+   GuardianStyle.primary(enter,false);
    gap(l,10);
    label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
@@ -542,6 +548,12 @@ public class MainActivity extends Activity {
    label(l,"Android Guardian",28,Color.WHITE,true,Gravity.CENTER);
    label(l,"CENTRAL DE MÓDULOS",12,GREEN,true,Gravity.CENTER);
    gap(l,10);
+   Button car=action(l,"Guardian Audio   ›",false,()->startActivity(new Intent(this,CarMicActivity.class)));
+   android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
+   autoIcon.setBounds(0,0,dp(84),dp(42));
+   car.setCompoundDrawablesRelative(autoIcon,null,null,null);
+   car.setCompoundDrawablePadding(dp(8));
+   car.setBackground(GuardianStyle.glass(this,false));
    LinearLayout status=glass(l);
    label(status,"Guardian Watch",22,Color.WHITE,true,Gravity.START);
    homeStatus=label(status,"",15,SUB,false,Gravity.START);
@@ -557,7 +569,7 @@ public class MainActivity extends Activity {
    });
    module(l,"Guardian Manager","Painel de aplicativos, filtros e seleção","APP",this::showInventory);
    module(l,"Autorizações de acessibilidade","Serviços instalados · ativar e desativar","ACE",this::showAccessibilityCatalog);
-   module(l,"Guardian Audio","Android Auto · Teste manual e diagnóstico","AUD",this::showAudio);
+   module(l,"Diagnóstico de áudio","Android Auto · Rota e comparação de estados","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);

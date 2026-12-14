@@ -8,6 +8,7 @@ import java.util.Arrays;
 
 public final class CarMicService extends Service {
     static volatile boolean running;
+    static volatile int secondsLeft;
     static volatile String state="Pronto para testar o som do carro";
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean active;
@@ -33,7 +34,7 @@ public final class CarMicService extends Service {
                 .setContentTitle("Guardian Audio · Teste de microfone")
                 .setContentText("Descartando áudio sem salvar. Até 5 minutos.")
                 .setContentIntent(open).addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Desligar",stop).build()).build());
-            active=true;running=true;state="Iniciando microfone…";
+            active=true;secondsLeft=300;running=true;state="Iniciando microfone…";
             end=SystemClock.elapsedRealtime()+LIMIT;
             main.postDelayed(()->finishTest("Tempo de teste concluído."),LIMIT);
             new Thread(this::capture,"GuardianMicTest").start();
@@ -81,7 +82,7 @@ public final class CarMicService extends Service {
                         reason="O Android silenciou o microfone do Guardian.";break;
                     }
                     String msg=(signal?"Sinal no microfone":"Sem sinal no microfone")+" · "+format+" · "+((end-now+999)/1000)+" s restantes";
-                    main.post(()->{if(active)state=msg;});
+                    main.post(()->{if(active){secondsLeft=(int)((end-now+999)/1000);state=msg;}});
                     signal=false;check=now+1000;
                 }
                 if(n==0)SystemClock.sleep(10);
