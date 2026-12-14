@@ -18,6 +18,11 @@ final class GuardianReview {
     private final TextView status;
     private final Button start,details;
     private final Dial dial;
+    private final ImageView currentIcon;
+    private final AppInventory.IconLoader icons;
+    private final int accentColor,foreground,muted;
+    private ReviewPhase phase=ReviewPhase.READY;
+    private AlertDialog reportDialog;
     private final ArrayList<Finding> results=new ArrayList<>();
     private Future<?> job;
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
@@ -25,17 +30,18 @@ final class GuardianReview {
     private String lastQuery="";
     private boolean grantedOnly;
     private static final class Finding {
-        final String label,pkg,description,searchText;
+        final String label,pkg,description,searchText,name;
         final int granted;
         Finding(String name,String pkg,PermissionReviewModel model){
-            granted=model.granted;
+            this.name=name;granted=model.granted;
             label=name+" · "+granted+" concedida(s)";this.pkg=pkg;
             searchText=name+" "+String.join(" ",model.lines);
             description=pkg+"\n\n"+String.join("\n\n",model.lines)+"\n\nUma permissão concedida não comprova uso. Acessos especiais exigem revisão no Android.";
         }
     }
     GuardianReview(Activity a,LinearLayout parent,int fg,int sub,int accent,int blue){
-        host=a;
+        host=a;accentColor=accent;foreground=fg;muted=sub;
+        icons=new AppInventory.IconLoader(host,44);
         LinearLayout hero=new LinearLayout(a);hero.setGravity(Gravity.CENTER_VERTICAL);
         boolean stacked=a.getResources().getConfiguration().screenWidthDp<350||a.getResources().getConfiguration().fontScale>1.2f;
         hero.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
@@ -45,18 +51,40 @@ final class GuardianReview {
         LinearLayout words=new LinearLayout(a);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(8),0,0,0);
         hero.addView(words,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         TextView title=new TextView(a);title.setText("Revisão de permissões");title.setTextColor(fg);title.setTextSize(18);title.setTypeface(Typeface.DEFAULT_BOLD);words.addView(title);
+        currentIcon=new ImageView(a);currentIcon.setVisibility(View.GONE);
+        currentIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        words.addView(currentIcon,new LinearLayout.LayoutParams(dp(36),dp(36)));
         status=new TextView(a);status.setTextColor(sub);status.setTextSize(14);status.setPadding(0,dp(6),0,dp(8));words.addView(status);
         status.setText("Consulta local dos apps instalados neste perfil. Não é um antivírus.");
-        start=new Button(a);start.setText("Verificar aplicativos");start.setAllCaps(false);GuardianStyle.primary(start,false);
+        start=new Button(a);start.setText(phase.title);start.setAllCaps(false);GuardianStyle.primary(start,false);
         start.setMinHeight(dp(48));parent.addView(start,new LinearLayout.LayoutParams(-1,-2));
-        start.setOnClickListener(v->{if(job==null)begin();else cancel();});
+        start.setOnClickListener(v->{
+            if(phase==ReviewPhase.RUNNING){cancel();return;}
+            if(phase==ReviewPhase.COMPLETE){transition(ReviewPhase.REPEAT);report();return;}
+            begin();
+        });
         details=new Button(a,null,android.R.attr.borderlessButtonStyle);details.setAllCaps(false);details.setTextColor(accent);
         details.setVisibility(View.GONE);details.setOnClickListener(v->report());parent.addView(details,new LinearLayout.LayoutParams(-1,-2));
+        transition(ReviewPhase.READY);
     }
     private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
+    private void transition(ReviewPhase next){
+        phase=next;start.setText(next.title);
+        boolean running=next==ReviewPhase.RUNNING;
+        GuardianStyle.primary(start,running);
+        GuardianGlyph.Kind symbol=running?GuardianGlyph.Kind.STOP:next==ReviewPhase.COMPLETE?GuardianGlyph.Kind.CHECK:next==ReviewPhase.REPEAT?GuardianGlyph.Kind.REFRESH:GuardianGlyph.Kind.SHIELD;
+        GuardianGlyph icon=new GuardianGlyph(symbol,start.getCurrentTextColor());icon.setBounds(0,0,dp(22),dp(22));
+        start.setCompoundDrawablesRelative(icon,null,null,null);start.setCompoundDrawablePadding(dp(6));
+        start.setPadding(dp(16),dp(10),dp(16),dp(10));
+        if(!running)currentIcon.setVisibility(View.GONE);
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()&&start.isAttachedToWindow()){
+            start.animate().cancel();start.setScaleX(.96f);start.setScaleY(.96f);
+            start.animate().scaleX(1).scaleY(1).setDuration(180).start();
+        }
+    }
     private void begin(){
         int session=++token;
-        results.clear();details.setVisibility(View.GONE);start.setText("Interromper");
+        results.clear();details.setVisibility(View.GONE);transition(ReviewPhase.RUNNING);
         dial.set(0);status.setText("Consultando aplicativos visíveis…");
         job=executor.submit(()->{
             try{
@@ -72,19 +100,24 @@ final class GuardianReview {
                         if(!entries.lines.isEmpty())matches.add(new Finding(app.loadLabel(pm).toString(),app.packageName,entries));
                     }catch(PackageManager.NameNotFoundException|RuntimeException e){errors++;}
                     final int count=i+1;
-                    if(count%8==0||count==apps.size())post(session,()->{
+                    if(count==1||count%8==0||count==apps.size()){
+                        String title=app.packageName;
+                        try{title=app.loadLabel(pm).toString();}catch(RuntimeException ignored){}
+                        final String display=title;
+                        post(session,()->{
+                        icons.bind(currentIcon,app.packageName);currentIcon.setVisibility(View.VISIBLE);
                         dial.set((int)(100L*count/apps.size()));
-                        status.setText(count+" de "+apps.size()+" processados\n"+app.packageName);
-                    });
+                        status.setText(count+" de "+apps.size()+" processados\n"+display);
+                    });}
                 }
                 matches.sort((a,b)->a.label.compareToIgnoreCase(b.label));
                 final int skipped=errors;
                 post(session,()->{
-                    job=null;start.setText("Verificar novamente");results.addAll(matches);
+                    job=null;results.addAll(matches);transition(ReviewPhase.finished(apps.size(),skipped));
                     dial.set(apps.isEmpty()?-1:100);
                     status.setText(apps.isEmpty()?"Nenhum app visível.":(apps.size()-skipped)+" analisados · "+skipped+" indisponíveis.\n"+results.size()+" com permissões sensíveis declaradas. Isso não indica vírus.");
                     if(!apps.isEmpty())status.append("\nConsulta às "+android.text.format.DateFormat.getTimeFormat(host).format(new java.util.Date())+". Repita após alterações.");
-                    if(!results.isEmpty()){details.setText("Revisar aplicativos ("+results.size()+")");details.setVisibility(View.VISIBLE);}
+                    if(phase==ReviewPhase.COMPLETE)details.setText("Reabrir relatório ("+results.size()+")");
                 });
             }catch(RuntimeException ex){post(session,()->{cancel();status.setText("Consulta indisponível. Tente novamente.");});}
         });
@@ -94,10 +127,39 @@ final class GuardianReview {
     }
     private void cancel(){
         token++;if(job!=null)job.cancel(true);job=null;
-        dial.set(-1);start.setText("Verificar novamente");status.setText("Consulta interrompida. Nenhuma permissão alterada.");
+        dial.set(-1);transition(ReviewPhase.REPEAT);status.setText("Consulta interrompida. Nenhuma permissão alterada.");
     }
-    void close(){cancel();executor.shutdownNow();}
+    void close(){
+        token++;if(job!=null)job.cancel(true);
+        if(reportDialog!=null)reportDialog.dismiss();
+        icons.close();executor.shutdownNow();
+    }
+    private final class ReportRow extends LinearLayout {
+        final ImageView logo;
+        final TextView title,identifier,grants;
+        ReportRow(){
+            super(host);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(4),dp(10),dp(4),dp(10));
+            logo=new ImageView(host);logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(logo,new LayoutParams(dp(42),dp(42)));
+            LinearLayout labels=new LinearLayout(host);labels.setOrientation(VERTICAL);labels.setPadding(dp(12),0,0,0);
+            addView(labels,new LayoutParams(0,-2,1));
+            title=new TextView(host);title.setTypeface(Typeface.DEFAULT_BOLD);title.setTextColor(foreground);title.setTextSize(16);labels.addView(title);
+            identifier=new TextView(host);identifier.setTextColor(muted);identifier.setTextSize(12);identifier.setSingleLine(true);
+            identifier.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);labels.addView(identifier);
+            grants=new TextView(host);grants.setTextSize(13);labels.addView(grants);
+        }
+        void bind(Finding f){
+            icons.bind(logo,f.pkg);title.setText(f.name);identifier.setText(f.pkg);
+            grants.setText(f.granted==1?"1 permissão concedida":f.granted+" permissões concedidas");
+            grants.setTextColor(f.granted>0?accentColor:muted);
+        }
+    }
     private void report(){
+        if(reportDialog!=null&&reportDialog.isShowing())return;
+        details.setVisibility(View.VISIBLE);
+        if(results.isEmpty()){
+            new AlertDialog.Builder(host).setTitle("Resumo da verificação").setMessage(status.getText()+"\nNenhuma das permissões pesquisadas foi encontrada nos apps analisados. Isso não é um veredito de segurança.").setPositiveButton("Fechar",null).show();return;
+        }
         LinearLayout box=new LinearLayout(host);box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18),dp(6),dp(18),0);
         EditText search=new EditText(host);search.setHint("App, pacote ou permissão");search.setSingleLine();search.setText(lastQuery);box.addView(search);
@@ -105,15 +167,23 @@ final class GuardianReview {
         TextView count=new TextView(host);count.setPadding(0,dp(5),0,dp(5));box.addView(count);
         ListView list=new ListView(host);box.addView(list,new LinearLayout.LayoutParams(-1,dp(300)));
         ArrayList<Finding> visible=new ArrayList<>();
-        ArrayAdapter<String> labels=new ArrayAdapter<>(host,android.R.layout.simple_list_item_1,new ArrayList<String>());
+        BaseAdapter labels=new BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Finding getItem(int i){return visible.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View recycled,ViewGroup parent){
+                ReportRow row=recycled instanceof ReportRow?(ReportRow)recycled:new ReportRow();
+                row.bind(getItem(i));return row;
+            }
+        };
         list.setAdapter(labels);
         Runnable filter=()->{
             lastQuery=search.getText().toString();grantedOnly=only.isChecked();
-            visible.clear();labels.setNotifyOnChange(false);labels.clear();
+            visible.clear();
             for(Finding f:results){
                 if(grantedOnly&&f.granted==0)continue;
                 if(!QuickAccessModel.matches(f.searchText,f.pkg,lastQuery))continue;
-                visible.add(f);labels.add(f.label+"\n"+f.pkg);
+                visible.add(f);
             }
             labels.notifyDataSetChanged();count.setText(visible.isEmpty()?"Nenhum resultado":visible.size()+" de "+results.size()+" aplicativos");
         };
@@ -132,6 +202,8 @@ final class GuardianReview {
                     catch(RuntimeException e){Toast.makeText(host,"Configurações indisponíveis.",Toast.LENGTH_SHORT).show();}
                 }).show();
         });
+        reportDialog=dialog;
+        dialog.setOnDismissListener(d->reportDialog=null);
         dialog.show();
     }
     private static final class Dial extends View{
