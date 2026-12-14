@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
  static final String OPEN_AUDIO="org.androidguardian.app.OPEN_AUDIO";
  private GuardianNavigation.Screen page=GuardianNavigation.Screen.WELCOME;
  private TextView homeStatus;
+ private DeviceOverview overview;
+ private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&overview!=null&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus())overview.refresh();handler.postDelayed(this,3000L);}};
  private boolean backRegistered;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
@@ -134,8 +136,8 @@ public class MainActivity extends Activity {
    if(OPEN_WATCH.equals(intent.getAction())){intent.setAction(null);navigate(GuardianNavigation.Screen.WATCH);}
    if(OPEN_AUDIO.equals(intent.getAction())){intent.setAction(null);openAudioRequested=true;page=GuardianNavigation.Screen.HOME;}
  }
- @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);if(openAudioRequested){openAudioRequested=false;showAudio();}}
- @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
+ @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);handler.removeCallbacks(overviewUi);handler.postDelayed(overviewUi,3000L);if(openAudioRequested){openAudioRequested=false;showAudio();}}
+ @Override public void onPause(){handler.removeCallbacks(monitorUi);handler.removeCallbacks(overviewUi);super.onPause();}
  @Override public void onDestroy(){
    destroyed=true;generation++;pending=false;permissionRequestPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
@@ -333,7 +335,7 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
-   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
+   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -578,6 +580,7 @@ public class MainActivity extends Activity {
    new AlertDialog.Builder(this).setTitle("Guia Guardian · orientações locais")
        .setItems(labels,(d,n)->GuardianSafetyDialog.explain(this,operations[n])).setNegativeButton("Fechar",null).show();
  }
+ private void showDeviceDiagnostics(){startActivity(new Intent(this,DeviceDiagnosticsActivity.class));}
  private void showDuplicates(){startActivity(new Intent(this,DuplicateFilesActivity.class));}
  private void showCleaner(){startActivity(new Intent(this,GuardianCleanerActivity.class));}
  private void showApkAnalysis(){startActivity(new Intent(this,GuardianApkActivity.class));}
@@ -585,9 +588,9 @@ public class MainActivity extends Activity {
  private void showSearch(){
    final String[] titles={"Acessibilidade · Guardian Watch","Permissões especiais · Guardian Shield","Bateria · Guardian Battery",
        "Aplicativos · Guardian Manager","Android Auto · Áudio","Arquivos duplicados · fotos e documentos",
-       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local"};
+       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local","Diagnóstico do aparelho · sensores e tela"};
    final Runnable[] actions={()->navigate(GuardianNavigation.Screen.WATCH),this::showShield,this::showBattery,
-       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp};
+       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp,this::showDeviceDiagnostics};
    LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(16),dp(8),dp(16),dp(10));
    EditText query=new EditText(this);query.setSingleLine(true);query.setHint(text("Pesquisar função ou aplicativo","Search feature or app","Buscar función o aplicación"));layout.addView(query);
    ListView list=new ListView(this);layout.addView(list,new LinearLayout.LayoutParams(-1,dp(260)));
@@ -683,9 +686,10 @@ public class MainActivity extends Activity {
  }
  private void renderHome(LinearLayout l){
    header(l);
-   emblem(l,64);
    label(l,text("CENTRAL DE MÓDULOS","DASHBOARD","PANEL DE MÓDULOS"),12,GREEN,true,Gravity.CENTER);
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
+   gap(l,5);
+   overview=new DeviceOverview(this,l,language,lightUi,DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,this::showDeviceDiagnostics);
    gap(l,10);
    Button car=action(l,"Guardian Audio   ›",false,()->startActivity(new Intent(this,CarMicActivity.class)));
    android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
@@ -713,8 +717,6 @@ public class MainActivity extends Activity {
    module(l,"Diagnóstico de áudio","Android Auto · Rota e comparação de estados","AUD",this::showAudio);
    gap(l,6);
    module(l,"Arquivos duplicados","Comparar fotos e documentos selecionados","DUP",this::showDuplicates);
-   module(l,"Guardian Cleaner","Examinar pasta e selecionar possíveis resíduos","CLN",this::showCleaner);
-   module(l,"Análise de APK","Identidade, hash e permissões declaradas; sem veredito antivírus","APK",this::showApkAnalysis);
    module(l,"Assistente Guardian","Pesquisar orientações locais sobre benefícios e riscos","GUI",this::showHelp);
    label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Motor antivírus","IA generativa","Tradução integral");
