@@ -30,7 +30,7 @@ public final class CarMicActivity extends Activity {
     private boolean draggingVolume;
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
     private SeekBar extraSlider;
-    private Button extraToggle;
+    private Button extraToggle,extraDown,extraUp;
     private TextView extraStatus;
     private long lastVolumeAt;
     private final Runnable refresh=new Runnable(){
@@ -175,11 +175,16 @@ public final class CarMicActivity extends Activity {
         text(section,"Volume extra",16,true).setTextColor(0xffffd18a);
         extraStatus=text(section,"Desligado · ganho experimental separado",12,false);
         extraStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        section.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        extraDown=volumeButton(row,"−","Diminuir ganho extra",()->stepExtraGain(-1));
         extraSlider=new SeekBar(this);extraSlider.setMax(AutoCarExtraGainPolicy.MAX_STEP);
         extraSlider.setContentDescription("Ganho adicional de áudio, até um vírgula cinco decibéis");
-        extraSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffffd18a));
-        extraSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffffd18a));
-        extraSlider.setEnabled(false);section.addView(extraSlider,-1,dp(48));
+        extraSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        extraSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        row.addView(extraSlider,new LinearLayout.LayoutParams(0,dp(48),1));
+        extraUp=volumeButton(row,"+","Aumentar ganho extra",()->stepExtraGain(1));
+        refreshExtraGainControls();
         extraToggle=new Button(this);extraToggle.setAllCaps(false);extraToggle.setText("Ativar ganho extra");
         extraToggle.setTextColor(0xffffd18a);extraToggle.setBackground(GuardianStyle.glass(this,false));
         extraToggle.setMinHeight(dp(48));section.addView(extraToggle,-1,-2);
@@ -204,20 +209,39 @@ public final class CarMicActivity extends Activity {
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
-                if(!fromUser||!extraGain.active())return;
-                try{
-                    int actual=extraGain.adjust(getSystemService(AudioManager.class),progress);
-                    extraStatus.setText(String.format(java.util.Locale.getDefault(),"Motor de áudio: até +%.1f dB · saída não verificada",actual/100f));
-                }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
+                if(fromUser)setExtraGainProgress(progress);
             }
         });
         text(section,"Teste limitado ao volume normal de até 50%, sem sobrepor o equalizador nem alterar o limite do Android. Encerra ao sair desta tela.",12,false);
+    }
+    private void refreshExtraGainControls(){
+        if(extraSlider==null||extraDown==null||extraUp==null)return;
+        boolean active=extraGain.active();
+        int step=extraSlider.getProgress();
+        extraSlider.setEnabled(active);
+        extraDown.setEnabled(active&&step>0);
+        extraUp.setEnabled(active&&step<AutoCarExtraGainPolicy.MAX_STEP);
+        extraDown.setAlpha(extraDown.isEnabled()?1f:0.45f);
+        extraUp.setAlpha(extraUp.isEnabled()?1f:0.45f);
+    }
+    private void stepExtraGain(int delta){
+        if(extraSlider!=null&&extraGain.active())setExtraGainProgress(extraSlider.getProgress()+delta);
+    }
+    private void setExtraGainProgress(int requested){
+        if(!extraGain.active())return;
+        try{
+            int step=AutoCarEqPolicy.clamp(requested,0,AutoCarExtraGainPolicy.MAX_STEP);
+            int actual=extraGain.adjust(getSystemService(AudioManager.class),step);
+            extraSlider.setProgress(step);
+            extraStatus.setText(String.format(java.util.Locale.getDefault(),"Motor de áudio: até +%.1f dB · saída não verificada",actual/100f));
+            refreshExtraGainControls();
+        }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
     }
     private void startExtraGain(){
         try{
             if(CarMicService.running)throw new IllegalStateException();
             extraGain.start(getSystemService(AudioManager.class));
-            extraSlider.setProgress(0);extraSlider.setEnabled(true);
+            extraSlider.setProgress(0);refreshExtraGainControls();
             extraToggle.setText("Desligar ganho extra");
             extraStatus.setText("Motor de áudio ativo · +0,0 dB · saída não verificada");
         }catch(RuntimeException e){stopExtraGain("Ganho extra indisponível. Motor ocupado, volume/rota incompatível ou teste de microfone ativo.");}
@@ -230,7 +254,7 @@ public final class CarMicActivity extends Activity {
     }
     private void stopExtraGain(String message){
         extraGain.close();
-        if(extraSlider!=null){extraSlider.setEnabled(false);extraSlider.setProgress(0);}
+        if(extraSlider!=null){extraSlider.setProgress(0);refreshExtraGainControls();}
         if(extraToggle!=null)extraToggle.setText("Ativar ganho extra");
         if(extraStatus!=null)extraStatus.setText(message);
     }
