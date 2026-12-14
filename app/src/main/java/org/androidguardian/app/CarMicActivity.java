@@ -29,6 +29,8 @@ public final class CarMicActivity extends Activity {
     private Button volumeDown,volumeUp;
     private boolean draggingVolume,draggingExtra;
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
+    private CarAudioDiagnosticBridge gainBridge;
+    private boolean gainPending;
     private ExtraGainSeekBar extraSlider;
     private Button extraToggle,extraDown,extraUp;
     private TextView extraEligibility;
@@ -182,7 +184,7 @@ public final class CarMicActivity extends Activity {
         section.addView(row,new LinearLayout.LayoutParams(-1,-2));
         extraDown=volumeButton(row,"−","Diminuir ganho extra",()->stepExtraGain(-1));
         extraSlider=new ExtraGainSeekBar(this);extraSlider.setMax(AutoCarExtraGainPolicy.MAX_STEP);
-        extraSlider.setContentDescription("Ganho adicional de áudio, de zero a cem por cento do limite experimental de até um vírgula cinco decibéis");
+        extraSlider.setContentDescription("Ganho adicional de áudio, de zero a cem por cento do limite experimental de até três decibéis");
         extraSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         extraSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
         row.addView(extraSlider,new LinearLayout.LayoutParams(0,dp(48),1));
@@ -202,7 +204,7 @@ public final class CarMicActivity extends Activity {
             accept.setPadding(dp(20),dp(8),dp(20),dp(8));
             android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
                 .setTitle("Ganho adicional experimental")
-                .setMessage("Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0% e é independente do volume normal, com limite técnico de +1,5 dB nas bandas. A rota pode não aplicar o efeito. Não altera as proteções do Android.")
+                .setMessage("Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0%, com teto experimental de +3 dB. Quando o Shizuku está autorizado, o Guardian consulta apenas as sessões de mídia dos players conhecidos para ligar o amplificador. Sem sessão identificada, tenta o mecanismo global experimental. A rota pode ignorar o efeito; o som real não é medido. Não altera as proteções do Android.")
                 .setView(accept).setNegativeButton("Cancelar",null).setPositiveButton("Ativar",(d,w)->startExtraGain()).create();
             dialog.setOnShowListener(d->{Button positive=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
                 positive.setEnabled(false);accept.setOnCheckedChangeListener((b,checked)->positive.setEnabled(checked));});
@@ -217,7 +219,7 @@ public final class CarMicActivity extends Activity {
                 else setExtraGainProgress(progress,false);
             }
         });
-        text(section,"Ganho independente de 0 a 100%. 100% representa até +1,5 dB nas bandas, não o dobro da potência. Evite volume alto. Não altera o limite do Android. Encerra ao sair desta tela.",12,false);
+        text(section,"Ganho independente de 0 a 100%. 100% representa até +3 dB de ganho alvo, não o dobro do volume percebido. Evite volume alto. Não altera o limite do Android. Encerra ao sair desta tela.",12,false);
         refreshExtraEligibility();
     }
     private void refreshExtraEligibility(){
@@ -241,7 +243,7 @@ public final class CarMicActivity extends Activity {
         }catch(RuntimeException ignored){}
         extraEligibility.setText(title);
         extraEligibility.setTextColor(eligible&&!highVolume?GREEN:0xffffd18a);
-        extraToggle.setEnabled(eligible||extraGain.active());
+        extraToggle.setEnabled(!gainPending&&(eligible||extraGain.active()));
     }
     private void refreshExtraGainControls(){
         if(extraSlider==null||extraDown==null||extraUp==null)return;
@@ -265,20 +267,48 @@ public final class CarMicActivity extends Activity {
             boolean motion=android.animation.ValueAnimator.areAnimatorsEnabled();
             extraSlider.setProgress(step,animate&&motion);
             int pct=Math.round(100f*step/AutoCarExtraGainPolicy.MAX_STEP);
-            extraStatus.setText(String.format(java.util.Locale.getDefault(),"Ganho escolhido: %d%% · até +%.2f dB · saída não verificada",pct,actual/100f));
+            extraStatus.setText(String.format(java.util.Locale.getDefault(),"%s · %d%% · alvo +%.2f dB · saída não medida",extraGain.modeLabel(),pct,actual/100f));
             refreshExtraGainControls();
             extraSlider.confirmAdjustment();
         }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
     }
+    private int[] gainPlayerUids(){
+        java.util.LinkedHashSet<Integer> result=new java.util.LinkedHashSet<>();
+        for(AutoCarPlayer player:AutoCarPlayer.values()){
+            if(lastOpenedPlayer!=null&&lastOpenedPlayer!=player)continue;
+            try{result.add(getPackageManager().getApplicationInfo(player.pkg,0).uid);}
+            catch(PackageManager.NameNotFoundException ignored){}
+        }
+        int[] uids=new int[result.size()];int index=0;
+        for(int uid:result)uids[index++]=uid;
+        return uids;
+    }
     private void startExtraGain(){
+        if(gainPending||extraGain.active()||CarMicService.running)return;
+        int[] uids=gainPlayerUids();
+        if(uids.length>0&&ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED){
+            gainPending=true;
+            extraStatus.setText("Localizando a sessão de música pelo Shizuku…");
+            refreshExtraEligibility();
+            gainBridge=new CarAudioDiagnosticBridge(this);
+            gainBridge.readSessions(uids,value->{
+                if(!gainPending)return;
+                gainPending=false;
+                CarAudioDiagnosticBridge used=gainBridge;gainBridge=null;
+                if(used!=null)used.close();
+                startExtraGainEngine(AutoCarMediaSessionSelector.decode(value));
+            });
+        }else startExtraGainEngine(new int[0]);
+    }
+    private void startExtraGainEngine(int[] sessions){
         try{
-            if(CarMicService.running)throw new IllegalStateException();
-            extraGain.start(getSystemService(AudioManager.class));
+            if(CarMicService.running||isFinishing()||isDestroyed())throw new IllegalStateException();
+            extraGain.start(getSystemService(AudioManager.class),sessions);
             extraSlider.setProgress(0);refreshExtraGainControls();
             extraToggle.setText("Desligar ganho extra");
-            extraStatus.setText("Motor de áudio ativo · ganho 0% · +0,0 dB · saída não verificada");
+            extraStatus.setText(extraGain.modeLabel()+" · ganho 0% · saída não medida");
             extraSlider.confirmAdjustment();
-        }catch(RuntimeException e){stopExtraGain("Ganho extra indisponível. Motor ocupado, volume/rota incompatível ou teste de microfone ativo.");}
+        }catch(RuntimeException e){stopExtraGain("Amplificador indisponível nesta sessão/rota. Inicie a música e confira o Shizuku.");}
     }
     private void checkExtraGain(){
         if(!extraGain.active())return;
@@ -287,6 +317,8 @@ public final class CarMicActivity extends Activity {
         stopExtraGain("Ganho extra encerrado: volume, rota ou controle do efeito mudou.");
     }
     private void stopExtraGain(String message){
+        gainPending=false;
+        if(gainBridge!=null){gainBridge.close();gainBridge=null;}
         extraGain.close();
         draggingExtra=false;
         if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(0);refreshExtraGainControls();}
@@ -408,7 +440,7 @@ public final class CarMicActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
-    @Override protected void onPause(){if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active())stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onPause(){if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==81)showState(allowed()?"Toque em Ligar teste de som para iniciar.":"Autorize microfone e notificações para testar.");
@@ -418,7 +450,7 @@ public final class CarMicActivity extends Activity {
             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
     }
     private void startTest(){
-        if(extraGain.active())stopExtraGain("Ganho extra encerrado antes do teste de microfone.");
+        if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado antes do teste de microfone.");
         if(!allowed()){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,Manifest.permission.POST_NOTIFICATIONS},81);return;
         }

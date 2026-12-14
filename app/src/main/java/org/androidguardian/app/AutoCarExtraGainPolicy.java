@@ -3,7 +3,7 @@ package org.androidguardian.app;
 /** Bounded foreground gain, independent of the Android media volume setting. */
 final class AutoCarExtraGainPolicy {
     static final int MAX_STEP=100; // A continuous 0..100% selection, no coarse ten-percent steps.
-    static final int MAX_GAIN_MB=150; // 1.5 dB ceiling, never overrides system volume limits.
+    static final int MAX_GAIN_MB=300; // 3 dB ceiling, never overrides system volume limits.
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){
         return !fixed&&AutoCarVolumePolicy.valid(min,max,current);

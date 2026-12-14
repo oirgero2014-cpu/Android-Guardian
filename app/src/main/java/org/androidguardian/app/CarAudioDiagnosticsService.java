@@ -25,6 +25,24 @@ public final class CarAudioDiagnosticsService extends ICarAudioDiagnostics.Stub 
         }catch(Exception ignored){return "";}
         finally{if(p!=null)p.destroy();}
     }
+    @Override public String readMediaSessions(int[] uids){
+        if(Process.myUid()!=2000||uids==null||uids.length==0||uids.length>3)return "";
+        java.lang.Process p=null;
+        try{
+            p=new ProcessBuilder("/system/bin/dumpsys","-t","5","audio").redirectErrorStream(true).start();
+            AutoCarMediaSessionSelector selector=new AutoCarMediaSessionSelector(uids);
+            int n=0;
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(p.getInputStream()))){
+                String line;
+                while((line=reader.readLine())!=null){
+                    if(++n>25000||line.length()>32768)return "";
+                    selector.accept(line);
+                }
+            }
+            return p.waitFor()==0?selector.result():"";
+        }catch(Exception ignored){return "";}
+        finally{if(p!=null)p.destroy();}
+    }
     @Override public String stopAndroidAuto(){
         if(Process.myUid()!=2000)return "";
         java.lang.Process p=null;
