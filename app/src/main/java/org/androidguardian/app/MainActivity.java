@@ -516,7 +516,7 @@ public class MainActivity extends Activity {
    return panel(start,end,selected?GREEN:BORDER,22);
  }
  private Button navButton(String title,String glyph,boolean active,Runnable run){
-   Button b=new Button(this);b.setText(glyph+"\n"+title);b.setAllCaps(false);b.setTextSize(11);
+   Button b=new Button(this);b.setText(glyph+"\n"+title);b.setAllCaps(false);b.setTextSize(11);b.setMaxLines(3);
    b.setContentDescription(title);b.setTextColor(active?GREEN:FG);b.setGravity(Gravity.CENTER);
    b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
    b.setPadding(dp(2),dp(6),dp(2),dp(6));b.setBackground(glassBackground(active));
@@ -524,13 +524,14 @@ public class MainActivity extends Activity {
  }
  private void renderFooter(LinearLayout root){
    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+   if(language==GuardianCopy.Lang.AR)row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
    row.setPadding(dp(5),dp(5),dp(5),dp(5));row.setBackground(glassBackground(false));row.setElevation(dp(3));
    String[] titles={text("Início","Home","Inicio"),text("Acesso","Access","Acceso"),text("Apps","Apps","Apps"),text("Proteção","Protect","Protección"),text("Pesquisa","Search","Buscar")};
    String[] symbols={"⌂","◉","▦","✦","⌕"};
    Runnable[] actions={()->navigate(GuardianNavigation.Screen.HOME),()->navigate(GuardianNavigation.Screen.WATCH),this::showInventory,this::showProtection,this::showSearch};
    for(int i=0;i<titles.length;i++){
      boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH;
-     row.addView(navButton(titles[i],symbols[i],active,actions[i]),new LinearLayout.LayoutParams(0,dp(58),1));
+     row.addView(navButton(titles[i],symbols[i],active,actions[i]),new LinearLayout.LayoutParams(0,dp(64),1));
    }
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
    params.setMargins(dp(10),dp(4),dp(10),dp(8));root.addView(row,params);
@@ -565,10 +566,9 @@ public class MainActivity extends Activity {
        }).setNegativeButton(text("Cancelar","Cancel","Cancelar"),null).show();
  }
  private void showProtection(){
-   String[] labels={"Orientação de segurança","Consultar permissões","Arquivos duplicados","Antivírus · em desenvolvimento"};
+   String[] labels={"Assistente Guardian · orientação local","Consultar permissões","Arquivos duplicados","Análise de APK · triagem local","Guardian Cleaner · possíveis resíduos"};
    new AlertDialog.Builder(this).setTitle(text("Proteção","Protection","Protección")).setItems(labels,(d,n)->{
-     if(n==0)showSafetyGuide();else if(n==1)showShield();else if(n==2)showDuplicates();
-     else GuardianSafetyDialog.explain(this,GuardianSafety.Operation.ANTIVIRUS);
+     if(n==0)showHelp();else if(n==1)showShield();else if(n==2)showDuplicates();else if(n==3)showApkAnalysis();else showCleaner();
    }).setNegativeButton("Fechar",null).show();
  }
  private void showSafetyGuide(){
@@ -579,12 +579,15 @@ public class MainActivity extends Activity {
        .setItems(labels,(d,n)->GuardianSafetyDialog.explain(this,operations[n])).setNegativeButton("Fechar",null).show();
  }
  private void showDuplicates(){startActivity(new Intent(this,DuplicateFilesActivity.class));}
+ private void showCleaner(){startActivity(new Intent(this,GuardianCleanerActivity.class));}
+ private void showApkAnalysis(){startActivity(new Intent(this,GuardianApkActivity.class));}
+ private void showHelp(){startActivity(new Intent(this,GuardianHelpActivity.class));}
  private void showSearch(){
    final String[] titles={"Acessibilidade · Guardian Watch","Permissões especiais · Guardian Shield","Bateria · Guardian Battery",
        "Aplicativos · Guardian Manager","Android Auto · Áudio","Arquivos duplicados · fotos e documentos",
-       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps"};
+       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local"};
    final Runnable[] actions={()->navigate(GuardianNavigation.Screen.WATCH),this::showShield,this::showBattery,
-       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory};
+       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp};
    LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(16),dp(8),dp(16),dp(10));
    EditText query=new EditText(this);query.setSingleLine(true);query.setHint(text("Pesquisar função ou aplicativo","Search feature or app","Buscar función o aplicación"));layout.addView(query);
    ListView list=new ListView(this);layout.addView(list,new LinearLayout.LayoutParams(-1,dp(260)));
@@ -682,6 +685,7 @@ public class MainActivity extends Activity {
    header(l);
    emblem(l,64);
    label(l,text("CENTRAL DE MÓDULOS","DASHBOARD","PANEL DE MÓDULOS"),12,GREEN,true,Gravity.CENTER);
+   if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    gap(l,10);
    Button car=action(l,"Guardian Audio   ›",false,()->startActivity(new Intent(this,CarMicActivity.class)));
    android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
@@ -709,9 +713,11 @@ public class MainActivity extends Activity {
    module(l,"Diagnóstico de áudio","Android Auto · Rota e comparação de estados","AUD",this::showAudio);
    gap(l,6);
    module(l,"Arquivos duplicados","Comparar fotos e documentos selecionados","DUP",this::showDuplicates);
-   module(l,"Guia de segurança","Ver riscos, benefícios e orientações locais","GUI",this::showSafetyGuide);
+   module(l,"Guardian Cleaner","Examinar pasta e selecionar possíveis resíduos","CLN",this::showCleaner);
+   module(l,"Análise de APK","Identidade, hash e permissões declaradas; sem veredito antivírus","APK",this::showApkAnalysis);
+   module(l,"Assistente Guardian","Pesquisar orientações locais sobre benefícios e riscos","GUI",this::showHelp);
    label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
-   upcoming(l,"Limpeza automática","Antivírus","IA generativa");
+   upcoming(l,"Motor antivírus","IA generativa","Tradução integral");
    action(l,"Sobre o aplicativo",false,this::showAbout);
    action(l,"‹  Voltar à capa",false,()->navigate(GuardianNavigation.Screen.WELCOME));
    updateMonitorUi();
@@ -779,6 +785,8 @@ public class MainActivity extends Activity {
      case "APP":op=GuardianSafety.Operation.APPS;break;
      case "AUD":op=GuardianSafety.Operation.AUDIO;break;
      case "DUP":op=GuardianSafety.Operation.DUPLICATES;break;
+     case "CLN":op=GuardianSafety.Operation.CLEANER;break;
+     case "APK":op=GuardianSafety.Operation.ANTIVIRUS;break;
      default:return;
    }
    infoButton(l,op);

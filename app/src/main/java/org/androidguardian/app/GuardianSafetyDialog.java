@@ -19,6 +19,12 @@ final class GuardianSafetyDialog {
     }
     static void confirm(Activity activity,GuardianSafety.Operation op,String target,Runnable action){
         if(activity.isFinishing()||activity.isDestroyed())return;
+        GuardianCopy.Lang language=GuardianCopy.Lang.from(activity.getSharedPreferences("guardian_ui",Activity.MODE_PRIVATE).getString("language",null));
+        if(op.level==GuardianSafety.Level.RED&&language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT){
+            new AlertDialog.Builder(activity).setTitle("High-risk operation · blocked")
+                .setMessage("Safety instructions are currently available in Portuguese only. High-risk actions remain blocked in other navigation languages. Change the language only if you understand Portuguese.")
+                .setPositiveButton("OK",null).show();return;
+        }
         LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(20*activity.getResources().getDisplayMetrics().density);
         content.setPadding(pad,pad/2,pad,pad/2);
