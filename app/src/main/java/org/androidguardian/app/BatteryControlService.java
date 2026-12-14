@@ -11,7 +11,7 @@ public final class BatteryControlService extends IBatteryControl.Stub {
     private static final int MAX=2_000_000;
     private static boolean valid(String pkg) {
         return pkg != null && pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") &&
-            pkg.length() <= 255 && !pkg.equals("org.androidguardian.app")
+            pkg.length() <= 255 && !pkg.equals("org.androidguardian.app") && !pkg.equals(BuildConfig.APPLICATION_ID)
             && !pkg.equals("com.google.android.projection.gearhead")
             && !pkg.equals("moe.shizuku.privileged.api") && !pkg.toLowerCase(Locale.ROOT).contains("shizuku");
     }

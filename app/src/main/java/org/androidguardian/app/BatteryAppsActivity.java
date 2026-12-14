@@ -34,7 +34,7 @@ public final class BatteryAppsActivity extends Activity {
     private int generation;
     private double denominator;
     private final Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(
-        new ComponentName("org.androidguardian.app",BatteryControlService.class.getName()))
+        new ComponentName(BuildConfig.APPLICATION_ID,BatteryControlService.class.getName()))
         .daemon(false).processNameSuffix("guardian_battery_control").version(1);
     private final Shizuku.OnRequestPermissionResultListener permission=(code,result)->{
         if(code==46 && !closed) main.post(()->{ if(!closed){if(result==PackageManager.PERMISSION_GRANTED)load();else status.setText("Shizuku não autorizado; consumo indisponível.");} });
@@ -165,9 +165,8 @@ public final class BatteryAppsActivity extends Activity {
         for(Entry e:apps)if(selected.contains(e.pkg)&&!e.protectedApp&&e.enabled==(action!=BatteryControlService.ENABLE)){pkgs.add(e.pkg);names.add(e.name);}
         if(pkgs.isEmpty())return;
         String title=action==BatteryControlService.STOP?"Forçar parada":action==BatteryControlService.DISABLE?"Desabilitar":"Habilitar";
-        new AlertDialog.Builder(this).setTitle(title+" ("+pkgs.size()+")")
-            .setMessage(String.join(", ",names)+"\n\n"+(action==BatteryControlService.DISABLE?"Apps ficam indisponíveis até serem habilitados novamente; notificações e widgets podem parar.":action==BatteryControlService.STOP?"As atividades e notificações podem parar; abrir o app novamente poderá retomá-las.":"Os apps voltarão a ficar disponíveis."))
-            .setNegativeButton("Cancelar",null).setPositiveButton("Confirmar",(d,w)->{
+        GuardianSafety.Operation op=action==BatteryControlService.STOP?GuardianSafety.Operation.STOP:action==BatteryControlService.DISABLE?GuardianSafety.Operation.DISABLE:GuardianSafety.Operation.ENABLE;
+        GuardianSafetyDialog.confirm(this,op,pkgs.size()+" aplicativos: "+String.join(", ",names),()->{
                 if(ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
                 List<String> checked=new ArrayList<>();
                 for(String pkg:pkgs)try{if(!protectedApp(getPackageManager().getApplicationInfo(pkg,0)))checked.add(pkg);}catch(PackageManager.NameNotFoundException ignored){}
@@ -179,7 +178,7 @@ public final class BatteryAppsActivity extends Activity {
                     selected.clear();loadLocal();status.setText("Operação concluída; estado atualizado. Atualize o consumo após um período de uso.");
                     new AlertDialog.Builder(this).setTitle("Resultado").setMessage(result.isEmpty()?"Sem confirmação; confira as configurações.":result).setPositiveButton("Fechar",null).show();
                 });
-            }).show();
+            });
     }
     private interface RemoteCall{String call(IBatteryControl remote)throws Exception;}
     private ServiceConnection connection;

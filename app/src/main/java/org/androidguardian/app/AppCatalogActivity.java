@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 
 /** Full-screen Guardian catalog; each accessibility operation stays in Android's consent UI. */
 public final class AppCatalogActivity extends Activity {
+    static final String EXTRA_QUERY="guardian_app_query";
     static final String EXTRA_ACCESSIBILITY="guardian_accessibility_catalog";
     private static final int GREEN=0xff62f3a3, SUB=0xffb8ccc2, DARK=0xff08130f, BORDER=0xff355d49;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -123,6 +124,7 @@ public final class AppCatalogActivity extends Activity {
         setContentView(root);
         root.setFocusableInTouchMode(true);root.requestFocus();
         if(saved!=null)search.setText(saved.getString("query",""));
+        else if(getIntent().hasExtra(EXTRA_QUERY))search.setText(getIntent().getStringExtra(EXTRA_QUERY));
         search.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count){refresh();}
@@ -215,6 +217,15 @@ public final class AppCatalogActivity extends Activity {
                 chosen.setChecked(model.isMarked(e.pkg));chosen.setContentDescription("Marcar "+e.name+" ("+e.pkg+")");
                 chosen.setOnCheckedChangeListener((v,c)->{model.mark(e.pkg,c);refresh();});
                 header.setOnClickListener(v->openAppSettings(e.pkg));
+                if(!e.system&&!e.pkg.equals(getPackageName())){
+                    LinearLayout tools=new LinearLayout(AppCatalogActivity.this);
+                    Button cache=control("Cache · atenção");
+                    cache.setOnClickListener(v->GuardianSafetyDialog.confirm(AppCatalogActivity.this,GuardianSafety.Operation.CACHE,e.name+" ("+e.pkg+")",()->openAppSettings(e.pkg)));
+                    tools.addView(cache,new LayoutParams(0,dp(44),1));
+                    Button clearData=control("Dados · alto risco");
+                    clearData.setOnClickListener(v->GuardianSafetyDialog.confirm(AppCatalogActivity.this,GuardianSafety.Operation.CLEAR_DATA,e.name+" ("+e.pkg+")",()->openAppSettings(e.pkg)));
+                    tools.addView(clearData,new LayoutParams(0,dp(44),1));line(body,tools,8);
+                }
             }else{
                 header.setOnClickListener(null);header.setClickable(false);
                 if(app.services.isEmpty()){

@@ -1,7 +1,7 @@
 name: Android development build
 on:
   push:
-    branches: [main]
+    branches: [main, 'development/guardian-ui-v2']
   pull_request:
     branches: [main]
   workflow_dispatch:
