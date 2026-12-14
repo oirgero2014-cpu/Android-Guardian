@@ -36,20 +36,22 @@ public class MainActivity extends Activity {
  private int DARK=0xff08130f, GLASS=0xff142a22, BORDER=0xff355d49, FG=Color.WHITE;
  private int errorColor(){return lightUi?0xffa52132:0xfffca5a5;}
  private int attentionColor(){return lightUi?0xff855400:0xfffbbf24;}
- private boolean lightUi,violetUi;
+ private boolean lightUi,violetUi,toolsExpanded;
  private GuardianCopy.Lang language;
  private String text(String pt,String en,String es){return language.t(pt,en,es);}
  private void loadAppearance(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
    language=GuardianCopy.Lang.from(prefs.getString("language",null));
-   int style=prefs.getInt("appearance",0);
+   // Fresh test installs open in the charcoal theme from the approved reference.
+   if(!prefs.contains("appearance"))prefs.edit().putInt("appearance",1).apply();
+   int style=prefs.getInt("appearance",1);
    lightUi=style==2;violetUi=style==3;
-   DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff08130f;
-   GLASS=lightUi?0xfff9fffb:style==1?0xff1d2425:0xff142a22;
-   BORDER=lightUi?0xffa2c7b1:style==1?0xff465556:0xff355d49;
-   GREEN=lightUi?0xff07683d:0xff62f3a3;
+   DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
+   GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
+   BORDER=lightUi?0xffa2c7b1:style==1?0xff4b575e:0xff425852;
+   GREEN=lightUi?0xff07683d:0xff32d6a1;
    FG=lightUi?0xff11261c:Color.WHITE;
-   SUB=lightUi?0xff40594b:0xffb8ccc2;
+   SUB=lightUi?0xff40594b:style==1?0xffb9c4cc:0xffbacbc4;
    BLUE=lightUi?0xff235e9f:0xff8fc5ff;
    if(violetUi){DARK=0xff100c21;GLASS=0xff211735;BORDER=0xff594779;GREEN=0xffc5a4ff;SUB=0xffd1c6e7;}
  }
@@ -59,7 +61,7 @@ public class MainActivity extends Activity {
  private TextView homeStatus;
  private DeviceOverview overview;
  private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&overview!=null&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus())overview.refresh();handler.postDelayed(this,3000L);}};
- private boolean backRegistered;
+ private boolean backRegistered,welcomeAnimated;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -346,7 +348,6 @@ public class MainActivity extends Activity {
    LinearLayout l=surface();
    if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
-   header(l);
    button(l,"‹  Central de módulos",()->navigate(GuardianNavigation.Screen.HOME));
    add(l,"Guardian Watch",28,GREEN);
    add(l,"Monitoramento e diagnóstico de acessibilidade",15,SUB);
@@ -492,7 +493,7 @@ public class MainActivity extends Activity {
  private LinearLayout surface(){
    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
    root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-       lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:new int[]{GLASS,DARK,0xff040a07}));
+       lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:DARK==0xff080b0c?new int[]{0xff1c2227,0xff151b1f,0xff12171c}:new int[]{0xff24312e,DARK,0xff111a18}));
    root.setOnApplyWindowInsetsListener((v,insets)->{
      int mask=WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout();
      android.graphics.Insets bars=insets.getInsets(mask);
@@ -501,7 +502,8 @@ public class MainActivity extends Activity {
    });
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
-   l.setPadding(dp(16),dp(16),dp(16),dp(20));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
+   l.setPadding(dp(14),dp(page==GuardianNavigation.Screen.WELCOME?16:2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
+   if(page!=GuardianNavigation.Screen.WELCOME)header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    if(page!=GuardianNavigation.Screen.WELCOME)renderFooter(root);
    setContentView(root);root.requestApplyInsets();
@@ -519,40 +521,75 @@ public class MainActivity extends Activity {
    if(!lightUi && DARK==0xff080b0c && !selected){start=0xf230393a;end=0xf2161e1e;}
    return panel(start,end,selected?GREEN:BORDER,22);
  }
- private Button navButton(String title,String glyph,boolean active,Runnable run){
-   Button b=new Button(this);b.setText(glyph+"\n"+title);b.setAllCaps(false);b.setTextSize(11);b.setMaxLines(3);
-   b.setContentDescription(title);b.setTextColor(active?GREEN:FG);b.setGravity(Gravity.CENTER);
-   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
-   b.setPadding(dp(2),dp(6),dp(2),dp(6));b.setBackground(glassBackground(active));
+ private android.graphics.drawable.Drawable glyph(GuardianGlyph.Kind kind,int color,int size){
+   GuardianGlyph d=new GuardianGlyph(kind,color);d.setBounds(0,0,dp(size),dp(size));return d;
+ }
+ private GradientDrawable dockGlass(boolean active,int radius){
+   if(violetUi)return GuardianStyle.violetGlass(this,active);
+   int first=lightUi?(active?0xffbbead6:0xfff8fffb):active?0xff285e4e:0xff3a4548;
+   int last=lightUi?(active?0xffd9f1e5:0xffdfebe5):active?0xff203e36:0xff252d32;
+   return panel(first,last,active?GREEN:BORDER,radius);
+ }
+ private Button navButton(String title,GuardianGlyph.Kind kind,boolean active,Runnable run){
+   Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(11);b.setMaxLines(2);
+   b.setContentDescription(title);b.setSelected(active);b.setTextColor(active?GREEN:SUB);b.setGravity(Gravity.CENTER);
+   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setIncludeFontPadding(false);
+   b.setCompoundDrawables(null,glyph(kind,active?GREEN:SUB,23),null,null);
+   b.setCompoundDrawablePadding(dp(3));b.setPadding(dp(1),dp(6),dp(1),dp(5));
+   b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),
+       active?dockGlass(true,12):null,new android.graphics.drawable.ColorDrawable(Color.WHITE)));
    b.setOnClickListener(v->run.run());return b;
  }
  private void renderFooter(LinearLayout root){
+   HorizontalScrollView holder=new HorizontalScrollView(this);holder.setHorizontalScrollBarEnabled(false);holder.setFillViewport(true);
+   holder.setBackground(dockGlass(false,18));holder.setElevation(dp(4));
    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
    if(language==GuardianCopy.Lang.AR)row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-   row.setPadding(dp(5),dp(5),dp(5),dp(5));row.setBackground(glassBackground(false));row.setElevation(dp(3));
-   String[] titles={text("Início","Home","Inicio"),text("Acesso","Access","Acceso"),text("Apps","Apps","Apps"),text("Limpeza","Cleaner","Limpieza"),text("Proteção","Protect","Protección"),text("Pesquisa","Search","Buscar")};
-   String[] symbols={"⌂","◉","▦","✧","✦","⌕"};
+   row.setPadding(dp(4),dp(4),dp(4),dp(4));
+   String[] titles={text("Início","Home","Inicio"),text("Acesso","Access","Acceso"),text("Apps","Apps","Apps"),language.cleaner(),text("Proteção","Protect","Protección"),text("Pesquisa","Search","Buscar")};
+   GuardianGlyph.Kind[] icons={GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.LOCK,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.BRUSH,GuardianGlyph.Kind.SHIELD,GuardianGlyph.Kind.SEARCH};
    Runnable[] actions={()->navigate(GuardianNavigation.Screen.HOME),()->navigate(GuardianNavigation.Screen.WATCH),this::showInventory,this::showCleaner,this::showProtection,this::showSearch};
+   int fontWidth=Math.round(54*getResources().getConfiguration().fontScale);
+   boolean compact=getResources().getConfiguration().screenWidthDp<fontWidth*6+28;
    for(int i=0;i<titles.length;i++){
      boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH;
-     row.addView(navButton(titles[i],symbols[i],active,actions[i]),new LinearLayout.LayoutParams(0,dp(64),1));
+     Button b=navButton(titles[i],icons[i],active,actions[i]);
+     row.addView(b,compact?new LinearLayout.LayoutParams(dp(Math.max(54,fontWidth)),-2):new LinearLayout.LayoutParams(0,-2,1));
    }
+   holder.addView(row,new HorizontalScrollView.LayoutParams(-1,-2));
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
-   params.setMargins(dp(10),dp(4),dp(10),dp(8));root.addView(row,params);
+   params.setMargins(dp(12),dp(4),dp(12),dp(7));root.addView(holder,params);
+ }
+ private Button headerButton(String title,GuardianGlyph.Kind kind,Runnable run){
+   Button b=new Button(this);b.setAllCaps(false);b.setText(title);b.setTextColor(FG);b.setTextSize(12);
+   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));
+   b.setCompoundDrawablesRelative(glyph(kind,SUB,17),null,null,null);b.setCompoundDrawablePadding(dp(4));
+   b.setPadding(dp(8),dp(4),dp(8),dp(4));
+   b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),dockGlass(false,10),null));
+   b.setOnClickListener(v->run.run());return b;
  }
  private void header(LinearLayout l){
    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-   TextView heading=new TextView(this);heading.setText("Android Guardian");heading.setTextSize(22);heading.setTextColor(FG);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+   row.setPadding(dp(12),dp(6),dp(12),dp(6));
+   ImageView logo=new ImageView(this);logo.setImageDrawable(new GuardianGlyph(GuardianGlyph.Kind.SHIELD,GREEN));
+   logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   row.addView(logo,new LinearLayout.LayoutParams(dp(23),dp(23)));
+   TextView heading=new TextView(this);heading.setText("Android Guardian");heading.setTextSize(19);heading.setTextColor(FG);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);heading.setPadding(dp(6),0,dp(5),0);
+   boolean stackHeader=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.15f;
    row.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-   Button globe=navButton(text("Idioma","Language","Idioma"),"🌐",false,this::chooseLanguage);
-   row.addView(globe,new LinearLayout.LayoutParams(dp(68),dp(56)));
-   Button theme=navButton(text("Tema","Theme","Tema"),"✦",false,this::chooseAppearance);
-   LinearLayout.LayoutParams themeParams=new LinearLayout.LayoutParams(dp(60),dp(56));themeParams.setMarginStart(dp(5));row.addView(theme,themeParams);
+   LinearLayout controls=stackHeader?new LinearLayout(this):row;
+   controls.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+   Button globe=headerButton(text("Idioma","Language","Idioma"),GuardianGlyph.Kind.GLOBE,this::chooseLanguage);
+   controls.addView(globe,new LinearLayout.LayoutParams(-2,-2));
+   Button theme=headerButton(text("Tema","Theme","Tema"),GuardianGlyph.Kind.MOON,this::chooseAppearance);
+   LinearLayout.LayoutParams themeParams=new LinearLayout.LayoutParams(-2,-2);themeParams.setMarginStart(dp(6));controls.addView(theme,themeParams);
    l.addView(row,new LinearLayout.LayoutParams(-1,-2));
+   if(stackHeader){controls.setPadding(dp(12),0,dp(12),dp(6));l.addView(controls,new LinearLayout.LayoutParams(-1,-2));}
+   if(page!=GuardianNavigation.Screen.WELCOME){View divider=new View(this);divider.setBackgroundColor(BORDER);l.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));}
  }
  private void chooseLanguage(){
    GuardianCopy.Lang[] values=GuardianCopy.Lang.values();
-   String[] names=new String[values.length];for(int i=0;i<names.length;i++)names[i]=values[i].display;
+   String[] names=new String[values.length];for(int i=0;i<names.length;i++)names[i]=values[i].flag()+"  "+values[i].display;
    new AlertDialog.Builder(this).setTitle(text("Idioma da navegação (tradução inicial)","Navigation language (initial translation)","Idioma de navegación (traducción inicial)"))
        .setSingleChoiceItems(names,language.ordinal(),(d,n)->{
          getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putString("language",values[n].name()).apply();
@@ -670,7 +707,11 @@ public class MainActivity extends Activity {
    int size=Math.min(224,Math.round(getResources().getConfiguration().screenWidthDp*.46f));
    LinearLayout.LayoutParams crest=new LinearLayout.LayoutParams(-1,dp(size));
    crest.setMargins(-dp(20),0,-dp(20),0);
-   l.addView(new GuardianStyle.Crest(this),crest);
+   GuardianStyle.Crest crestView=new GuardianStyle.Crest(this);l.addView(crestView,crest);
+   if(!welcomeAnimated&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+     welcomeAnimated=true;crestView.setAlpha(0.45f);crestView.setScaleX(.92f);crestView.setScaleY(.92f);
+     crestView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(680).start();
+   }
    gap(l,12);
    label(l,"Android Guardian",31,FG,true,Gravity.CENTER);
    label(l,text("Seu Android. Sua liberdade. Sua proteção.","Your Android. Your freedom. Your protection.","Tu Android. Tu libertad. Tu protección."),15,GREEN,false,Gravity.CENTER);
@@ -687,12 +728,18 @@ public class MainActivity extends Activity {
    label(l,"Versão "+versionName()+"  •  experimental",12,SUB,false,Gravity.CENTER);
  }
  private void renderHome(LinearLayout l){
-   header(l);
-   label(l,text("CENTRAL DE MÓDULOS","DASHBOARD","PANEL DE MÓDULOS"),12,GREEN,true,Gravity.CENTER);
+   LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
-   gap(l,5);
-   overview=new DeviceOverview(this,l,language,lightUi,DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,this::showDeviceDiagnostics);
-   gap(l,10);
+   LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
+   overview=new DeviceOverview(this,dashboard,language,lightUi,DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,()->{
+     toolsExpanded=true;extras.setVisibility(View.VISIBLE);
+     extras.post(()->{if(page==GuardianNavigation.Screen.HOME&&scroll!=null)scroll.smoothScrollTo(0,extras.getTop());});
+   });
+   dashboard.addView(extras,new LinearLayout.LayoutParams(-1,-2));
+   extras.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);
+   action(extras,text("Fechar ferramentas","Close tools","Cerrar herramientas"),false,()->{toolsExpanded=false;extras.setVisibility(View.GONE);});
+   l=extras;
+   module(l,"Diagnóstico do aparelho","Tela, sensores e recursos detectados","DEV",this::showDeviceDiagnostics);
    Button car=action(l,"Guardian Audio   ›",false,()->startActivity(new Intent(this,CarMicActivity.class)));
    android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
    autoIcon.setBounds(0,0,dp(84),dp(42));

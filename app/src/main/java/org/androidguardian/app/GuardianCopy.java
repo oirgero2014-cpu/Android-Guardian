@@ -52,6 +52,28 @@ final class GuardianCopy {
             for(int i=0;i<KEYS.length;i++)if(KEYS[i].equals(pt)&&i<translations.length&&!translations[i].isEmpty())return translations[i];
             return this==PTPT?pt:this==ES419?es:en;
         }
+        String flag(){
+            switch(this){
+                case PT:return "🇧🇷";case PTPT:return "🇵🇹";case EN:return "🇺🇸 🇬🇧";
+                case ES:return "🇪🇸";case ES419:return "🇦🇷 🇨🇱 🇵🇾 🇺🇾";
+                case FR:return "🇫🇷";case DE:return "🇩🇪";case IT:return "🇮🇹";
+                case RU:return "🇷🇺";case ZH:return "🇨🇳";case JA:return "🇯🇵";
+                case KO:return "🇰🇷";case HI:return "🇮🇳";case AR:return "🇸🇦";
+                case ID:return "🇮🇩";case TR:return "🇹🇷";case VI:return "🇻🇳";
+                case TH:return "🇹🇭";case PL:return "🇵🇱";case UK:return "🇺🇦";
+                default:return "🌐";
+            }
+        }
+        String cleaner(){
+            switch(this){
+                case PT:case PTPT:return "Limpeza";case ES:case ES419:return "Limpieza";
+                case FR:return "Nettoyer";case DE:return "Reinigen";case IT:return "Pulizia";
+                case RU:return "Очистка";case ZH:return "清理";case JA:return "整理";case KO:return "정리";
+                case HI:return "सफाई";case AR:return "تنظيف";case ID:return "Bersih";case TR:return "Temizle";
+                case VI:return "Dọn dẹp";case TH:return "ล้าง";case PL:return "Czyszczenie";case UK:return "Очищення";
+                default:return "Cleaner";
+            }
+        }
         boolean completeNavigation(){return this==PT||this==EN||this==ES||translations.length==KEYS.length;}
     }
     private GuardianCopy(){}
