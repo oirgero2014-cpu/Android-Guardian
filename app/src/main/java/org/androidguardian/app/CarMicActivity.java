@@ -25,9 +25,9 @@ public final class CarMicActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private String last;
     private TextView volumeLabel;
-    private SeekBar volumeSlider;
+    private ExtraGainSeekBar volumeSlider;
     private Button volumeDown,volumeUp;
-    private boolean draggingVolume;
+    private boolean draggingVolume,draggingExtra;
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
     private ExtraGainSeekBar extraSlider;
     private Button extraToggle,extraDown,extraUp;
@@ -149,7 +149,7 @@ public final class CarMicActivity extends Activity {
         volumeLabel=text(box,"Consultando volume…",13,false);
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);box.addView(row,new LinearLayout.LayoutParams(-1,-2));
         volumeDown=volumeButton(row,"−","Diminuir volume de mídia",()->stepVolume(-1));
-        volumeSlider=new SeekBar(this);volumeSlider.setContentDescription("Volume de mídia do telefone");volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        volumeSlider=new ExtraGainSeekBar(this);volumeSlider.setContentDescription("Volume de mídia do telefone");volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         volumeSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
         row.addView(volumeSlider,new LinearLayout.LayoutParams(0,dp(48),1));
         volumeUp=volumeButton(row,"+","Aumentar volume de mídia",()->stepVolume(1));
@@ -157,10 +157,10 @@ public final class CarMicActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){draggingVolume=true;}
             public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
                 if(!fromUser)return;
-                if(!draggingVolume)setMediaVolume(progress);
+                if(!draggingVolume)setMediaVolume(progress,false);
                 else volumeLabel.setText("Ajuste escolhido: "+AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
             }
-            public void onStopTrackingTouch(SeekBar bar){draggingVolume=false;setMediaVolume(bar.getProgress());}
+            public void onStopTrackingTouch(SeekBar bar){draggingVolume=false;setMediaVolume(bar.getProgress(),false);}
         });
         text(box,"Controla o volume de mídia do Android. A central do carro pode ter volume independente.",12,false);
         addExtraGain(box);
@@ -209,13 +209,15 @@ public final class CarMicActivity extends Activity {
             dialog.show();
         });
         extraSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar b){}
-            public void onStopTrackingTouch(SeekBar b){}
+            public void onStartTrackingTouch(SeekBar b){draggingExtra=true;}
+            public void onStopTrackingTouch(SeekBar b){draggingExtra=false;setExtraGainProgress(b.getProgress(),false);}
             public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
-                if(fromUser)setExtraGainProgress(progress,false);
+                if(!fromUser||!extraGain.active())return;
+                if(draggingExtra)extraStatus.setText("Ganho escolhido: "+progress+"% · solte para aplicar");
+                else setExtraGainProgress(progress,false);
             }
         });
-        text(section,"Ganho independente de 0 a 100% (passos de 10%). 100% representa até +1,5 dB nas bandas, não o dobro da potência. Evite volume alto. Não altera o limite do Android. Encerra ao sair desta tela.",12,false);
+        text(section,"Ganho independente de 0 a 100%. 100% representa até +1,5 dB nas bandas, não o dobro da potência. Evite volume alto. Não altera o limite do Android. Encerra ao sair desta tela.",12,false);
         refreshExtraEligibility();
     }
     private void refreshExtraEligibility(){
@@ -286,6 +288,7 @@ public final class CarMicActivity extends Activity {
     }
     private void stopExtraGain(String message){
         extraGain.close();
+        draggingExtra=false;
         if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(0);refreshExtraGainControls();}
         if(extraToggle!=null)extraToggle.setText("Ativar ganho extra");
         if(extraStatus!=null)extraStatus.setText(message+" · ganho extra 0%");
@@ -295,7 +298,8 @@ public final class CarMicActivity extends Activity {
         button.setAllCaps(false);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);button.setBackground(GuardianStyle.glass(this,false));
         button.setContentDescription(description);parent.addView(button,new LinearLayout.LayoutParams(dp(48),dp(48)));button.setOnClickListener(v->action.run());return button;
     }
-    private void refreshVolume(){
+    private void refreshVolume(){refreshVolume(false,-1);}
+    private void refreshVolume(boolean animate,int previousVolume){
         if(volumeSlider==null||draggingVolume)return;
         lastVolumeAt=android.os.SystemClock.elapsedRealtime();
         AudioManager audio=getSystemService(AudioManager.class);
@@ -304,26 +308,30 @@ public final class CarMicActivity extends Activity {
             int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             if(!AutoCarVolumePolicy.valid(min,max,current))throw new IllegalStateException("Volume range unavailable");
             boolean fixed=audio.isVolumeFixed();
-            volumeSlider.setMax(max-min);volumeSlider.setProgress(current-min);volumeSlider.setEnabled(!fixed);
+            volumeSlider.setMax(max-min);
+            volumeSlider.setProgress(current-min,animate&&android.animation.ValueAnimator.areAnimatorsEnabled());
+            volumeSlider.setEnabled(!fixed);
+            if(!fixed&&previousVolume>=0&&current!=previousVolume)volumeSlider.confirmAdjustment();
             volumeDown.setEnabled(!fixed&&current>min);volumeUp.setEnabled(!fixed&&current<max);
             volumeLabel.setText("Volume de mídia: "+AutoCarVolumePolicy.percent(current-min,max-min)+"% ("+current+"/"+max+")"+(fixed?" · fixo pelo Android":""));
             refreshExtraEligibility();
         }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);volumeLabel.setText("Volume indisponível nesta rota.");}
     }
     private void stepVolume(int delta){
-        if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta);
+        if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta,true);
     }
-    private void setMediaVolume(int progress){
+    private void setMediaVolume(int progress,boolean animate){
         AudioManager audio=getSystemService(AudioManager.class);
         try{
             if(audio==null||audio.isVolumeFixed()){refreshVolume();return;}
             int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
             if(max<=min||min<0){refreshVolume();return;}
+            int previous=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             int target=AutoCarVolumePolicy.target(min,max,progress);
             if(extraGain.active()&&!AutoCarExtraGainPolicy.allowed(min,max,target,audio.isVolumeFixed()))
                 stopExtraGain("Ganho extra encerrado: volume ou rota indisponível.");
             audio.setStreamVolume(AudioManager.STREAM_MUSIC,target,0);
-            refreshVolume();
+            refreshVolume(animate,previous);
         }catch(RuntimeException e){refreshVolume();Toast.makeText(this,"O Android não permitiu alterar o volume desta rota.",Toast.LENGTH_SHORT).show();}
     }
     private void addPlayerShortcuts(LinearLayout panel){
@@ -400,7 +408,7 @@ public final class CarMicActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
-    @Override protected void onPause(){if(extraGain.active())stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onPause(){if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active())stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==81)showState(allowed()?"Toque em Ligar teste de som para iniciar.":"Autorize microfone e notificações para testar.");

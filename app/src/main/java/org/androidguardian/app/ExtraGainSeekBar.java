@@ -10,7 +10,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.widget.SeekBar;
 
-/** Brief visual confirmation of a successfully applied setting; never measures or modifies audio. */
+/** Shared volume-slider feedback for normal and extra gain; never measures or modifies audio. */
 final class ExtraGainSeekBar extends SeekBar {
     private final Paint glow=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;

@@ -10,15 +10,20 @@ public class AutoCarExtraGainPolicyTest {
         assertFalse(AutoCarExtraGainPolicy.allowed(0,15,-1,false));
         assertFalse(AutoCarExtraGainPolicy.allowed(2,2,2,false));
     }
-    @Test public void tenPercentStepsAndTechnicalCap(){
-        assertEquals(10,AutoCarExtraGainPolicy.MAX_STEP);
-        for(int step=0;step<=10;step++)
-            assertEquals(step*15,AutoCarExtraGainPolicy.gain(step,600));
-        assertEquals(150,AutoCarExtraGainPolicy.gain(20,600));
-        assertEquals(80,AutoCarExtraGainPolicy.gain(10,80));
-        assertEquals(40,AutoCarExtraGainPolicy.gain(5,80));
+    @Test public void fullPercentRangeAndTechnicalCap(){
+        assertEquals(100,AutoCarExtraGainPolicy.MAX_STEP);
+        int previous=-1;
+        for(int percent=0;percent<=100;percent++){
+            int actual=AutoCarExtraGainPolicy.gain(percent,600);
+            assertEquals(Math.round(percent*1.5f),actual);
+            assertTrue(actual>=previous);
+            previous=actual;
+        }
+        assertEquals(150,AutoCarExtraGainPolicy.gain(120,600));
+        assertEquals(80,AutoCarExtraGainPolicy.gain(100,80));
+        assertEquals(40,AutoCarExtraGainPolicy.gain(50,80));
         assertEquals(0,AutoCarExtraGainPolicy.gain(-1,150));
-        assertEquals(0,AutoCarExtraGainPolicy.gain(10,-1));
+        assertEquals(0,AutoCarExtraGainPolicy.gain(100,-1));
     }
     @Test public void customCurveMapsAndClamps(){
         int[] c=AutoCarEqPolicy.profileCurve(0);
