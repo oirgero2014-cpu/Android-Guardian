@@ -16,8 +16,8 @@ final class ShizukuUsage {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("allowed", enabled).commit();
     }
     static State state(Context context) {
-        if (!enabled(context)) return State.PAUSED;
         if (!android.os.Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0))) return State.UNSUPPORTED;
+        if (!enabled(context)) return State.PAUSED;
         try {
             if (!Shizuku.pingBinder()) return State.OFFLINE;
             if (Shizuku.isPreV11() || Shizuku.getVersion() < 13 || Shizuku.getUid() != 2000) return State.UNSUPPORTED;

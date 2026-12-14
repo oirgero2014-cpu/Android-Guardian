@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
  private TextView homeStatus;
  private DeviceOverview overview;
  private GuardianReview protection;
- private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&overview!=null&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus())overview.refresh();handler.postDelayed(this,3000L);}};
+ private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
  private boolean backRegistered,welcomeAnimated;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
@@ -69,7 +69,13 @@ public class MainActivity extends Activity {
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed, permissionRequestPending;
  private boolean quickLoading;
- private TextView shizukuStatus;
+ private TextView shizukuStatus,shizukuBadge;
+ private LinearLayout shizukuCard;
+ private Switch shizukuToggle;
+ private ShizukuUsage.State displayedShizukuState;
+ private boolean connectPermissionPending,displayedPermissionPending,updatingShizukuToggle;
+ private static final int CONNECT_PERMISSION=47;
+ private int connectRequestGeneration;
  private Runnable audioCapture;
  private CarAudioDiagnosticBridge audioBridge;
  private AlertDialog audioDialog;
@@ -94,6 +100,11 @@ public class MainActivity extends Activity {
      .daemon(false).processNameSuffix("guardian_diagnostics").version(4);
  private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
    if(destroyed)return;
+   if(code==CONNECT_PERMISSION){
+     handler.post(()->{if(destroyed)return;connectPermissionPending=false;updateShizukuStatus();
+       Toast.makeText(this,ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Shizuku conectado e autorizado.":"Autorização ainda indisponível. Revise o Shizuku.",Toast.LENGTH_LONG).show();
+     });return;
+   }
    if(code==45){
      Toast.makeText(this,result==PackageManager.PERMISSION_GRANTED
          ?"Shizuku autorizado. Toque em Consultar rota novamente.":"Shizuku não autorizado.",Toast.LENGTH_LONG).show();
@@ -105,11 +116,13 @@ public class MainActivity extends Activity {
    if(result==PackageManager.PERMISSION_GRANTED) beginDiagnostic();
    else {pending=false;message="Acesso Shizuku não autorizado. Modo básico disponível.";render();}
  };
- private final Shizuku.OnBinderDeadListener deadListener=()->{
+ private final Shizuku.OnBinderDeadListener deadListener=()->handler.post(()->{
+   connectPermissionPending=false;
    if(destroyed || !ShizukuUsage.enabled(this))return;
    generation++; pending=false; permissionRequestPending=false; bound=false; advanced=null;
-   message="Conexão Shizuku perdida. Modo básico disponível.";render();
- };
+   message="Conexão Shizuku perdida. Modo básico disponível.";
+   if(page==GuardianNavigation.Screen.HOME){updateShizukuStatus();updateMonitorUi();}else if(page!=GuardianNavigation.Screen.PROTECTION)render();
+ });
  private final Shizuku.OnBinderReceivedListener receivedListener=()->handler.post(()->{if(!destroyed)updateShizukuStatus();});
  private final ServiceConnection connection=new ServiceConnection(){
    @Override public void onServiceConnected(ComponentName name,IBinder binder){
@@ -149,7 +162,7 @@ public class MainActivity extends Activity {
  @Override public void onPause(){handler.removeCallbacks(monitorUi);handler.removeCallbacks(overviewUi);super.onPause();}
  @Override public void onDestroy(){
    if(protection!=null)protection.close();
-   destroyed=true;generation++;pending=false;permissionRequestPending=false;handler.removeCallbacksAndMessages(null);
+   destroyed=true;generation++;pending=false;permissionRequestPending=false;connectPermissionPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
    Shizuku.removeBinderDeadListener(deadListener);
@@ -207,33 +220,103 @@ public class MainActivity extends Activity {
  }
  private void recordDiagnostic(WatchSnapshot snapshot){ DiagnosticHistory.record(this,"Manual",snapshot); }
  private void updateShizukuStatus(){
-   if(shizukuStatus==null)return;
-   ShizukuUsage.State status=ShizukuUsage.state(this);
-   shizukuStatus.setText(status.label);
-   shizukuStatus.setTextColor(status==ShizukuUsage.State.AUTHORIZED?GREEN:status==ShizukuUsage.State.PAUSED?SUB:attentionColor());
+   if(shizukuStatus==null||shizukuToggle==null||destroyed)return;
+   ShizukuUsage.State state=ShizukuUsage.state(this);
+   if(connectPermissionPending&&state!=ShizukuUsage.State.NEEDS_PERMISSION)connectPermissionPending=false;
+   if(state==displayedShizukuState&&connectPermissionPending==displayedPermissionPending)return;
+   displayedShizukuState=state;displayedPermissionPending=connectPermissionPending;
+   boolean on=ShizukuConnectionModel.checked(state);
+   String badge,detail;
+   if(connectPermissionPending&&state==ShizukuUsage.State.NEEDS_PERMISSION){
+     badge=text("AGUARDANDO","WAITING","ESPERANDO");detail=text("Confirme a autorização na janela do Shizuku.","Confirm authorization in Shizuku.","Confirma la autorización en Shizuku.");
+   }else switch(state){
+     case AUTHORIZED:badge=text("ATIVO","ACTIVE","ACTIVO");detail=text("Conectado e autorizado neste aplicativo.","Connected and authorized in this app.","Conectado y autorizado en esta aplicación.");break;
+     case PAUSED:badge=text("PAUSADO","PAUSED","EN PAUSA");detail=text("Uso avançado pausado no Guardian. Toque para reconectar.","Advanced access paused. Tap to reconnect.","Acceso avanzado en pausa. Pulsa para reconectar.");break;
+     case NEEDS_PERMISSION:badge=text("AUTORIZAR","AUTHORIZE","AUTORIZAR");detail=text("Servidor conectado. Toque para autorizar o Guardian.","Server connected. Tap to authorize Guardian.","Servidor conectado. Pulsa para autorizar Guardian.");break;
+     case UNSUPPORTED:badge=text("INDISPONÍVEL","UNAVAILABLE","NO DISPONIBLE");detail=text("Servidor ou perfil não suportado. Veja as informações.","Server or profile unsupported. See information.","Servidor o perfil no compatible. Consulta la información.");break;
+     default:badge=text("DESCONECTADO","DISCONNECTED","DESCONECTADO");detail=text("Inicie o Shizuku. Toque para abrir e conectar.","Start Shizuku. Tap to open and connect.","Inicia Shizuku. Pulsa para abrir y conectar.");
+   }
+   int color=on?GREEN:state==ShizukuUsage.State.PAUSED?SUB:attentionColor();
+   shizukuBadge.setText("●  "+badge);shizukuBadge.setTextColor(color);
+   shizukuStatus.setText(detail);shizukuStatus.setTextColor(SUB);
+   updatingShizukuToggle=true;
+   try{shizukuToggle.setChecked(on);}finally{updatingShizukuToggle=false;}
+   shizukuToggle.setEnabled(!connectPermissionPending&&state!=ShizukuUsage.State.UNSUPPORTED);
+   shizukuToggle.setContentDescription(on?text("Pausar Shizuku no Guardian","Pause Shizuku in Guardian","Pausar Shizuku en Guardian"):text("Conectar ou autorizar Shizuku","Connect or authorize Shizuku","Conectar o autorizar Shizuku"));
+   shizukuCard.setBackground(panel(lightUi?0xfff5fffa:violetUi?0xff312443:0xff263b40,lightUi?0xffdcefe5:violetUi?0xff1a142b:0xff172d31,on?GREEN:BORDER,23));
  }
- private void setShizukuUsage(boolean enabled){
+ private boolean setShizukuUsage(boolean enabled){
    if(!ShizukuUsage.setEnabled(this,enabled)){
-     Toast.makeText(this,"Não foi possível salvar a escolha.",Toast.LENGTH_LONG).show();render();return;
+     Toast.makeText(this,"Não foi possível salvar a escolha.",Toast.LENGTH_LONG).show();displayedShizukuState=null;updateShizukuStatus();return false;
    }
    generation++;pending=false;permissionRequestPending=false;advanced=null;unbindDiagnostic();
    message=enabled?"Uso avançado permitido no Guardian. Autorização do Shizuku continua necessária.":"Shizuku pausado no Guardian; monitoramento básico permanece disponível.";
    GuardianMonitorService.onShizukuUsageChanged();
    DiagnosticHistory.event(this,enabled?"Uso Shizuku permitido no Guardian":"Uso Shizuku pausado no Guardian");
-   render();
+   displayedShizukuState=null;updateShizukuStatus();updateMonitorUi();return true;
+ }
+ private void openShizukuManager(){
+   try{
+     Intent intent=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+     if(intent!=null){startActivity(intent);return;}
+   }catch(RuntimeException ignored){}
+   new AlertDialog.Builder(this).setTitle("Shizuku / Shizuku-Next")
+     .setMessage("Abra manualmente o gerenciador Shizuku instalado, inicie o servidor via ADB e volte ao Guardian. Se o servidor estiver conectado, toque novamente para autorizar.")
+     .setPositiveButton("Entendi",null).show();
+ }
+ private void connectShizuku(){
+   if(destroyed)return;
+   if(connectPermissionPending){displayedShizukuState=null;updateShizukuStatus();return;}
+   ShizukuUsage.State state=ShizukuUsage.state(this);
+   if(state!=displayedShizukuState){displayedShizukuState=null;updateShizukuStatus();return;}
+   ShizukuConnectionModel.Action next=ShizukuConnectionModel.action(state);
+   if(next==ShizukuConnectionModel.Action.PAUSE){setShizukuUsage(false);return;}
+   if(next==ShizukuConnectionModel.Action.RESUME){
+     if(!setShizukuUsage(true))return;
+     state=ShizukuUsage.state(this);if(state==ShizukuUsage.State.AUTHORIZED)return;
+   }
+   displayedShizukuState=null;updateShizukuStatus();
+   if(state==ShizukuUsage.State.OFFLINE){openShizukuManager();return;}
+   if(state!=ShizukuUsage.State.NEEDS_PERMISSION)return;
+   if(permissionRequestPending){Toast.makeText(this,"Outra solicitação de autorização está em andamento.",Toast.LENGTH_SHORT).show();return;}
+   try{
+     if(Shizuku.shouldShowRequestPermissionRationale()){
+       Toast.makeText(this,"Revise a autorização do Guardian no Shizuku.",Toast.LENGTH_LONG).show();openShizukuManager();return;
+     }
+     connectPermissionPending=true;updateShizukuStatus();
+     Shizuku.requestPermission(CONNECT_PERMISSION);
+     final int request=++connectRequestGeneration;
+     handler.postDelayed(()->{if(!destroyed&&connectPermissionPending&&request==connectRequestGeneration){connectPermissionPending=false;displayedShizukuState=null;updateShizukuStatus();}},60000L);
+   }catch(RuntimeException ex){
+     connectPermissionPending=false;displayedShizukuState=null;updateShizukuStatus();
+     Toast.makeText(this,"Não foi possível solicitar autorização. Abra o Shizuku.",Toast.LENGTH_LONG).show();
+   }
+ }
+ private void shizukuInformation(){
+   new AlertDialog.Builder(this).setTitle("Shizuku / Shizuku-Next")
+     .setMessage("O cartão mostra a conexão e a autorização deste Guardian. Para ligar, inicie o servidor Shizuku compatível e autorize este aplicativo. Desligar pausa somente o acesso avançado do Guardian: a vigilância básica continua. Não desliga o servidor, a depuração nem outros aplicativos; não revoga a permissão. Nesta versão: servidor v13+ via ADB, perfil principal, sem root.")
+     .setNegativeButton("Fechar",null).setPositiveButton("Abrir Shizuku",(d,n)->openShizukuManager()).show();
  }
  private void renderShizukuControl(LinearLayout l){
-   LinearLayout c=glass(l);
-   appCardHeader(c,"moe.shizuku.privileged.api",null,"Conexão avançada",null);
-   android.widget.Switch toggle=new android.widget.Switch(this);
-   toggle.setText("Usar Shizuku / Shizuku-Next");toggle.setTextSize(16);toggle.setTextColor(FG);
-   toggle.setMinHeight(dp(50));toggle.setChecked(ShizukuUsage.enabled(this));
-   c.addView(toggle,new LinearLayout.LayoutParams(-1,-2));
-   shizukuStatus=label(c,"",15,SUB,false,Gravity.START);
-   label(c,"Pausar afeta apenas o Guardian. Não desliga o servidor, a depuração ou outros aplicativos.",14,SUB,false,Gravity.START);
-   toggle.setOnCheckedChangeListener((button,checked)->setShizukuUsage(checked));
-   updateShizukuStatus();
-   infoButton(c,GuardianSafety.Operation.PERMISSIONS);
+   shizukuCard=new LinearLayout(this);shizukuCard.setOrientation(LinearLayout.VERTICAL);shizukuCard.setPadding(dp(14),dp(8),dp(14),dp(12));
+   LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,-2);cardParams.topMargin=dp(8);l.addView(shizukuCard,cardParams);
+   LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);shizukuCard.addView(heading);
+   shizukuBadge=new TextView(this);shizukuBadge.setTextSize(13);shizukuBadge.setTypeface(Typeface.DEFAULT_BOLD);heading.addView(shizukuBadge,new LinearLayout.LayoutParams(0,-2,1));
+   Button info=new Button(this,null,android.R.attr.borderlessButtonStyle);
+   info.setText("ⓘ");info.setTextSize(22);info.setTextColor(BLUE);info.setAllCaps(false);info.setMinWidth(0);info.setMinimumWidth(0);info.setPadding(0,0,0,0);
+   info.setContentDescription(text("Informações sobre Shizuku","Shizuku information","Información sobre Shizuku"));
+   heading.addView(info,new LinearLayout.LayoutParams(dp(48),dp(48)));info.setOnClickListener(v->shizukuInformation());
+   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);shizukuCard.addView(row);
+   TextView title=new TextView(this);title.setText("Shizuku-Next");title.setTextColor(FG);title.setTextSize(22);title.setTypeface(Typeface.DEFAULT_BOLD);
+   row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+   shizukuToggle=new Switch(this);shizukuToggle.setShowText(false);shizukuToggle.setMinHeight(dp(48));shizukuToggle.setSwitchMinWidth(dp(52));
+   int[][] states=new int[][]{new int[]{android.R.attr.state_checked},new int[]{}};
+   shizukuToggle.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{GREEN,lightUi?0xffa6bcb0:0xff667877}));
+   shizukuToggle.setThumbTintList(new android.content.res.ColorStateList(states,new int[]{lightUi?0xffffffff:0xff0c3024,lightUi?0xfff5faf7:0xffc3d3cf}));
+   row.addView(shizukuToggle,new LinearLayout.LayoutParams(-2,-2));
+   shizukuStatus=label(shizukuCard,"",13,SUB,false,Gravity.START);
+   shizukuToggle.setOnCheckedChangeListener((v,checked)->{if(!updatingShizukuToggle)connectShizuku();});
+   displayedShizukuState=null;updateShizukuStatus();
  }
  private void updateMonitorUi(){
    if(homeStatus!=null){
@@ -353,7 +436,7 @@ public class MainActivity extends Activity {
    int previous=scroll==null?0:scroll.getScrollY();
    if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
-   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
+   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -841,6 +924,7 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);parent.addView(shortcut,params);
  }
  private void renderHome(LinearLayout l){
+   renderShizukuControl(l);
    autoCarShortcut(l);
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
@@ -867,7 +951,6 @@ public class MainActivity extends Activity {
    label(status,"Acompanhe os serviços de acessibilidade. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
    action(status,"Abrir Watch  ›",true,()->navigate(GuardianNavigation.Screen.WATCH));
    infoButton(status,GuardianSafety.Operation.WATCH);
-   renderShizukuControl(l);
    renderQuickAccess(l);
    label(l,"Ferramentas",20,FG,true,Gravity.START);
    module(l,"Guardian Battery","Consumo por aplicativo, seleção e leituras de bateria","BAT",this::showBattery);
