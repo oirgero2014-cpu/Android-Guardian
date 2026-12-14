@@ -57,7 +57,7 @@ public final class CarMicActivity extends Activity {
         Button back=new Button(this,null,android.R.attr.borderlessButtonStyle);
         back.setText("‹   Android Guardian");back.setTextColor(GREEN);back.setTextSize(16);
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
-        text(body,"Guardian Audio",30,true).setGravity(Gravity.CENTER);
+        text(body,"AutoCar",30,true).setGravity(Gravity.CENTER);
         text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
         card.setPadding(dp(16),dp(20),dp(16),dp(18));

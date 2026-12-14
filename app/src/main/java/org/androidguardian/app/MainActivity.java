@@ -695,9 +695,9 @@ public class MainActivity extends Activity {
  private void showSearch(){
    final String[] titles={"Acessibilidade · Guardian Watch","Permissões especiais · Guardian Shield","Bateria · Guardian Battery",
        "Aplicativos · Guardian Manager","Android Auto · Áudio","Arquivos duplicados · fotos e documentos",
-       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local","Diagnóstico do aparelho · sensores e tela"};
+       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local","Diagnóstico do aparelho · sensores e tela","AutoCar · Guardian Audio"};
    final Runnable[] actions={()->navigate(GuardianNavigation.Screen.WATCH),this::showShield,this::showBattery,
-       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp,this::showDeviceDiagnostics};
+       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp,this::showDeviceDiagnostics,this::openAutoCar};
    LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(16),dp(8),dp(16),dp(10));
    EditText query=new EditText(this);query.setSingleLine(true);query.setHint(text("Pesquisar função ou aplicativo","Search feature or app","Buscar función o aplicación"));layout.addView(query);
    ListView list=new ListView(this);layout.addView(list,new LinearLayout.LayoutParams(-1,dp(260)));
@@ -795,7 +795,31 @@ public class MainActivity extends Activity {
    label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
    label(l,"Versão "+versionName()+"  •  experimental",12,SUB,false,Gravity.CENTER);
  }
+ private void openAutoCar(){startActivity(new Intent(this,CarMicActivity.class));}
+ private void autoCarShortcut(LinearLayout parent){
+   String slogan=text("Seu som, seu caminho.","Your sound, your journey.","Tu sonido, tu camino.");
+   boolean compact=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
+   Button shortcut=new Button(this);shortcut.setAllCaps(false);shortcut.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+   shortcut.setTextColor(FG);shortcut.setTextSize(18);shortcut.setMinHeight(dp(66));
+   shortcut.setPadding(dp(12),dp(8),dp(12),dp(8));
+   android.text.SpannableString words=new android.text.SpannableString("AutoCar\n"+slogan);
+   words.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,7,0);
+   words.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,7,0);
+   words.setSpan(new android.text.style.RelativeSizeSpan(.74f),8,words.length(),0);
+   shortcut.setText(words);
+   android.graphics.drawable.Drawable car=getDrawable(R.drawable.guardian_car);
+   int width=compact?76:112;
+   car.setBounds(0,0,dp(width),dp(Math.round(width*154f/320)));
+   GuardianGlyph arrow=new GuardianGlyph(GuardianGlyph.Kind.FORWARD,GREEN);arrow.setBounds(0,0,dp(20),dp(20));
+   shortcut.setCompoundDrawablesRelative(car,null,arrow,null);shortcut.setCompoundDrawablePadding(dp(9));
+   shortcut.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3062f3a3),
+     panel(lightUi?0xffd6f4e7:violetUi?0xff34274c:0xff123c38,GLASS,BORDER,20),null));
+   shortcut.setContentDescription(text("AutoCar · Abrir painel de áudio do carro","AutoCar · Open car audio panel","AutoCar · Abrir panel de audio del coche"));
+   shortcut.setOnClickListener(v->openAutoCar());
+   LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);parent.addView(shortcut,params);
+ }
  private void renderHome(LinearLayout l){
+   autoCarShortcut(l);
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
@@ -808,7 +832,7 @@ public class MainActivity extends Activity {
    action(extras,text("Fechar ferramentas","Close tools","Cerrar herramientas"),false,()->{toolsExpanded=false;extras.setVisibility(View.GONE);});
    l=extras;
    module(l,"Diagnóstico do aparelho","Tela, sensores e recursos detectados","DEV",this::showDeviceDiagnostics);
-   Button car=action(l,"Guardian Audio   ›",false,()->startActivity(new Intent(this,CarMicActivity.class)));
+   Button car=action(l,"AutoCar · Guardian Audio   ›",false,this::openAutoCar);
    android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
    autoIcon.setBounds(0,0,dp(84),dp(42));
    car.setCompoundDrawablesRelative(autoIcon,null,null,null);

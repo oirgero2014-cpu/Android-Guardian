@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Original scalable monochrome UI icons; they remain crisp at Android text/display sizes. */
 final class GuardianGlyph extends Drawable {
-    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, BACK, CHECK, INFO, TERMINAL, EYE, CHART }
+    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD }
     private final Kind kind;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int color;
@@ -60,6 +60,7 @@ final class GuardianGlyph extends Drawable {
             case DATA:
                 c.drawOval(4,3,20,9,p);path(c,false,4,6,4,18);path(c,false,20,6,20,18);
                 c.drawArc(4,9,20,15,0,180,false,p);c.drawArc(4,15,20,21,0,180,false,p);break;
+            case FORWARD: path(c,false,9,5,16,12,9,19);break;
             case BACK:
                 path(c,false,14,4,6,12,14,20);c.drawLine(6,12,22,12,p);break;
             case CHECK:
