@@ -24,9 +24,15 @@ public final class CarMicActivity extends Activity {
     private static final int GREEN=0xff62f3a3, LIGHT=0xffb8ccc2, WHITE=0xfff7fffa;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private String last;
+    private TextView volumeLabel;
+    private SeekBar volumeSlider;
+    private Button volumeDown,volumeUp;
+    private boolean draggingVolume;
+    private long lastVolumeAt;
     private final Runnable refresh=new Runnable(){
         public void run(){
             if(last!=CarMicService.state)showState(null);
+            if(android.os.SystemClock.elapsedRealtime()-lastVolumeAt>=2000L&&!draggingVolume)refreshVolume();
             ui.postDelayed(this,400);
         }
     };
@@ -50,6 +56,7 @@ public final class CarMicActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         lastOpenedPlayer=state==null?null:AutoCarPlayer.forPackage(state.getString("lastOpenedPlayer"));
         ScrollView scroll=new ScrollView(this);
         scroll.setBackground(GuardianStyle.backdrop());scroll.setFillViewport(true);
@@ -126,6 +133,70 @@ public final class CarMicActivity extends Activity {
         mediaButton(row,"Próxima",AutoCarMediaKeys.Command.NEXT,GuardianGlyph.Kind.MEDIA_NEXT);
         mediaStatus=text(panel,"Comandos para o player selecionado pelo Android, sem ligar o microfone.",12,false);
         mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        addVolumeControls(panel);
+    }
+    private void addVolumeControls(LinearLayout parent){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(8),dp(8),dp(8),dp(8));box.setBackground(GuardianStyle.glass(this,false));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);parent.addView(box,p);
+        text(box,"Volume de mídia",17,true).setTextColor(GREEN);
+        volumeLabel=text(box,"Consultando volume…",13,false);
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        volumeDown=volumeButton(row,"−","Diminuir volume de mídia",()->stepVolume(-1));
+        volumeSlider=new SeekBar(this);volumeSlider.setContentDescription("Volume de mídia do telefone");volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        volumeSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        row.addView(volumeSlider,new LinearLayout.LayoutParams(0,dp(48),1));
+        volumeUp=volumeButton(row,"+","Aumentar volume de mídia",()->stepVolume(1));
+        volumeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar bar){draggingVolume=true;}
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
+                if(!fromUser)return;
+                if(!draggingVolume)setMediaVolume(progress);
+                else volumeLabel.setText("Ajuste escolhido: "+AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
+            }
+            public void onStopTrackingTouch(SeekBar bar){draggingVolume=false;setMediaVolume(bar.getProgress());}
+        });
+        text(box,"Controla o volume de mídia do Android. A central do carro pode ter volume independente.",12,false);
+        Button equalizer=new Button(this);equalizer.setAllCaps(false);equalizer.setText("Equalizador e efeitos sonoros  ›");equalizer.setTextColor(GREEN);equalizer.setMinHeight(dp(48));equalizer.setBackground(GuardianStyle.glass(this,false));
+        box.addView(equalizer,new LinearLayout.LayoutParams(-1,-2));
+        equalizer.setOnClickListener(v->{
+            try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}
+            catch(RuntimeException e){Toast.makeText(this,"Ajustes de som indisponíveis neste aparelho.",Toast.LENGTH_LONG).show();}
+        });
+        text(box,"Abre os ajustes de som do Android. Se o aparelho oferecer equalizador, configure-o lá. Ainda não controla bandas de outros players.",12,false);
+        refreshVolume();
+    }
+    private Button volumeButton(LinearLayout parent,String symbol,String description,Runnable action){
+        Button button=new Button(this);button.setText(symbol);button.setTextSize(23);button.setTextColor(GREEN);
+        button.setAllCaps(false);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);button.setBackground(GuardianStyle.glass(this,false));
+        button.setContentDescription(description);parent.addView(button,new LinearLayout.LayoutParams(dp(48),dp(48)));button.setOnClickListener(v->action.run());return button;
+    }
+    private void refreshVolume(){
+        if(volumeSlider==null||draggingVolume)return;
+        lastVolumeAt=android.os.SystemClock.elapsedRealtime();
+        AudioManager audio=getSystemService(AudioManager.class);
+        try{
+            if(audio==null)throw new IllegalStateException("Audio unavailable");
+            int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if(!AutoCarVolumePolicy.valid(min,max,current))throw new IllegalStateException("Volume range unavailable");
+            boolean fixed=audio.isVolumeFixed();
+            volumeSlider.setMax(max-min);volumeSlider.setProgress(current-min);volumeSlider.setEnabled(!fixed);
+            volumeDown.setEnabled(!fixed&&current>min);volumeUp.setEnabled(!fixed&&current<max);
+            volumeLabel.setText("Volume de mídia: "+AutoCarVolumePolicy.percent(current-min,max-min)+"% ("+current+"/"+max+")"+(fixed?" · fixo pelo Android":""));
+        }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);volumeLabel.setText("Volume indisponível nesta rota.");}
+    }
+    private void stepVolume(int delta){
+        if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta);
+    }
+    private void setMediaVolume(int progress){
+        AudioManager audio=getSystemService(AudioManager.class);
+        try{
+            if(audio==null||audio.isVolumeFixed()){refreshVolume();return;}
+            int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            if(max<=min||min<0){refreshVolume();return;}
+            int target=AutoCarVolumePolicy.target(min,max,progress);
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC,target,0);
+            refreshVolume();
+        }catch(RuntimeException e){refreshVolume();Toast.makeText(this,"O Android não permitiu alterar o volume desta rota.",Toast.LENGTH_SHORT).show();}
     }
     private void addPlayerShortcuts(LinearLayout panel){
         text(panel,"Escolher aplicativo de música",15,true);
@@ -199,7 +270,7 @@ public final class CarMicActivity extends Activity {
         toggle.setText(on?"Desligar teste":"Ligar teste de som");
         GuardianStyle.primary(toggle,on);
     }
-    @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refresh.run();}
+    @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
     @Override protected void onPause(){ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
