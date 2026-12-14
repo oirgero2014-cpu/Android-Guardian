@@ -27,6 +27,8 @@ public final class GuardianCleanerActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         ui=new GuardianToolScreen(this,"Guardian Cleaner","A busca é automática dentro da pasta que você escolher. A exclusão nunca é automática: arquivos temporários e APKs podem ser importantes.");
+        ui.button(ui.body,"Cache de aplicativos",false,()->startActivity(new Intent(this,AppCatalogActivity.class).putExtra("operation",GuardianAppOperation.CACHE.name())));
+        ui.button(ui.body,"Fotos e documentos duplicados",false,()->startActivity(new Intent(this,DuplicateFilesActivity.class)));
         pick=ui.button(ui.body,"Escolher pasta e examinar",true,this::choose);
         ui.button(ui.body,"ⓘ Guia de segurança",false,()->GuardianSafetyDialog.explain(this,GuardianSafety.Operation.CLEANER));
         status=ui.text("Nenhuma pasta selecionada. Não há acesso aos arquivos de outros aplicativos.",14,false);ui.body.addView(status);
@@ -74,6 +76,16 @@ public final class GuardianCleanerActivity extends Activity {
     }
     private void renderList(){
         list.removeAllViews();
+        int apks=0;long apkBytes=0,tempBytes=0;
+        for(Candidate item:items){
+            if(item.name.toLowerCase(Locale.ROOT).endsWith(".apk")){apks++;apkBytes=saturatedAdd(apkBytes,item.bytes);}
+            else tempBytes=saturatedAdd(tempBytes,item.bytes);
+        }
+        if(!items.isEmpty()){
+            LinearLayout totals=ui.card(list);
+            totals.addView(ui.text("Instaladores ("+apks+") · "+android.text.format.Formatter.formatFileSize(this,apkBytes),15,true));
+            totals.addView(ui.text("Temporários ("+(items.size()-apks)+") · "+android.text.format.Formatter.formatFileSize(this,tempBytes),15,true));
+        }
         for(Candidate item:items){
             LinearLayout card=ui.card(list);CheckBox cb=new CheckBox(this);cb.setText(item.name);cb.setTextColor(ui.foreground);cb.setChecked(false);card.addView(cb);
             card.addView(ui.text(android.text.format.Formatter.formatFileSize(this,item.bytes)+" · "+(item.name.toLowerCase(Locale.ROOT).endsWith(".apk")?"Instalador APK":"Possível temporário"),14,false));

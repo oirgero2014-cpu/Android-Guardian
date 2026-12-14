@@ -9,6 +9,7 @@ public class GuardianNavigationTest {
     }
     @Test public void unknownPageFallsBackToCover() { assertEquals(GuardianNavigation.Screen.WELCOME,GuardianNavigation.restore("invalid",false)); }
     @Test public void notificationOpensWatchDirectly() { assertEquals(GuardianNavigation.Screen.WATCH, GuardianNavigation.restore("HOME",true)); }
+    @Test public void protectionReturnsHome(){assertEquals(GuardianNavigation.Screen.HOME,GuardianNavigation.back(GuardianNavigation.Screen.PROTECTION));}
     @Test public void backNavigatesPredictably() {
         assertEquals(GuardianNavigation.Screen.HOME,GuardianNavigation.back(GuardianNavigation.Screen.WATCH));
         assertEquals(GuardianNavigation.Screen.WELCOME,GuardianNavigation.back(GuardianNavigation.Screen.HOME));

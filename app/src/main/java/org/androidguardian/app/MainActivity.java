@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
  private GuardianNavigation.Screen page=GuardianNavigation.Screen.WELCOME;
  private TextView homeStatus;
  private DeviceOverview overview;
+ private GuardianReview protection;
  private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&overview!=null&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus())overview.refresh();handler.postDelayed(this,3000L);}};
  private boolean backRegistered,welcomeAnimated;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
@@ -147,6 +148,7 @@ public class MainActivity extends Activity {
  @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);handler.removeCallbacks(overviewUi);handler.postDelayed(overviewUi,3000L);if(openAudioRequested){openAudioRequested=false;showAudio();}}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);handler.removeCallbacks(overviewUi);super.onPause();}
  @Override public void onDestroy(){
+   if(protection!=null)protection.close();
    destroyed=true;generation++;pending=false;permissionRequestPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
@@ -349,6 +351,7 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
+   if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
    overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
@@ -359,6 +362,7 @@ public class MainActivity extends Activity {
    }
    LinearLayout l=surface();
    if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
+   if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
    if(!lightUi&&!violetUi)scroll.setBackgroundColor(0xff0c151f);
    label(l,"Guardian Watch",23,FG,true,Gravity.START);
@@ -620,7 +624,7 @@ public class MainActivity extends Activity {
    int fontWidth=Math.round(54*getResources().getConfiguration().fontScale);
    boolean compact=getResources().getConfiguration().screenWidthDp<fontWidth*6+28;
    for(int i=0;i<titles.length;i++){
-     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH;
+     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH||i==4&&page==GuardianNavigation.Screen.PROTECTION;
      Button b=navButton(titles[i],icons[i],active,actions[i]);
      row.addView(b,compact?new LinearLayout.LayoutParams(dp(Math.max(54,fontWidth)),-2):new LinearLayout.LayoutParams(0,-2,1));
    }
@@ -674,11 +678,29 @@ public class MainActivity extends Activity {
          d.dismiss();recreate();
        }).setNegativeButton(text("Cancelar","Cancel","Cancelar"),null).show();
  }
- private void showProtection(){
-   String[] labels={"Assistente Guardian · orientação local","Consultar permissões","Arquivos duplicados","Análise de APK · triagem local","Guardian Cleaner · possíveis resíduos"};
-   new AlertDialog.Builder(this).setTitle(text("Proteção","Protection","Protección")).setItems(labels,(d,n)->{
-     if(n==0)showHelp();else if(n==1)showShield();else if(n==2)showDuplicates();else if(n==3)showApkAnalysis();else showCleaner();
-   }).setNegativeButton("Fechar",null).show();
+ private void showProtection(){navigate(GuardianNavigation.Screen.PROTECTION);}
+ private void renderProtection(LinearLayout l){
+   label(l,"Central de proteção",23,FG,true,Gravity.START);
+   protection=new GuardianReview(this,glass(l),FG,SUB,GREEN,lightUi?0xff086687:0xff61d9ff);
+   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
+   LinearLayout r=watchTileRow(l,narrow);
+   watchTile(r,"Limpeza","Temporários e APKs",GuardianGlyph.Kind.BRUSH,this::showCleaner,narrow);
+   watchTile(r,"Analisar APK","Assinatura e permissões",GuardianGlyph.Kind.SHIELD,this::showApkAnalysis,narrow);
+   r=watchTileRow(l,narrow);
+   watchTile(r,"Bateria","Consumo por aplicativo",GuardianGlyph.Kind.BATTERY,this::showBattery,narrow);
+   watchTile(r,"Uso de dados","Consultar no Android",GuardianGlyph.Kind.CHART,this::openDataUsage,narrow);
+   r=watchTileRow(l,narrow);
+   watchTile(r,"Privacidade","Acessos especiais",GuardianGlyph.Kind.LOCK,this::showShield,narrow);
+   watchTile(r,"Gerenciar apps","Cache, parada e dados",GuardianGlyph.Kind.APPS,this::showInventory,narrow);
+   label(l,"Recursos frequentes",18,FG,true,Gravity.START);
+   r=watchTileRow(l,narrow);
+   watchTile(r,"Duplicados","Fotos e documentos",GuardianGlyph.Kind.DATA,this::showDuplicates,narrow);
+   watchTile(r,"Assistente","Orientações locais",GuardianGlyph.Kind.INFO,this::showHelp,narrow);
+   button(l,"Diagnóstico do aparelho",this::showDeviceDiagnostics);
+ }
+ private void openDataUsage(){
+   try{startActivity(new Intent(Settings.ACTION_DATA_USAGE_SETTINGS));}
+   catch(RuntimeException e){Toast.makeText(this,"Uso de dados indisponível neste aparelho.",Toast.LENGTH_LONG).show();}
  }
  private void showSafetyGuide(){
    GuardianSafety.Operation[] operations=GuardianSafety.Operation.values();
