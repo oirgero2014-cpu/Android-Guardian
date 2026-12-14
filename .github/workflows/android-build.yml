@@ -23,6 +23,15 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - name: Verify test APK version and installer label
+        shell: bash
+        run: |
+          set -euo pipefail
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk)
+          version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          test -n "$version"
+          grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
+          grep '^package:' <<< "$badging"
       - uses: actions/upload-artifact@v4
         with:
           name: Android-Guardian-development
