@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
 
-/** Foreground, user-initiated inspection of declarations only. No package data leaves the device. */
+/** Foreground, user-initiated inspection of permission declarations and grant flags. No package data leaves the device. */
 final class GuardianReview {
     private final Activity host;
     private final TextView status;
@@ -22,11 +22,16 @@ final class GuardianReview {
     private Future<?> job;
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private int token;
+    private String lastQuery="";
+    private boolean grantedOnly;
     private static final class Finding {
-        final String label,pkg,description;
-        Finding(String name,String pkg,List<String> entries){
-            this.label=name+" · "+entries.size();this.pkg=pkg;
-            description=pkg+"\n\n"+String.join("\n\n",entries)+"\n\nUma declaração não significa que o acesso foi concedido ou usado.";
+        final String label,pkg,description,searchText;
+        final int granted;
+        Finding(String name,String pkg,PermissionReviewModel model){
+            granted=model.granted;
+            label=name+" · "+granted+" concedida(s)";this.pkg=pkg;
+            searchText=name+" "+String.join(" ",model.lines);
+            description=pkg+"\n\n"+String.join("\n\n",model.lines)+"\n\nUma permissão concedida não comprova uso. Acessos especiais exigem revisão no Android.";
         }
     }
     GuardianReview(Activity a,LinearLayout parent,int fg,int sub,int accent,int blue){
@@ -63,8 +68,8 @@ final class GuardianReview {
                     ApplicationInfo app=apps.get(i);
                     try{
                         PackageInfo info=pm.getPackageInfo(app.packageName,PackageManager.GET_PERMISSIONS);
-                        List<String> entries=GuardianApkInspection.indicators(info.requestedPermissions);
-                        if(!entries.isEmpty())matches.add(new Finding(app.loadLabel(pm).toString(),app.packageName,entries));
+                        PermissionReviewModel entries=new PermissionReviewModel(info.requestedPermissions,info.requestedPermissionsFlags,PackageInfo.REQUESTED_PERMISSION_GRANTED);
+                        if(!entries.lines.isEmpty())matches.add(new Finding(app.loadLabel(pm).toString(),app.packageName,entries));
                     }catch(PackageManager.NameNotFoundException|RuntimeException e){errors++;}
                     final int count=i+1;
                     if(count%8==0||count==apps.size())post(session,()->{
@@ -72,11 +77,13 @@ final class GuardianReview {
                         status.setText(count+" de "+apps.size()+" processados\n"+app.packageName);
                     });
                 }
+                matches.sort((a,b)->a.label.compareToIgnoreCase(b.label));
                 final int skipped=errors;
                 post(session,()->{
                     job=null;start.setText("Verificar novamente");results.addAll(matches);
                     dial.set(apps.isEmpty()?-1:100);
                     status.setText(apps.isEmpty()?"Nenhum app visível.":(apps.size()-skipped)+" analisados · "+skipped+" indisponíveis.\n"+results.size()+" com permissões sensíveis declaradas. Isso não indica vírus.");
+                    if(!apps.isEmpty())status.append("\nConsulta às "+android.text.format.DateFormat.getTimeFormat(host).format(new java.util.Date())+". Repita após alterações.");
                     if(!results.isEmpty()){details.setText("Revisar aplicativos ("+results.size()+")");details.setVisibility(View.VISIBLE);}
                 });
             }catch(RuntimeException ex){post(session,()->{cancel();status.setText("Consulta indisponível. Tente novamente.");});}
@@ -91,16 +98,41 @@ final class GuardianReview {
     }
     void close(){cancel();executor.shutdownNow();}
     private void report(){
-        String[] labels=new String[results.size()];
-        for(int i=0;i<labels.length;i++)labels[i]=results.get(i).label+"\n"+results.get(i).pkg;
-        new AlertDialog.Builder(host).setTitle("Permissões declaradas").setItems(labels,(d,i)->{
-            Finding item=results.get(i);
+        LinearLayout box=new LinearLayout(host);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18),dp(6),dp(18),0);
+        EditText search=new EditText(host);search.setHint("App, pacote ou permissão");search.setSingleLine();search.setText(lastQuery);box.addView(search);
+        CheckBox only=new CheckBox(host);only.setText("Apps com permissões concedidas na análise");only.setChecked(grantedOnly);box.addView(only);
+        TextView count=new TextView(host);count.setPadding(0,dp(5),0,dp(5));box.addView(count);
+        ListView list=new ListView(host);box.addView(list,new LinearLayout.LayoutParams(-1,dp(300)));
+        ArrayList<Finding> visible=new ArrayList<>();
+        ArrayAdapter<String> labels=new ArrayAdapter<>(host,android.R.layout.simple_list_item_1,new ArrayList<String>());
+        list.setAdapter(labels);
+        Runnable filter=()->{
+            lastQuery=search.getText().toString();grantedOnly=only.isChecked();
+            visible.clear();labels.setNotifyOnChange(false);labels.clear();
+            for(Finding f:results){
+                if(grantedOnly&&f.granted==0)continue;
+                if(!QuickAccessModel.matches(f.searchText,f.pkg,lastQuery))continue;
+                visible.add(f);labels.add(f.label+"\n"+f.pkg);
+            }
+            labels.notifyDataSetChanged();count.setText(visible.isEmpty()?"Nenhum resultado":visible.size()+" de "+results.size()+" aplicativos");
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        only.setOnCheckedChangeListener((v,c)->filter.run());filter.run();
+        AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Permissões analisadas").setView(box).setNegativeButton("Fechar",null).create();
+        list.setOnItemClickListener((parent,v,i,id)->{
+            Finding item=visible.get(i);
             new AlertDialog.Builder(host).setTitle(item.label).setMessage(item.description)
-                .setNegativeButton("Voltar",(x,n)->report()).setPositiveButton("Ver no Android",(x,n)->{
+                .setNegativeButton("Voltar",null).setPositiveButton("Ver no Android",(x,n)->{
                     try{host.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",item.pkg,null)));}
                     catch(RuntimeException e){Toast.makeText(host,"Configurações indisponíveis.",Toast.LENGTH_SHORT).show();}
                 }).show();
-        }).setNegativeButton("Fechar",null).show();
+        });
+        dialog.show();
     }
     private static final class Dial extends View{
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);

@@ -19,6 +19,7 @@ final class GuardianApkInspection {
         INDICATORS.put("android.permission.MANAGE_EXTERNAL_STORAGE","Acesso amplo ao armazenamento");
         INDICATORS.put("android.permission.QUERY_ALL_PACKAGES","Visibilidade ampla de aplicativos");
     }
+    static String permissionLabel(String key){return INDICATORS.get(key);}
     static List<String> indicators(String[] permissions){
         ArrayList<String> results=new ArrayList<>();if(permissions==null)return results;
         Set<String> requested=new HashSet<>(Arrays.asList(permissions));
