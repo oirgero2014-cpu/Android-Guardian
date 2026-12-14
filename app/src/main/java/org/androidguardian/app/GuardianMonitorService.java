@@ -76,7 +76,8 @@ public final class GuardianMonitorService extends Service {
         if (!active || disposed || !ShizukuUsage.enabled(this)) return;
         handler.removeCallbacks(tick);
         if (connection != null) disconnect();
-        unavailable("Shizuku desconectado");
+        if(LocalDiagnosticAccess.usable(this)&&!retry.readPending())sample(false);
+        else unavailable("Shizuku desconectado");
     });
     private boolean canDiagnose() {
         return ShizukuUsage.state(this) == ShizukuUsage.State.AUTHORIZED;
@@ -283,8 +284,9 @@ public final class GuardianMonitorService extends Service {
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
         checkWatchedPermissions();
-        if (!ShizukuUsage.enabled(this)) { localOnly(); return; }
         if (retry.readPending()) { unavailable("consulta anterior ainda pendente"); return; }
+        if (!canDiagnose()&&LocalDiagnosticAccess.usable(this)) { sampleLocal(); return; }
+        if (!ShizukuUsage.enabled(this)) { localOnly(); return; }
         if (!canDiagnose()) { unavailable("Shizuku indisponível ou sem autorização"); return; }
         ServiceConnection request = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -295,7 +297,7 @@ public final class GuardianMonitorService extends Service {
                     try { snapshot = WatchSnapshot.parse(ShizukuUsage.enabled(GuardianMonitorService.this)?remote.readAccessibility():""); }
                     catch (Exception e) { snapshot = WatchSnapshot.parse(""); }
                     final WatchSnapshot result = snapshot;
-                    handler.post(() -> { retry.endRead(); if(connection == this) finish(this, result); else if(active && !disposed && connection==null && ShizukuUsage.enabled(GuardianMonitorService.this)) sample(false); });
+                    handler.post(() -> { retry.endRead(); if(connection == this) finish(this, result); else if(active && !disposed && connection==null) sample(false); });
                 });
             }
             @Override public void onServiceDisconnected(ComponentName name) { finish(this, WatchSnapshot.parse("")); }
@@ -314,16 +316,33 @@ public final class GuardianMonitorService extends Service {
     private void finish(ServiceConnection request, WatchSnapshot snapshot) {
         if (disposed || !active || connection != request || !ShizukuUsage.enabled(this)) return;
         disconnect();
+        acceptSnapshot(snapshot,"Shizuku");
+    }
+    private void sampleLocal(){
+        if(!retry.beginRead())return;
+        worker.execute(()->{
+            WatchSnapshot result=LocalDiagnosticAccess.read(this);
+            handler.post(()->{
+                retry.endRead();
+                if(!active||disposed)return;
+                if(!LocalDiagnosticAccess.usable(this)){
+                    unavailable("autorização de diagnóstico local revogada ou pausada");return;
+                }
+                acceptSnapshot(result,"ADB local (DUMP)");
+            });
+        });
+    }
+    private void acceptSnapshot(WatchSnapshot snapshot,String source){
         MonitorState.Result result = state.accept(snapshot);
-        if (!result.known) { unavailable("resposta indisponível ou inválida"); return; }
+        if (!result.known) { unavailable(source+": resposta indisponível ou inválida"); return; }
         else {
             retry.success();
             basicMode = false;
             recordSample(true);
             lastSuccessfulReading = android.os.SystemClock.elapsedRealtime();
-            if (result.changed) DiagnosticHistory.record(this, "Monitor", snapshot);
+            if (result.changed) DiagnosticHistory.record(this, "Monitor · "+source, snapshot);
             String time = java.text.DateFormat.getTimeInstance().format(new java.util.Date());
-            publish("Última consulta: " + time + " · " + snapshot.enabledComponents().size()
+            publish("Última consulta ("+source+"): " + time + " · " + snapshot.enabledComponents().size()
                 + " habilitados · " + result.failures.size() + " falhas registradas");
             if (!result.newlyFailed.isEmpty()) {
                 String details = android.text.TextUtils.join("\n", result.newlyFailed);

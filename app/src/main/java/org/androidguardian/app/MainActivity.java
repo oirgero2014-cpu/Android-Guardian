@@ -174,7 +174,8 @@ public class MainActivity extends Activity {
  private void requestDiagnostic(){
    if(pending || permissionRequestPending)return;
    advanced=null;
-   if(!ShizukuUsage.enabled(this)){message="Shizuku pausado no Guardian. Ative na central de módulos para consultar.";render();return;}
+   if(ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED&&LocalDiagnosticAccess.usable(this)){requestLocalDiagnostic();return;}
+   if(!ShizukuUsage.enabled(this)){message="Shizuku pausado no Guardian. Configure o diagnóstico local ou ative o Shizuku.";render();return;}
    if(!android.os.Process.myUserHandle().equals(UserHandle.getUserHandleForUid(0))){
      message="Diagnóstico avançado disponível apenas no usuário principal nesta versão.";render();return;
    }
@@ -191,6 +192,47 @@ public class MainActivity extends Activity {
      }
      beginDiagnostic();
    }catch(RuntimeException e){message="Shizuku indisponível. Modo básico disponível.";render();}
+ }
+ private void requestLocalDiagnostic(){
+   if(pending||destroyed||!LocalDiagnosticAccess.usable(this))return;
+   pending=true;advanced=null;final int request=++generation;
+   message="Consultando acessibilidade via ADB local (DUMP)…";render();
+   worker.execute(()->{
+     WatchSnapshot result=LocalDiagnosticAccess.read(this);
+     handler.post(()->{
+       if(destroyed||request!=generation||!pending)return;
+       pending=false;generation++;
+       advanced=LocalDiagnosticAccess.usable(this)&&result.isComplete()?result:null;
+       message=advanced==null?"Diagnóstico local indisponível. Revise a autorização e a compatibilidade do aparelho.":"Diagnóstico local concluído — "+java.text.DateFormat.getTimeInstance().format(new java.util.Date());
+       if(advanced!=null)DiagnosticHistory.record(this,"Manual · ADB local",advanced);
+       render();
+     });
+   });
+ }
+ private void copyLocalDiagnosticCommand(boolean grant){
+   android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+   if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Guardian diagnóstico",LocalDiagnosticAccess.command(this,grant)));
+     Toast.makeText(this,"Comando copiado. Execute no shell ADB autorizado.",Toast.LENGTH_LONG).show();}
+ }
+ private void showLocalDiagnosticAccess(){
+   if(!LocalDiagnosticAccess.supported()){
+     new AlertDialog.Builder(this).setTitle("Diagnóstico local").setMessage("Somente APK de teste, no usuário principal.").setPositiveButton("Fechar",null).show();return;
+   }
+   boolean granted=LocalDiagnosticAccess.granted(this),enabled=LocalDiagnosticAccess.optedIn(this);
+   String state=granted?(enabled?"Autorizado e habilitado":"Permissão concedida · uso pausado"):"Permissão não concedida";
+   new AlertDialog.Builder(this).setTitle("Diagnóstico local sem Shizuku")
+     .setMessage(state+"\n\nPermissão DUMP (leitura de diagnósticos), experimental. Não concede identidade shell, não altera configurações nem garante funcionamento no POCO. Os dados selecionados de acessibilidade ficam no aparelho. Para autorizar, copie o comando e execute no shell ADB autorizado (no PC use adb shell antes). Volte aqui para habilitar. Para retirar a permissão, copie e execute a revogação.")
+     .setNegativeButton("Fechar",null)
+     .setNeutralButton("Copiar revogação",(d,w)->copyLocalDiagnosticCommand(false))
+     .setPositiveButton(granted?(enabled?"Pausar":"Habilitar uso"):"Copiar autorização",(d,w)->{
+       if(!granted){copyLocalDiagnosticCommand(true);return;}
+       if(LocalDiagnosticAccess.setEnabled(this,!enabled)){
+         generation++;pending=false;advanced=null;unbindDiagnostic();
+         GuardianMonitorService.onShizukuUsageChanged();
+         render();
+         Toast.makeText(this,enabled?"Diagnóstico local pausado.":"Diagnóstico local habilitado. Revise falhas no Watch.",Toast.LENGTH_LONG).show();
+       }else Toast.makeText(this,"Autorização indisponível.",Toast.LENGTH_SHORT).show();
+     }).show();
  }
  private void beginDiagnostic(){
    if(pending || destroyed || ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
@@ -336,7 +378,7 @@ public class MainActivity extends Activity {
      status+="\nRetomada após reiniciar: "+MonitorPreferences.authorization(this)
        +"\nÚltima inicialização: "+MonitorPreferences.lastBoot(this)
        +"\nÚltima tentativa de monitoramento: "+MonitorPreferences.lastStart(this);
-     if(running && !ShizukuUsage.enabled(this)){
+     if(running && !ShizukuUsage.enabled(this)&&!LocalDiagnosticAccess.usable(this)){
        status+="\nDiagnóstico avançado pausado pelo usuário; vigilância básica continua.";
        monitorLabel.setTextColor(SUB);
      }else if(running){
@@ -349,7 +391,7 @@ public class MainActivity extends Activity {
      monitorLabel.setText(status);
    }
    if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
-   if(reviewButton!=null)reviewButton.setEnabled(!pending && ShizukuUsage.enabled(this));
+   if(reviewButton!=null)reviewButton.setEnabled(!pending && (ShizukuUsage.enabled(this)||LocalDiagnosticAccess.usable(this)));
    if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
  }
  private void toggleMonitor(){
@@ -516,6 +558,7 @@ public class MainActivity extends Activity {
    LinearLayout fourth=watchTileRow(l,narrow);
    watchTile(fourth,"Autorizações","Serviços instalados",GuardianGlyph.Kind.LOCK,this::showAccessibilityCatalog,narrow);
    watchTile(fourth,"Configurações","Acessibilidade Android",GuardianGlyph.Kind.APPS,this::openAccessibility,narrow);
+   if(BuildConfig.DEBUG)action(l,"Diagnóstico local (ADB)  ›",false,this::showLocalDiagnosticAccess);
    action(l,"Vigilância de permissões especiais  ›",false,()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
    serviceHeading=label(l,"Serviços de acessibilidade",20,FG,true,Gravity.START);
@@ -928,6 +971,7 @@ public class MainActivity extends Activity {
  private void renderHome(LinearLayout l){
    renderShizukuControl(l);
    autoCarShortcut(l);
+   if(BuildConfig.DEBUG)action(l,"Diagnóstico local (ADB)  ›",false,this::showLocalDiagnosticAccess);
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
