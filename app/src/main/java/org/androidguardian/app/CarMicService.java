@@ -15,6 +15,29 @@ public final class CarMicService extends Service {
     private static final String CHANNEL="guardian_mic_test";
     private static final long LIMIT=300000L;
     private long end;
+    static volatile boolean usingFocus;
+    private AudioFocusRequest request;
+    private volatile String focusStatus="";
+    private void requestFocus(){
+        AudioAttributes attrs=new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+        request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs).setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener(change->{
+                if(request==null)return;
+                if(change==AudioManager.AUDIOFOCUS_LOSS){
+                    releaseFocus();
+                    focusStatus="Foco cedido";
+                }else focusStatus=change==AudioManager.AUDIOFOCUS_GAIN?"Foco concedido":"Foco suspenso";
+            },main).build();
+        int result=getSystemService(AudioManager.class).requestAudioFocus(request);
+        focusStatus=result==AudioManager.AUDIOFOCUS_REQUEST_GRANTED?"Foco concedido":"Foco negado";
+    }
+    private void releaseFocus(){
+        AudioFocusRequest old=request;
+        request=null;
+        if(old!=null)getSystemService(AudioManager.class).abandonAudioFocusRequest(old);
+    }
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(i==null||"stop".equals(i.getAction())){
@@ -34,6 +57,8 @@ public final class CarMicService extends Service {
                 .setContentTitle("Guardian Audio · Teste de microfone")
                 .setContentText("Descartando áudio sem salvar. Até 5 minutos.")
                 .setContentIntent(open).addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Desligar",stop).build()).build());
+            usingFocus=i.getBooleanExtra("focus",false);
+            if(usingFocus)requestFocus();
             active=true;secondsLeft=300;running=true;state="Iniciando microfone…";
             end=SystemClock.elapsedRealtime()+LIMIT;
             main.postDelayed(()->finishTest("Tempo de teste concluído."),LIMIT);
@@ -81,7 +106,7 @@ public final class CarMicService extends Service {
                     if(cfg!=null&&cfg.isClientSilenced()){
                         reason="O Android silenciou o microfone do Guardian.";break;
                     }
-                    String msg=(signal?"Sinal no microfone":"Sem sinal no microfone")+" · "+format+" · "+((end-now+999)/1000)+" s restantes";
+                    String msg=(usingFocus?focusStatus+" · ":"")+(signal?"Sinal no microfone":"Sem sinal no microfone")+" · "+format+" · "+((end-now+999)/1000)+" s restantes";
                     main.post(()->{if(active){secondsLeft=(int)((end-now+999)/1000);state=msg;}});
                     signal=false;check=now+1000;
                 }
@@ -97,9 +122,11 @@ public final class CarMicService extends Service {
     }
     private void finishTest(String message){
         active=false;running=false;state=message;
+        releaseFocus();
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){
+        releaseFocus();
         main.removeCallbacksAndMessages(null);
         if(active){active=false;running=false;state="Teste encerrado.";}
         super.onDestroy();

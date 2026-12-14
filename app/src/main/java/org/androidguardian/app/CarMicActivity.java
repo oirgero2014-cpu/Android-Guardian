@@ -33,7 +33,8 @@ public final class CarMicActivity extends Activity {
     private ImageView car;
     private ProgressBar timer;
     private Boolean displayed;
-    private Button toggle;
+    private Button toggle, recorder;
+    private CheckBox focus;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView text(LinearLayout p,String s,int size,boolean bold){
         TextView t=new TextView(this);
@@ -70,6 +71,12 @@ public final class CarMicActivity extends Activity {
         timer.setMax(300);timer.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(8));
         bar.setMargins(dp(6),dp(4),dp(6),dp(16));card.addView(timer,bar);
+        focus=new CheckBox(this);
+        focus.setText("Testar foco de áudio");
+        focus.setTextSize(16);focus.setTextColor(WHITE);
+        focus.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        focus.setMinHeight(dp(48));card.addView(focus,-2,-2);
+        text(card,"Pode pausar o Spotify. Se isso acontecer, toque em Play novamente.",14,false);
         toggle=new Button(this);toggle.setAllCaps(false);toggle.setTextSize(17);toggle.setMinHeight(dp(58));
         toggle.setPadding(dp(20),dp(12),dp(20),dp(12));
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.guardian_power,0,0,0);
@@ -79,6 +86,21 @@ public final class CarMicActivity extends Activity {
         text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
         text(body,"Inicie a música no Spotify. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
         text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
+        recorder=new Button(this);
+        recorder.setAllCaps(false);recorder.setText("Abrir Gravador do POCO  ›");
+        recorder.setMinHeight(dp(54));recorder.setTextColor(GREEN);
+        recorder.setBackground(GuardianStyle.glass(this,false));
+        body.addView(recorder,-1,-2);
+        recorder.setOnClickListener(v->{
+            if(CarMicService.running)return;
+            Intent original=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage("com.android.soundrecorder").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try{startActivity(original);}
+            catch(android.content.ActivityNotFoundException | SecurityException e){
+                Toast.makeText(this,"Não foi possível abrir o Gravador do POCO.",Toast.LENGTH_LONG).show();
+            }
+        });
+        text(body,"O atalho só abre o app original. Se você iniciar uma gravação nele, o POCO poderá salvar um arquivo.",14,false);
         setContentView(scroll);showState(null);
     }
     private void showState(String message){
@@ -87,6 +109,10 @@ public final class CarMicActivity extends Activity {
         timer.setProgress(on?CarMicService.secondsLeft:0);
         if(displayed!=null&&displayed==on)return;
         displayed=on;
+        if(on)focus.setChecked(CarMicService.usingFocus);
+        focus.setEnabled(!on);
+        recorder.setEnabled(!on);recorder.setAlpha(on?.45f:1f);
+        recorder.setText(on?"Desligue o teste para abrir o Gravador":"Abrir Gravador do POCO  ›");
         car.setAlpha(on?1f:.82f);
         card.setBackground(GuardianStyle.glass(this,on));
         status.setTextColor(on?GREEN:WHITE);
@@ -112,7 +138,7 @@ public final class CarMicActivity extends Activity {
         if(!nm.areNotificationsEnabled()){
             showState("Ative as notificações para poder interromper o teste.");return;
         }
-        try{startForegroundService(new Intent(this,CarMicService.class));}
+        try{startForegroundService(new Intent(this,CarMicService.class).putExtra("focus",focus.isChecked()));}
         catch(RuntimeException e){showState("O sistema impediu o início do teste.");}
     }
 }

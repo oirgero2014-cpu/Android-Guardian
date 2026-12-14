@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true }
- buildTypes { debug { applicationIdSuffix '.test0123' } }
- defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 26; versionName '0.12.3-dev' }
+ buildTypes { debug { applicationIdSuffix '.test0124' } }
+ defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 27; versionName '0.12.4-dev' }
 }
 dependencies { implementation 'dev.rikka.shizuku:api:13.1.5'; implementation 'dev.rikka.shizuku:provider:13.1.5'; testImplementation 'junit:junit:4.13.2' }
