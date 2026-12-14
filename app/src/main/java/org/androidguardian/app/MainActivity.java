@@ -58,7 +58,8 @@ public class MainActivity extends Activity {
  static final String OPEN_WATCH="org.androidguardian.app.OPEN_WATCH";
  static final String OPEN_AUDIO="org.androidguardian.app.OPEN_AUDIO";
  private GuardianNavigation.Screen page=GuardianNavigation.Screen.WELCOME;
- private TextView homeStatus;
+ private TextView homeStatus,offlineStatus;
+ private boolean localManualPending;
  private DeviceOverview overview;
  private GuardianReview protection;
  private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
@@ -66,6 +67,7 @@ public class MainActivity extends Activity {
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
+ private final ExecutorService localWorker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed, permissionRequestPending;
  private boolean quickLoading;
@@ -119,8 +121,11 @@ public class MainActivity extends Activity {
  private final Shizuku.OnBinderDeadListener deadListener=()->handler.post(()->{
    connectPermissionPending=false;
    if(destroyed || !ShizukuUsage.enabled(this))return;
+   if(localManualPending&&pending)return;
+   boolean retryLocally=pending&&LocalDiagnosticAccess.usable(this);
    generation++; pending=false; permissionRequestPending=false; bound=false; advanced=null;
-   message="Conexão Shizuku perdida. Modo básico disponível.";
+   if(retryLocally&&page==GuardianNavigation.Screen.WATCH){requestLocalDiagnostic();return;}
+   message=LocalDiagnosticAccess.usable(this)?"Shizuku desconectado. Alternativa local autorizada para consulta.":"Conexão Shizuku perdida. Modo básico disponível.";
    if(page==GuardianNavigation.Screen.HOME){updateShizukuStatus();updateMonitorUi();}else if(page!=GuardianNavigation.Screen.PROTECTION)render();
  });
  private final Shizuku.OnBinderReceivedListener receivedListener=()->handler.post(()->{if(!destroyed)updateShizukuStatus();});
@@ -169,7 +174,7 @@ public class MainActivity extends Activity {
    Shizuku.removeBinderReceivedListener(receivedListener);
    if(cardIcons!=null){cardIcons.close();cardIcons=null;}
    if(audioBridge!=null){audioBridge.close();audioBridge=null;}
-   unbindDiagnostic();worker.shutdownNow();super.onDestroy();
+   unbindDiagnostic();worker.shutdownNow();localWorker.shutdownNow();super.onDestroy();
  }
  private void requestDiagnostic(){
    if(pending || permissionRequestPending)return;
@@ -195,13 +200,13 @@ public class MainActivity extends Activity {
  }
  private void requestLocalDiagnostic(){
    if(pending||destroyed||!LocalDiagnosticAccess.usable(this))return;
-   pending=true;advanced=null;final int request=++generation;
+   pending=true;localManualPending=true;advanced=null;final int request=++generation;
    message="Consultando acessibilidade via ADB local (DUMP)…";render();
-   worker.execute(()->{
+   localWorker.execute(()->{
      WatchSnapshot result=LocalDiagnosticAccess.read(this);
      handler.post(()->{
        if(destroyed||request!=generation||!pending)return;
-       pending=false;generation++;
+       pending=false;localManualPending=false;generation++;
        advanced=LocalDiagnosticAccess.usable(this)&&result.isComplete()?result:null;
        message=advanced==null?"Diagnóstico local indisponível. Revise a autorização e a compatibilidade do aparelho.":"Diagnóstico local concluído — "+java.text.DateFormat.getTimeInstance().format(new java.util.Date());
        if(advanced!=null)DiagnosticHistory.record(this,"Manual · ADB local",advanced);
@@ -217,7 +222,7 @@ public class MainActivity extends Activity {
  }
  private void beginDiagnostic(){
    if(pending || destroyed || ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
-   pending=true;advanced=null;final int request=++generation;
+   pending=true;localManualPending=false;advanced=null;final int request=++generation;
    message="Consultando o Android via Shizuku…";render();
    try{
      bound=true;
@@ -235,6 +240,7 @@ public class MainActivity extends Activity {
  private void finishDiagnostic(int request,WatchSnapshot snapshot){
    if(destroyed || request!=generation || !pending || !ShizukuUsage.enabled(this))return;
    pending=false;generation++;unbindDiagnostic();
+   if(WatchBackendPolicy.fallback(snapshot.isComplete(),LocalDiagnosticAccess.usable(this))){requestLocalDiagnostic();return;}
    advanced=snapshot.isComplete()?snapshot:null;
    message=advanced!=null?"Consulta Shizuku concluída — "+java.text.DateFormat.getTimeInstance().format(new java.util.Date()):
        "Diagnóstico indisponível ou formato não reconhecido. Nenhuma falha presumida.";
@@ -342,6 +348,11 @@ public class MainActivity extends Activity {
    displayedShizukuState=null;updateShizukuStatus();
  }
  private void updateMonitorUi(){
+   if(offlineStatus!=null){
+     String source=ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Shizuku disponível":"Shizuku indisponível ou pausado";
+     offlineStatus.setText(source+"\n"+LocalDiagnosticAccess.status(this));
+     offlineStatus.setTextColor(SUB);
+   }
    if(homeStatus!=null){
      boolean running=GuardianMonitorService.active;
      homeStatus.setText(running?"Monitor em execução · consulte o Watch":"Monitor não está em execução · abra o Watch para iniciar");
@@ -459,7 +470,7 @@ public class MainActivity extends Activity {
    int previous=scroll==null?0:scroll.getScrollY();
    if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
-   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
    if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -539,7 +550,7 @@ public class MainActivity extends Activity {
    LinearLayout fourth=watchTileRow(l,narrow);
    watchTile(fourth,"Autorizações","Serviços instalados",GuardianGlyph.Kind.LOCK,this::showAccessibilityCatalog,narrow);
    watchTile(fourth,"Configurações","Acessibilidade Android",GuardianGlyph.Kind.APPS,this::openAccessibility,narrow);
-   if(BuildConfig.DEBUG)action(l,"Autorização local · Shizuku / ADB  ›",false,this::showLocalDiagnosticAccess);
+   if(BuildConfig.DEBUG)action(l,"Modo independente  ›",false,this::showLocalDiagnosticAccess);
    action(l,"Vigilância de permissões especiais  ›",false,()->startActivity(new Intent(this,SpecialAccessActivity.class)));
    button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
    serviceHeading=label(l,"Serviços de acessibilidade",20,FG,true,Gravity.START);
@@ -952,7 +963,12 @@ public class MainActivity extends Activity {
  private void renderHome(LinearLayout l){
    renderShizukuControl(l);
    autoCarShortcut(l);
-   if(BuildConfig.DEBUG)action(l,"Autorização local · Shizuku / ADB  ›",false,this::showLocalDiagnosticAccess);
+   if(BuildConfig.DEBUG){
+     LinearLayout offline=glass(l);
+     label(offline,"Modo independente",19,FG,true,Gravity.START);
+     offlineStatus=label(offline,"",13,SUB,false,Gravity.START);
+     action(offline,"Verificar autorização e testar  ›",false,this::showLocalDiagnosticAccess);
+   }
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);

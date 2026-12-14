@@ -30,7 +30,23 @@ final class LocalDiagnosticAccess {
     static String command(Context c,boolean grant){
         return "pm "+(grant?"grant":"revoke")+" --user 0 "+c.getPackageName()+" "+PERMISSION;
     }
+    static String status(Context c){
+        if(!supported())return "Diagnóstico local não disponível nesta edição ou perfil.";
+        if(!granted(c))return "DUMP não concedida · vigilância básica disponível.";
+        if(!optedIn(c))return "DUMP concedida · habilite o uso local.";
+        android.content.SharedPreferences p=c.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+        long time=p.getLong("last_attempt",0);
+        if(time<=0)return "Autorizado · diagnóstico local ainda não testado.";
+        String when=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(time));
+        return (p.getBoolean("last_valid",false)?"Última leitura local válida: ":"Última leitura local indisponível: ")+when+".";
+    }
     static WatchSnapshot read(Context c){
+        WatchSnapshot snapshot=readEngine(c);
+        if(usable(c))c.getSharedPreferences(PREF,Context.MODE_PRIVATE).edit()
+            .putLong("last_attempt",System.currentTimeMillis()).putBoolean("last_valid",snapshot.isComplete()).apply();
+        return snapshot;
+    }
+    private static WatchSnapshot readEngine(Context c){
         if(!usable(c))return WatchSnapshot.parse("");
         java.lang.Process process=null;
         ScheduledExecutorService timeout=Executors.newSingleThreadScheduledExecutor();
@@ -50,6 +66,6 @@ final class LocalDiagnosticAccess {
             if(!process.waitFor(2,TimeUnit.SECONDS)||process.exitValue()!=0||!usable(c))return WatchSnapshot.parse("");
             return WatchSnapshot.parse(selector.result());
         }catch(Exception e){return WatchSnapshot.parse("");}
-        finally{if(process!=null)process.destroyForcibly();timeout.shutdownNow();}
+        finally{try{if(process!=null)process.destroyForcibly();}catch(RuntimeException ignored){}finally{timeout.shutdownNow();}}
     }
 }

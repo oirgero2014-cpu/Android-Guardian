@@ -31,6 +31,8 @@ public final class GuardianMonitorService extends Service {
     static volatile String summary = "Monitoramento parado.";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService localWorker = Executors.newSingleThreadExecutor();
+    private boolean localPending;
     private final MonitorState state = new MonitorState();
     private final PermissionWatch permissionWatch = new PermissionWatch();
     private final java.util.EnumMap<SpecialAccessType,PermissionWatch> specialWatch = new java.util.EnumMap<>(SpecialAccessType.class);
@@ -54,7 +56,7 @@ public final class GuardianMonitorService extends Service {
     private int basicReadings;
     private final MonitorRetryState retry = new MonitorRetryState();
     private final Shizuku.OnBinderReceivedListener received = () -> handler.post(() -> {
-        if (active && !disposed && basicMode && connection == null && !retry.readPending() && canDiagnose()) sample(false);
+        if (active && !disposed && basicMode && connection == null && !retry.readPending() && !localPending && canDiagnose()) sample(false);
     });
     private String stopReason = "não identificado";
     private boolean wakeReceiverRegistered;
@@ -76,7 +78,8 @@ public final class GuardianMonitorService extends Service {
         if (!active || disposed || !ShizukuUsage.enabled(this)) return;
         handler.removeCallbacks(tick);
         if (connection != null) disconnect();
-        if(LocalDiagnosticAccess.usable(this)&&!retry.readPending())sample(false);
+        if(localPending)return;
+        if(LocalDiagnosticAccess.usable(this))sampleLocal();
         else unavailable("Shizuku desconectado");
     });
     private boolean canDiagnose() {
@@ -202,7 +205,7 @@ public final class GuardianMonitorService extends Service {
     }
     private void catchUpIfDue(boolean screen) {
         if (!active || disposed || wakeTrace == null) return;
-        boolean due = wakeTrace.event(screen, connection != null || retry.readPending(), lastAttempt, lastSuccessfulReading,
+        boolean due = wakeTrace.event(screen, connection != null || retry.readPending() || localPending, lastAttempt, lastSuccessfulReading,
             android.os.SystemClock.elapsedRealtime(), retry.delayMillis());
         persistReport(false);
         if (!due) return;
@@ -274,7 +277,7 @@ public final class GuardianMonitorService extends Service {
         }
     }
     private void sample(boolean triggered) {
-        if (!active || disposed || connection != null) return;
+        if (!active || disposed || connection != null || localPending) return;
         if (!triggered) wakeTrace.normalAttempt();
         handler.removeCallbacks(tick);
         lastAttempt = android.os.SystemClock.elapsedRealtime();
@@ -284,8 +287,9 @@ public final class GuardianMonitorService extends Service {
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
         checkWatchedPermissions();
+        WatchBackendPolicy.Source backend=WatchBackendPolicy.choose(canDiagnose(),retry.readPending(),LocalDiagnosticAccess.usable(this));
+        if(backend==WatchBackendPolicy.Source.LOCAL){sampleLocal();return;}
         if (retry.readPending()) { unavailable("consulta anterior ainda pendente"); return; }
-        if (!canDiagnose()&&LocalDiagnosticAccess.usable(this)) { sampleLocal(); return; }
         if (!ShizukuUsage.enabled(this)) { localOnly(); return; }
         if (!canDiagnose()) { unavailable("Shizuku indisponível ou sem autorização"); return; }
         ServiceConnection request = new ServiceConnection() {
@@ -297,7 +301,7 @@ public final class GuardianMonitorService extends Service {
                     try { snapshot = WatchSnapshot.parse(ShizukuUsage.enabled(GuardianMonitorService.this)?remote.readAccessibility():""); }
                     catch (Exception e) { snapshot = WatchSnapshot.parse(""); }
                     final WatchSnapshot result = snapshot;
-                    handler.post(() -> { retry.endRead(); if(connection == this) finish(this, result); else if(active && !disposed && connection==null) sample(false); });
+                    handler.post(() -> { retry.endRead(); if(connection == this) finish(this, result); });
                 });
             }
             @Override public void onServiceDisconnected(ComponentName name) { finish(this, WatchSnapshot.parse("")); }
@@ -308,7 +312,8 @@ public final class GuardianMonitorService extends Service {
             handler.postDelayed(() -> {
                 if (connection == request && !disposed) {
                     disconnect();
-                    unavailable("tempo limite da consulta excedido");
+                    if(LocalDiagnosticAccess.usable(GuardianMonitorService.this))sampleLocal();
+                    else unavailable("tempo limite da consulta excedido");
                 }
             }, TIMEOUT);
         } catch (RuntimeException e) { finish(request, WatchSnapshot.parse("")); }
@@ -316,14 +321,18 @@ public final class GuardianMonitorService extends Service {
     private void finish(ServiceConnection request, WatchSnapshot snapshot) {
         if (disposed || !active || connection != request || !ShizukuUsage.enabled(this)) return;
         disconnect();
+        if(WatchBackendPolicy.fallback(snapshot.isComplete(),LocalDiagnosticAccess.usable(this))){sampleLocal();return;}
         acceptSnapshot(snapshot,"Shizuku");
     }
     private void sampleLocal(){
-        if(!retry.beginRead())return;
-        worker.execute(()->{
+        if(localPending||!active||disposed)return;
+        if(!LocalDiagnosticAccess.usable(this)){unavailable("diagnóstico local não autorizado");return;}
+        localPending=true;
+        publish(readBasic()+"\nConsultando alternativa local (DUMP)…");
+        localWorker.execute(()->{
             WatchSnapshot result=LocalDiagnosticAccess.read(this);
             handler.post(()->{
-                retry.endRead();
+                localPending=false;
                 if(!active||disposed)return;
                 if(!LocalDiagnosticAccess.usable(this)){
                     unavailable("autorização de diagnóstico local revogada ou pausada");return;
@@ -357,7 +366,7 @@ public final class GuardianMonitorService extends Service {
         basicReadings++;
         recordSample(false);
         publish(readBasic() + "\nDiagnóstico avançado indisponível: " + reason
-            + ". Nova tentativa em cerca de " + retry.delayMillis()/1000 + " s, se o Android permitir.");
+            + ". Vigilância básica continua. Nova tentativa em cerca de " + retry.delayMillis()/1000 + " s, se o Android permitir.");
         schedule();
     }
     private String readBasic() {
@@ -451,7 +460,7 @@ public final class GuardianMonitorService extends Service {
             && !summary.startsWith("Android não permitiu")) summary = "Monitoramento parado.";
         handler.removeCallbacksAndMessages(null);
         Shizuku.removeBinderDeadListener(dead); Shizuku.removeBinderReceivedListener(received); disconnect();
-        worker.shutdownNow(); stopForeground(STOP_FOREGROUND_REMOVE);
+        worker.shutdownNow(); localWorker.shutdownNow(); stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }

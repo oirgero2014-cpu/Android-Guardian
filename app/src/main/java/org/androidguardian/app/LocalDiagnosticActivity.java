@@ -29,8 +29,8 @@ public final class LocalDiagnosticActivity extends Activity {
         new ComponentName(BuildConfig.APPLICATION_ID,LocalDiagnosticGrantService.class.getName()))
         .tag("guardian_local_dump_grant").daemon(false).processNameSuffix("guardian_local_dump_grant").version(1);
     private GuardianToolScreen ui;
-    private TextView shizuku,permission,result;
-    private Button connect,grant,pause,revoke,copyGrant,copyRevoke;
+    private TextView shizuku,permission,result,localResult;
+    private Button connect,grant,pause,revoke,copyGrant,copyRevoke,test;
     private boolean busy,destroyed,requesting;
     private ServiceConnection connection;
     private final Runnable refreshTask=new Runnable(){
@@ -44,7 +44,7 @@ public final class LocalDiagnosticActivity extends Activity {
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         if(!LocalDiagnosticAccess.supported()){finish();return;}
-        ui=new GuardianToolScreen(this,"Diagnóstico local","Conceda uma autorização específica por meio do Shizuku. Depois, o Guardian pode tentar a leitura local mesmo sem o servidor conectado.");
+        ui=new GuardianToolScreen(this,"Modo independente","O Guardian mantém funções básicas e tenta usar o diagnóstico local autorizado quando o Shizuku estiver indisponível.");
         LinearLayout card=ui.card(ui.body);
         shizuku=ui.text("",16,true);card.addView(shizuku);
         connect=ui.button(card,"Conectar / autorizar Shizuku",false,this::connect);
@@ -61,6 +61,15 @@ public final class LocalDiagnosticActivity extends Activity {
         revoke=ui.button(permissionCard,"Revogar DUMP pelo Shizuku",false,()->confirm(false));
         result=ui.text("Nenhuma concessão será feita sem sua confirmação.",14,false);
         result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);permissionCard.addView(result);
+        LinearLayout readiness=ui.card(ui.body);
+        readiness.addView(ui.text("Teste antes de sair",19,true));
+        localResult=ui.text("",14,false);readiness.addView(localResult);
+        readiness.addView(ui.text("Este teste consulta somente o mecanismo local, mesmo se o Shizuku estiver conectado. Uma leitura válida não garante vigilância contínua em repouso.",13,false));
+        test=ui.button(readiness,"Testar diagnóstico local agora",true,this::testLocal);
+        LinearLayout features=ui.card(ui.body);
+        features.addView(ui.text("Recursos sem Shizuku",18,true));
+        features.addView(ui.text("Disponíveis em modo básico, conforme autorizações do Android: monitoramento da lista de acessibilidade, notificações e administradores selecionados, inventário de apps, limpeza de arquivos selecionados, análise de APK e controles de mídia/volume.",14,false));
+        features.addView(ui.text("Dependem de Shizuku: operações privilegiadas de apps, leitura avançada de bateria e outros diagnósticos que não têm substituto local. O Guardian não simula resultados.",13,false));
         LinearLayout manual=ui.card(ui.body);
         manual.addView(ui.text("Alternativa manual",17,true));
         manual.addView(ui.text("Use os comandos em um shell ADB autorizado se o Shizuku não conseguir concluir. Uma revogação pode encerrar o Guardian.",13,false));
@@ -84,6 +93,24 @@ public final class LocalDiagnosticActivity extends Activity {
         pause.setText(enabled?"Pausar uso local":"Habilitar uso local");
         revoke.setEnabled(!busy&&ready&&has);
         copyGrant.setEnabled(!busy);copyRevoke.setEnabled(!busy);
+        if(test!=null)test.setEnabled(!busy&&has&&enabled);
+        if(localResult!=null)localResult.setText(LocalDiagnosticAccess.status(this));
+    }
+    private void testLocal(){
+        if(busy||!LocalDiagnosticAccess.usable(this))return;
+        busy=true;result.setText("Testando leitura local…");refresh();
+        worker.execute(()->{
+            WatchSnapshot snapshot=LocalDiagnosticAccess.read(this);
+            handler.post(()->{
+                if(destroyed)return;
+                busy=false;
+                if(LocalDiagnosticAccess.usable(this)&&snapshot.isComplete()){
+                    result.setText("Leitura local válida: "+snapshot.enabledComponents().size()+" serviços habilitados na consulta. O Shizuku não foi utilizado.");
+                    DiagnosticHistory.record(this,"Teste local",snapshot);
+                }else result.setText("Leitura local indisponível. A autorização não garante acesso ao serviço Android; vigilância básica continua.");
+                refresh();
+            });
+        });
     }
     private void connect(){
         if(busy||requesting)return;
