@@ -20,4 +20,16 @@ public class PermissionReviewModelTest {
  @Test public void duplicatesCountOnce(){
   assertEquals(1,new PermissionReviewModel(new String[]{names[1],names[1]},new int[]{2,2},2).granted);
  }
+ @Test public void expandedIndicatorsDistinguishGrantedDeclaredAndUnknown(){
+  String[] names={"android.permission.READ_MEDIA_IMAGES","android.permission.ACCESS_BACKGROUND_LOCATION","android.permission.PACKAGE_USAGE_STATS","android.permission.POST_NOTIFICATIONS"};
+  PermissionReviewModel r=new PermissionReviewModel(names,new int[]{2,0,2,0},2);
+  assertEquals(4,r.lines.size());assertEquals(1,r.granted);assertEquals(2,r.denied);assertEquals(1,r.declaredOnly);assertEquals(0,r.unknown);
+  PermissionReviewModel missing=new PermissionReviewModel(names,null,2);
+  assertEquals(3,missing.unknown);assertEquals(1,missing.declaredOnly);assertEquals(0,missing.denied);
+  assertTrue(PermissionReviewModel.matches(PermissionReviewModel.Filter.GRANTED,false,r.granted,r.declaredOnly,r.unknown));
+  assertTrue(PermissionReviewModel.matches(PermissionReviewModel.Filter.DECLARED,false,r.granted,r.declaredOnly,r.unknown));
+  assertFalse(PermissionReviewModel.matches(PermissionReviewModel.Filter.UNKNOWN,false,r.granted,r.declaredOnly,r.unknown));
+  assertTrue(PermissionReviewModel.matches(PermissionReviewModel.Filter.SYSTEM,true,0,0,0));
+  assertFalse(PermissionReviewModel.matches(PermissionReviewModel.Filter.USER,true,1,0,0));
+ }
 }

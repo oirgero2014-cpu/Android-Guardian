@@ -4,11 +4,7 @@ import java.util.*;
 
 final class PermissionReviewModel {
     final List<String> lines=new ArrayList<>();
-    int granted;
-    private static final Set<String> RUNTIME=new HashSet<>(Arrays.asList(
-        "android.permission.CAMERA","android.permission.RECORD_AUDIO",
-        "android.permission.ACCESS_FINE_LOCATION","android.permission.READ_CONTACTS",
-        "android.permission.READ_SMS","android.permission.SEND_SMS"));
+    int granted, denied, unknown, declaredOnly;
     PermissionReviewModel(String[] names,int[] flags,int grantMask){
         if(names==null)return;
         Set<String> seen=new HashSet<>();
@@ -16,11 +12,27 @@ final class PermissionReviewModel {
             String key=names[i],label=GuardianApkInspection.permissionLabel(key);
             if(label==null||!seen.add(key))continue;
             String state;
-            if(!RUNTIME.contains(key))state="Declarada · verificar no Android";
-            else if(flags==null||flags.length!=names.length)state="Estado indisponível";
+            if(!GuardianApkInspection.runtimeIndicator(key)){declaredOnly++;state="Declarada · verificar no Android";}
+            else if(flags==null||flags.length!=names.length||grantMask==0){unknown++;state="Estado indisponível";}
             else if((flags[i]&grantMask)!=0){granted++;state="Concedida";}
-            else state="Não concedida";
+            else{denied++;state="Não concedida";}
             lines.add(label+" — "+state+"\n"+key);
+        }
+    }
+    enum Filter {
+        ALL("Todos"), GRANTED("Com concessões"), DECLARED("Declarações a verificar"),
+        UNKNOWN("Estado indisponível"), USER("Instalados pelo usuário"), SYSTEM("Sistema");
+        final String label;
+        Filter(String label){this.label=label;}
+    }
+    static boolean matches(Filter filter,boolean system,int granted,int declared,int unknown){
+        switch(filter){
+            case GRANTED:return granted>0;
+            case DECLARED:return declared>0;
+            case UNKNOWN:return unknown>0;
+            case USER:return !system;
+            case SYSTEM:return system;
+            default:return true;
         }
     }
 }
