@@ -13,6 +13,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
 import android.view.WindowInsets;
 import android.widget.*;
 
@@ -29,7 +31,7 @@ public final class CarMicActivity extends Activity {
         }
     };
     private LinearLayout card;
-    private TextView status, detail;
+    private TextView status, detail, mediaStatus;
     private ImageView car;
     private ProgressBar timer;
     private Boolean displayed;
@@ -83,6 +85,7 @@ public final class CarMicActivity extends Activity {
         toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xff10251d));
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running)stopService(new Intent(this,CarMicService.class));else startTest();});
+        addMediaControls(card);
         text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
         text(body,"Inicie a música no Spotify. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
         text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
@@ -102,6 +105,39 @@ public final class CarMicActivity extends Activity {
         });
         text(body,"O atalho só abre o app original. Se você iniciar uma gravação nele, o POCO poderá salvar um arquivo.",14,false);
         setContentView(scroll);showState(null);
+    }
+    /** Media keys go to the system-selected player, independently of the microphone test. */
+    private void addMediaControls(LinearLayout parent){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(8),dp(10),dp(8));
+        panel.setBackground(GuardianStyle.glass(this,false));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(16);parent.addView(panel,params);
+        text(panel,"Controle de música",18,true).setTextColor(GREEN);
+        text(panel,"Controle o player de mídia do Android. Não é preciso ligar o teste de som.",12,false);
+        boolean compact=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.2f;
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        mediaButton(row,"Anterior",AutoCarMediaKeys.Command.PREVIOUS,GuardianGlyph.Kind.MEDIA_PREVIOUS);
+        mediaButton(row,"Tocar",AutoCarMediaKeys.Command.PLAY,GuardianGlyph.Kind.MEDIA_PLAY);
+        if(compact){row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+        mediaButton(row,"Pausar",AutoCarMediaKeys.Command.PAUSE,GuardianGlyph.Kind.MEDIA_PAUSE);
+        mediaButton(row,"Próxima",AutoCarMediaKeys.Command.NEXT,GuardianGlyph.Kind.MEDIA_NEXT);
+        mediaStatus=text(panel,"Abra o Spotify, YouTube ou outro player compatível.",12,false);
+        mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+    private void mediaButton(LinearLayout row,String label,AutoCarMediaKeys.Command command,GuardianGlyph.Kind kind){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(WHITE);b.setTextSize(12);
+        b.setGravity(Gravity.CENTER);b.setMinHeight(dp(64));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(3),dp(8),dp(3),dp(6));
+        GuardianGlyph icon=new GuardianGlyph(kind,GREEN);icon.setBounds(0,0,dp(24),dp(24));
+        b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));b.setBackground(GuardianStyle.glass(this,false));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(4),dp(2),dp(4));row.addView(b,p);
+        b.setContentDescription(label+" música");b.setOnClickListener(v->sendMedia(command,label));
+    }
+    private void sendMedia(AutoCarMediaKeys.Command command,String label){
+        AudioManager audio=getSystemService(AudioManager.class);
+        if(audio==null){mediaStatus.setText("Controles de mídia indisponíveis neste aparelho.");return;}
+        try{
+            AutoCarMediaKeys.send(command,(action,key)->audio.dispatchMediaKeyEvent(new KeyEvent(action,key)));
+            mediaStatus.setText(label+": comando enviado ao Android. O player decide como responder.");
+        }catch(RuntimeException error){mediaStatus.setText("O Android não aceitou o comando de mídia.");}
     }
     private void showState(String message){
         last=CarMicService.state; boolean on=CarMicService.running;

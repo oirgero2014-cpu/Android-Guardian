@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Original scalable monochrome UI icons; they remain crisp at Android text/display sizes. */
 final class GuardianGlyph extends Drawable {
-    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD }
+    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD, MEDIA_PREVIOUS, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT }
     private final Kind kind;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int color;
@@ -62,6 +62,14 @@ final class GuardianGlyph extends Drawable {
                 c.drawArc(4,9,20,15,0,180,false,p);c.drawArc(4,15,20,21,0,180,false,p);break;
             case TRASH:
                 path(c,false,7,7,8,21,16,21,17,7);c.drawLine(4,7,20,7,p);path(c,false,9,7,9,4,15,4,15,7);c.drawLine(10,10,10,18,p);c.drawLine(14,10,14,18,p);break;
+            case MEDIA_PREVIOUS:
+                rect(c,3,4,6,20,1,true);path(c,true,20,4,7,12,20,20);break;
+            case MEDIA_PLAY:
+                path(c,true,7,3,21,12,7,21);break;
+            case MEDIA_PAUSE:
+                rect(c,6,4,10,20,1,true);rect(c,14,4,18,20,1,true);break;
+            case MEDIA_NEXT:
+                path(c,true,4,4,17,12,4,20);rect(c,18,4,21,20,1,true);break;
             case FORWARD: path(c,false,9,5,16,12,9,19);break;
             case BACK:
                 path(c,false,14,4,6,12,14,20);c.drawLine(6,12,22,12,p);break;
