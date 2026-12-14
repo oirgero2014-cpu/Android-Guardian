@@ -31,7 +31,9 @@ public final class CarMicActivity extends Activity {
         }
     };
     private LinearLayout card;
-    private TextView status, detail, mediaStatus;
+    private TextView status, detail, mediaStatus, playerStatus;
+    private final java.util.EnumMap<AutoCarPlayer,Button> playerButtons=new java.util.EnumMap<>(AutoCarPlayer.class);
+    private AutoCarPlayer lastOpenedPlayer;
     private ImageView car;
     private ProgressBar timer;
     private Boolean displayed;
@@ -48,6 +50,7 @@ public final class CarMicActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        lastOpenedPlayer=state==null?null:AutoCarPlayer.forPackage(state.getString("lastOpenedPlayer"));
         ScrollView scroll=new ScrollView(this);
         scroll.setBackground(GuardianStyle.backdrop());scroll.setFillViewport(true);
         scroll.setOnApplyWindowInsetsListener((v,i)->{
@@ -112,7 +115,8 @@ public final class CarMicActivity extends Activity {
         panel.setBackground(GuardianStyle.glass(this,false));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(16);parent.addView(panel,params);
         text(panel,"Controle de música",18,true).setTextColor(GREEN);
-        text(panel,"Controle o player de mídia do Android. Não é preciso ligar o teste de som.",12,false);
+        text(panel,"Abra seu aplicativo de música e volte ao AutoCar para usar os controles.",12,false);
+        addPlayerShortcuts(panel);
         boolean compact=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.2f;
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
         mediaButton(row,"Anterior",AutoCarMediaKeys.Command.PREVIOUS,GuardianGlyph.Kind.MEDIA_PREVIOUS);
@@ -120,8 +124,47 @@ public final class CarMicActivity extends Activity {
         if(compact){row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));}
         mediaButton(row,"Pausar",AutoCarMediaKeys.Command.PAUSE,GuardianGlyph.Kind.MEDIA_PAUSE);
         mediaButton(row,"Próxima",AutoCarMediaKeys.Command.NEXT,GuardianGlyph.Kind.MEDIA_NEXT);
-        mediaStatus=text(panel,"Abra o Spotify, YouTube ou outro player compatível.",12,false);
+        mediaStatus=text(panel,"Comandos para o player selecionado pelo Android, sem ligar o microfone.",12,false);
         mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+    private void addPlayerShortcuts(LinearLayout panel){
+        text(panel,"Escolher aplicativo de música",15,true);
+        boolean compact=getResources().getConfiguration().screenWidthDp<365||getResources().getConfiguration().fontScale>1.2f;
+        LinearLayout row=new LinearLayout(this);row.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        for(AutoCarPlayer player:AutoCarPlayer.values()){
+            Button tile=new Button(this);tile.setAllCaps(false);tile.setTextSize(12);tile.setTextColor(WHITE);tile.setMinWidth(0);tile.setMinimumWidth(0);tile.setMinHeight(dp(compact?68:100));tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4),dp(8),dp(4),dp(8));tile.setCompoundDrawablePadding(dp(5));tile.setBackground(GuardianStyle.glass(this,false));
+            LinearLayout.LayoutParams p=compact?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+            p.setMargins(dp(2),dp(3),dp(2),dp(3));row.addView(tile,p);
+            tile.setOnClickListener(v->openPlayer(player));playerButtons.put(player,tile);
+        }
+        playerStatus=text(panel,"",12,false);playerStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        refreshPlayerShortcuts();
+    }
+    private Intent playerIntent(AutoCarPlayer player){
+        try{return getPackageManager().getLaunchIntentForPackage(player.pkg);}catch(RuntimeException e){return null;}
+    }
+    private void refreshPlayerShortcuts(){
+        if(playerStatus==null)return;
+        for(AutoCarPlayer player:AutoCarPlayer.values()){
+            Button tile=playerButtons.get(player);if(tile==null)continue;
+            boolean available=playerIntent(player)!=null;
+            android.graphics.drawable.Drawable icon;
+            try{icon=getPackageManager().getApplicationIcon(player.pkg);}catch(PackageManager.NameNotFoundException|RuntimeException e){icon=getDrawable(android.R.drawable.sym_def_app_icon);}
+            if(icon!=null)icon.setBounds(0,0,dp(34),dp(34));
+            tile.setCompoundDrawablesRelative(null,icon,null,null);
+            tile.setText(player.label+"\n"+(available?"Abrir":"Indisponível"));
+            tile.setEnabled(available);tile.setAlpha(available?1f:.55f);
+            tile.setContentDescription(player.label+(available?", abrir aplicativo instalado":", indisponível neste perfil"));
+        }
+        playerStatus.setText(lastOpenedPlayer==null?"Toque em um ícone e escolha o que deseja ouvir.":"Último atalho aberto: "+lastOpenedPlayer.label+". O Android escolhe o destino dos comandos.");
+    }
+    private void openPlayer(AutoCarPlayer player){
+        Intent intent=playerIntent(player);
+        if(intent==null){refreshPlayerShortcuts();playerStatus.setText(player.label+" indisponível neste perfil.");return;}
+        try{startActivity(intent);lastOpenedPlayer=player;refreshPlayerShortcuts();}
+        catch(RuntimeException e){refreshPlayerShortcuts();playerStatus.setText("Não foi possível abrir "+player.label+".");}
     }
     private void mediaButton(LinearLayout row,String label,AutoCarMediaKeys.Command command,GuardianGlyph.Kind kind){
         Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(WHITE);b.setTextSize(12);
@@ -156,7 +199,8 @@ public final class CarMicActivity extends Activity {
         toggle.setText(on?"Desligar teste":"Ligar teste de som");
         GuardianStyle.primary(toggle,on);
     }
-    @Override protected void onResume(){super.onResume();refresh.run();}
+    @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refresh.run();}
+    @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
     @Override protected void onPause(){ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
