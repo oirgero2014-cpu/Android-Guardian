@@ -40,6 +40,17 @@ public class AppInventoryModelTest {
         assertFalse(m.matches("Agenda", "c", false, ""));
         assertEquals(2, m.markedCount());
     }
+    @Test public void visibleTogglePreservesOutsideSelection(){
+        AppInventoryModel m=new AppInventoryModel();
+        m.markAll(List.of("hidden","a","b"));
+        assertTrue(m.allMarked(List.of("a","b")));
+        assertFalse(m.allMarked(List.of()));
+        m.unmarkAll(List.of("a","b"));
+        assertEquals(1,m.markedCount());
+        assertTrue(m.isMarked("hidden"));
+        m.retain(List.of("other"));
+        assertEquals(0,m.markedCount());
+    }
     @Test public void bulkMarksOnlySuppliedPackagesAndClearResets() {
         AppInventoryModel m = new AppInventoryModel();
         m.mark("hidden", true);

@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Fixed shell operations only; no caller-provided shell command or command interpolation. */
 public final class BatteryControlService extends IBatteryControl.Stub {
-    static final int STOP=1, DISABLE=2, ENABLE=3;
+    static final int STOP=1, DISABLE=2, ENABLE=3, CACHE_ONLY=4;
     private static final int MAX=2_000_000;
     private static boolean valid(String pkg) {
         return pkg != null && pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+") &&
@@ -57,9 +57,10 @@ public final class BatteryControlService extends IBatteryControl.Stub {
         finally{if(p!=null)p.destroy();}
     }
     @Override public synchronized String control(String pkg,int action) {
-        if(Process.myUid()!=2000 || !valid(pkg) || action<STOP || action>ENABLE)return "Bloqueado";
+        if(Process.myUid()!=2000 || !valid(pkg) || action<STOP || action>CACHE_ONLY)return "Bloqueado";
         String apps=run("/system/bin/pm","list","packages","-3","--user","0");
         if(apps==null || !Arrays.asList(apps.split("\\r?\\n")).contains("package:"+pkg))return "Não é aplicativo de usuário do perfil principal";
+        if(action==CACHE_ONLY && !CacheBatchPolicy.eligible(pkg,false))return "Bloqueado";
         if(action!=ENABLE) {
             // Check the enabled privileged roles again at execution, including current launcher.
             for(String setting:new String[]{"enabled_accessibility_services","enabled_notification_listeners","default_input_method","always_on_vpn_app"}) {
@@ -68,6 +69,12 @@ public final class BatteryControlService extends IBatteryControl.Stub {
             }
             String home=run("/system/bin/cmd","package","resolve-activity","--brief","--user","0","-a","android.intent.action.MAIN","-c","android.intent.category.HOME");
             if(home==null || home.contains(pkg+"/"))return "Launcher protegido ou consulta indisponível";
+        }
+        if(action==CACHE_ONLY){
+            // Fail closed. Do not ever execute an unqualified pm clear (it deletes app data).
+            if(!CacheBatchPolicy.supportsCacheOnly(run("/system/bin/pm","help")))return "Limpeza exclusiva de cache não suportada";
+            String answer=run(CacheBatchPolicy.command(pkg));
+            return answer!=null && "Success".equals(answer.trim())?"Cache limpo (Android confirmou)":"Cache não confirmado";
         }
         String result=action==STOP?run("/system/bin/am","force-stop","--user","0",pkg):
             run("/system/bin/pm",action==DISABLE?"disable-user":"enable","--user","0",pkg);

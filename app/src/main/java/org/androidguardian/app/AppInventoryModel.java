@@ -22,6 +22,9 @@ final class AppInventoryModel {
         else marked.remove(pkg);
     }
     void markAll(Collection<String> packages) { marked.addAll(packages); }
+    void unmarkAll(Collection<String> packages) { marked.removeAll(packages); }
+    boolean allMarked(Collection<String> packages) { return !packages.isEmpty() && marked.containsAll(packages); }
+    void retain(Collection<String> packages) { marked.retainAll(packages); }
     void clear() { marked.clear(); }
     boolean matches(String name, String pkg, boolean system, String query) {
         if (category == Category.USER && system || category == Category.SYSTEM && !system) return false;

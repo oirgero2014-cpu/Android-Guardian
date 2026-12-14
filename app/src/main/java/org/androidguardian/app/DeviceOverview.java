@@ -29,13 +29,13 @@ final class DeviceOverview {
     private final Activity activity;
     private final GuardianCopy.Lang lang;
     private final int fg,muted,green,cyan,gold,purple,border;
-    private final boolean light,black,stack;
+    private final boolean light,black,stack,violet;
     private final TextView ramValue,ramDetail,batteryValue,batteryDetail,cpuDetail,storageValue,storageDetail;
     private final ProgressBar ramBar,storageBar;
     private final BatteryRing batteryRing;
     DeviceOverview(Activity a,LinearLayout parent,GuardianCopy.Lang language,boolean light,boolean black,
                    int foreground,int muted,int green,int border,Runnable memory,Runnable cleaner,Runnable apk,Runnable diagnostics){
-        activity=a;lang=language;this.light=light;this.black=black;fg=foreground;this.muted=muted;this.green=green;this.border=border;
+        activity=a;lang=language;this.light=light;this.black=black;violet=a.getSharedPreferences("guardian_ui",Activity.MODE_PRIVATE).getInt("appearance",0)==3;fg=foreground;this.muted=muted;this.green=green;this.border=border;
         cyan=light?0xff116b83:0xff64d6ec;gold=light?0xff8a5800:0xffffcf67;purple=light?0xff6845a9:0xffc6acff;
         stack=a.getResources().getConfiguration().screenWidthDp<340||a.getResources().getConfiguration().fontScale>1.25f;
         TextView title=label(parent,t("Saúde do dispositivo","Device health","Salud del dispositivo"),22,fg,true);
@@ -91,6 +91,7 @@ final class DeviceOverview {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);parent.addView(row,p);return row;
     }
     private GradientDrawable background(boolean active){
+        if(violet)return GuardianStyle.violetGlass(activity,active);
         int first=light?0xfcffffff:black?0xff263133:0xff274c41;
         int last=light?0xffdeeee5:black?0xff141b1e:0xff122a24;
         if(active){first=light?0xffc2e9d5:0xff215c46;last=light?0xffd7efe0:0xff174031;}

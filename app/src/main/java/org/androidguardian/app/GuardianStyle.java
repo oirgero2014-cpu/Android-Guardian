@@ -7,6 +7,14 @@ import android.view.View;
 import android.widget.Button;
 
 final class GuardianStyle {
+    static GradientDrawable violetBackdrop(){
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff201238,0xff100c21,0xff12132d,0xff182340});
+    }
+    static GradientDrawable violetGlass(Context ctx,boolean active){
+        float d=ctx.getResources().getDisplayMetrics().density;
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,active?new int[]{0xff422a62,0xff262043}:new int[]{0xff291d42,0xff17132d});
+        g.setCornerRadius(22*d);g.setStroke(Math.round(d),active?0xffb28aff:0xff594779);return g;
+    }
     static GradientDrawable backdrop(){
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             new int[]{0xff10392e,0xff091419,0xff081017,0xff10342b});
@@ -21,15 +29,16 @@ final class GuardianStyle {
     }
     static void primary(Button b,boolean stop){
         float density=b.getResources().getDisplayMetrics().density;
+        boolean violet=b.getContext().getSharedPreferences("guardian_ui",Context.MODE_PRIVATE).getInt("appearance",0)==3;
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            stop?new int[]{0xffffdfcc,0xffffa996}:new int[]{0xff54ffaf,0xff11c794});
+            stop?new int[]{0xffffdfcc,0xffffa996}:violet?new int[]{0xffc6a5ff,0xff8f68ed}:new int[]{0xff54ffaf,0xff11c794});
         bg.setCornerRadius(48*density);
         bg.setStroke(Math.round(density),0x78efffff);
         b.setTextColor(stop?0xff541d14:0xff06241f);
         b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000610),bg,null));
         b.setElevation(6*density);
-        b.setOutlineAmbientShadowColor(0xff43ffc3);
-        b.setOutlineSpotShadowColor(0xff43ffc3);
+        b.setOutlineAmbientShadowColor(violet?0xffaa83ff:0xff43ffc3);
+        b.setOutlineSpotShadowColor(violet?0xffaa83ff:0xff43ffc3);
     }
     // Only the shield and circuit art is drawn. All labels and controls are native.
     static final class Crest extends View {

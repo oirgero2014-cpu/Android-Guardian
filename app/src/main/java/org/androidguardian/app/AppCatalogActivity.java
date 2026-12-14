@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
@@ -26,7 +27,19 @@ import java.util.concurrent.Executors;
 public final class AppCatalogActivity extends Activity {
     static final String EXTRA_QUERY="guardian_app_query";
     static final String EXTRA_ACCESSIBILITY="guardian_accessibility_catalog";
-    private static final int GREEN=0xff62f3a3, SUB=0xffb8ccc2, DARK=0xff08130f, BORDER=0xff355d49;
+    private int GREEN=0xff62f3a3, SUB=0xffb8ccc2, DARK=0xff08130f, BORDER=0xff355d49, FG=Color.WHITE, CARD=0xff142a22, ACTIVE=0xff234736;
+    private boolean violet,light;
+    private CacheBatchController cache;
+    private Button review,cancelBatch;
+    private TextView selectionInfo;
+    private String operationStatus="";
+    private void theme(){
+        int appearance=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
+        light=appearance==2;violet=appearance==3;
+        if(violet){GREEN=0xffc5a4ff;SUB=0xffd1c6e7;DARK=0xff100c21;BORDER=0xff594779;CARD=0xff211735;ACTIVE=0xff392657;}
+        else if(light){GREEN=0xff07683d;SUB=0xff40594b;DARK=0xffeaf4ef;BORDER=0xffa2c7b1;CARD=0xfff9fffb;ACTIVE=0xffd7f1e2;FG=0xff11261c;}
+        else if(appearance==1){DARK=0xff080b0c;BORDER=0xff465556;CARD=0xff1d2425;ACTIVE=0xff303c3d;}
+    }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AppInventoryModel model=new AppInventoryModel();
     private final List<AppCatalogData.App> visible=new ArrayList<>();
@@ -52,15 +65,18 @@ public final class AppCatalogActivity extends Activity {
     }
     private LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private Button control(String label){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(Color.WHITE);
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(FG);
         b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));b.setPadding(dp(8),dp(6),dp(8),dp(6));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3362f3a3),panel(0xff142a22,BORDER,14),null));return b;
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3362f3a3),panel(CARD,BORDER,14),null));return b;
     }
     private void line(LinearLayout parent,View child,int top){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(top);parent.addView(child,p);
     }
     @Override public void onCreate(Bundle saved){
+        theme();
+        if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
+        cache=new CacheBatchController(this);
         accessibility=getIntent().getBooleanExtra(EXTRA_ACCESSIBILITY,false);
         if(saved!=null){
             category=Math.max(0,Math.min(2,saved.getInt("category",0)));
@@ -69,7 +85,7 @@ public final class AppCatalogActivity extends Activity {
             if(selected!=null)model.markAll(selected);
         }
         icons=new AppInventory.IconLoader(this,48);
-        LinearLayout root=vertical();root.setBackgroundColor(DARK);
+        LinearLayout root=vertical();root.setBackground(violet?GuardianStyle.violetBackdrop():panel(DARK,0,0));
         root.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             android.graphics.Insets ime=i.getInsets(WindowInsets.Type.ime());
@@ -79,12 +95,12 @@ public final class AppCatalogActivity extends Activity {
         Button back=control("‹");back.setContentDescription("Voltar");back.setTextSize(24);
         back.setOnClickListener(v->finish());top.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
         LinearLayout heading=vertical();heading.setPadding(dp(12),0,0,0);
-        heading.addView(text(accessibility?"Autorizações":"Guardian Manager",23,Color.WHITE,true));
+        heading.addView(text(accessibility?"Autorizações":"Guardian Manager",23,FG,true));
         heading.addView(text(accessibility?"Serviços de acessibilidade":"Aplicativos deste perfil",14,GREEN,false));
         top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));line(root,top,0);
         search=new EditText(this);search.setSingleLine();search.setHint("Buscar aplicativo ou pacote");
-        search.setTextColor(Color.WHITE);search.setHintTextColor(SUB);search.setTextSize(15);
-        search.setBackground(panel(0xff142a22,BORDER,14));search.setPadding(dp(14),dp(8),dp(14),dp(8));
+        search.setTextColor(FG);search.setHintTextColor(SUB);search.setTextSize(15);
+        search.setBackground(panel(CARD,BORDER,14));search.setPadding(dp(14),dp(8),dp(14),dp(8));
         search.setMinHeight(dp(46));line(root,search,12);
         LinearLayout categories=new LinearLayout(this);
         String[] names={"Todos","Usuário","Sistema"};
@@ -96,14 +112,14 @@ public final class AppCatalogActivity extends Activity {
         line(root,categories,10);
         if(!accessibility){
             LinearLayout actions=new LinearLayout(this);
-            mark=control("Marcar visíveis");clear=control("Limpar marcações");
+            mark=control("Selecionar visíveis");clear=control("Desmarcar todos");
             LinearLayout.LayoutParams p1=new LinearLayout.LayoutParams(0,-2,1);
             LinearLayout.LayoutParams p2=new LinearLayout.LayoutParams(0,-2,1);p2.setMarginStart(dp(6));
             actions.addView(mark,p1);actions.addView(clear,p2);line(root,actions,8);
-            mark.setOnClickListener(v->{List<String> pkgs=new ArrayList<>();for(AppCatalogData.App a:visible)pkgs.add(a.entry.pkg);model.markAll(pkgs);refresh();});
+            mark.setOnClickListener(v->{List<String> pkgs=visiblePackages();if(model.allMarked(pkgs))model.unmarkAll(pkgs);else model.markAll(pkgs);refresh();});
             clear.setOnClickListener(v->{model.clear();refresh();});
         }
-        subset=new CheckBox(this);subset.setText(accessibility?"Somente aplicativos com serviço":"Somente marcados");subset.setTextColor(Color.WHITE);subset.setTextSize(14);
+        subset=new CheckBox(this);subset.setText(accessibility?"Somente aplicativos com serviço":"Somente marcados");subset.setTextColor(FG);subset.setTextSize(14);
         if(saved!=null)subset.setChecked(saved.getBoolean("subset",false));
         line(root,subset,4);
         if(!accessibility)model.setMarkedOnly(subset.isChecked());
@@ -121,7 +137,19 @@ public final class AppCatalogActivity extends Activity {
         };
         list.setAdapter(adapter);
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(root);
+        if(!accessibility){
+            LinearLayout footer=vertical();footer.setPadding(dp(10),dp(8),dp(10),dp(8));footer.setBackground(panel(CARD,BORDER,20));
+            selectionInfo=text("0 selecionados",14,FG,true);footer.addView(selectionInfo);
+            review=control("Revisar cache dos marcados");line(footer,review,4);review.setOnClickListener(v->reviewSelection());
+            cancelBatch=control("Interromper lote");cancelBatch.setVisibility(View.GONE);line(footer,cancelBatch,4);
+            cancelBatch.setOnClickListener(v->{cache.cancel();operationStatus="Lote interrompido; o último resultado pode ser desconhecido. Confira os aplicativos.";refresh();});
+            line(root,footer,5);
+        }
+        setContentView(root);root.requestApplyInsets();
+        android.view.WindowInsetsController bars=getWindow().getInsetsController();if(bars!=null){
+            int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance(light?flags:0,flags);
+        }
         root.setFocusableInTouchMode(true);root.requestFocus();
         if(saved!=null)search.setText(saved.getString("query",""));
         else if(getIntent().hasExtra(EXTRA_QUERY))search.setText(getIntent().getStringExtra(EXTRA_QUERY));
@@ -139,8 +167,14 @@ public final class AppCatalogActivity extends Activity {
         super.onSaveInstanceState(out);out.putInt("category",category);out.putBoolean("subset",subset.isChecked());
         out.putString("query",search.getText().toString());out.putStringArrayList("selection",new ArrayList<>(model.markedPackages()));
     }
+    @Override protected void onStop(){
+        if(cache!=null&&cache.active()){
+            cache.cancel();operationStatus="Lote interrompido ao sair da tela. Confira o último aplicativo.";refresh();
+        }
+        super.onStop();
+    }
     @Override protected void onDestroy(){
-        destroyed=true;generation++;worker.shutdownNow();if(icons!=null)icons.close();super.onDestroy();
+        destroyed=true;generation++;if(cache!=null)cache.close();worker.shutdownNow();if(icons!=null)icons.close();super.onDestroy();
     }
     private void setCategory(int choice){
         category=choice;model.setCategory(choice==1?AppInventoryModel.Category.USER:choice==2?AppInventoryModel.Category.SYSTEM:AppInventoryModel.Category.ALL);
@@ -154,7 +188,7 @@ public final class AppCatalogActivity extends Activity {
             final AppCatalogData value=snapshot;
             runOnUiThread(()->{
                 if(destroyed || request!=generation)return;
-                data=value;loading=false;refresh();
+                data=value;loading=false;if(value.inventoryKnown){List<String> available=new ArrayList<>();for(AppCatalogData.App a:value.apps)available.add(a.entry.pkg);model.retain(available);}refresh();
             });
         });
     }
@@ -174,7 +208,7 @@ public final class AppCatalogActivity extends Activity {
             if(tabs[i]==null)continue;
             tabs[i].setText(names[i]+(data==null?"":" · "+totals[i]));
             tabs[i].setTextColor(i==category?GREEN:SUB);
-            tabs[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x3362f3a3),panel(i==category?0xff234736:0xff101f19,i==category?GREEN:BORDER,14),null));
+            tabs[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x3362f3a3),panel(i==category?ACTIVE:CARD,i==category?GREEN:BORDER,14),null));
         }
         String status=data==null?"Consultando aplicativos…":visible.size()+" de "+data.apps.size()+" aplicativos visíveis";
         if(data!=null && accessibility)status+=" · "+serviceApps+" com serviço, "+enabledApps+" autorizados\nToque no interruptor para confirmar no Android.";
@@ -184,7 +218,14 @@ public final class AppCatalogActivity extends Activity {
         if(loading && data!=null)status+="\nAtualizando…";
         if(data!=null && !loading && visible.isEmpty())status+="\nNenhum aplicativo corresponde ao filtro.";
         count.setText(status);
-        if(mark!=null){mark.setEnabled(!visible.isEmpty());clear.setEnabled(model.markedCount()>0);}
+        if(mark!=null){
+            boolean busy=cache.active();
+            mark.setText(model.allMarked(visiblePackages())?"Desmarcar visíveis":"Selecionar visíveis");
+            mark.setEnabled(!busy&&!loading&&!visible.isEmpty());clear.setEnabled(!busy&&model.markedCount()>0);
+            int markedVisible=0;for(AppCatalogData.App a:visible)if(model.isMarked(a.entry.pkg))markedVisible++;
+            selectionInfo.setText(model.markedCount()+" selecionados · "+(model.markedCount()-markedVisible)+" fora do filtro"+(operationStatus.isEmpty()?"":"\n"+operationStatus));
+            review.setEnabled(!busy&&!loading&&model.markedCount()>0);cancelBatch.setVisibility(busy?View.VISIBLE:View.GONE);cancelBatch.setEnabled(busy);
+        }
         adapter.notifyDataSetChanged();
     }
     private final class CardRow extends LinearLayout{
@@ -198,7 +239,7 @@ public final class AppCatalogActivity extends Activity {
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             header.addView(image,new LayoutParams(dp(48),dp(48)));
             LinearLayout labels=vertical();labels.setPadding(dp(12),0,dp(6),0);
-            name=text("",17,Color.WHITE,true);meta=text("",13,GREEN,false);pkg=text("",12,SUB,false);
+            name=text("",17,FG,true);meta=text("",13,GREEN,false);pkg=text("",12,SUB,false);
             labels.addView(name);labels.addView(meta);labels.addView(pkg);header.addView(labels,new LayoutParams(0,-2,1));
             chosen=new CheckBox(AppCatalogActivity.this);chosen.setButtonDrawable(R.drawable.guardian_selection_box);chosen.setButtonTintList(null);
             header.addView(chosen,new LayoutParams(dp(48),dp(48)));
@@ -207,22 +248,24 @@ public final class AppCatalogActivity extends Activity {
         void bind(AppCatalogData.App app){
             AppInventory.Entry e=app.entry;
             boolean active=accessibility?app.hasEnabled():model.isMarked(e.pkg);
-            card.setBackground(panel(active?0xff1c392d:0xff14241e,active?0xff62a87f:BORDER,18));
+            card.setBackground(panel(active?ACTIVE:CARD,active?GREEN:BORDER,18));
             name.setText(e.name);meta.setText(e.system?"Aplicativo do sistema":"Instalado pelo usuário");pkg.setText(e.pkg);
             icons.bind(image,e.pkg);
             body.removeAllViews();
             chosen.setOnCheckedChangeListener(null);
             chosen.setVisibility(accessibility?GONE:VISIBLE);
             if(!accessibility){
-                chosen.setChecked(model.isMarked(e.pkg));chosen.setContentDescription("Marcar "+e.name+" ("+e.pkg+")");
+                chosen.setChecked(model.isMarked(e.pkg));chosen.setEnabled(!cache.active());chosen.setContentDescription("Marcar "+e.name+" ("+e.pkg+")");
                 chosen.setOnCheckedChangeListener((v,c)->{model.mark(e.pkg,c);refresh();});
-                header.setOnClickListener(v->openAppSettings(e.pkg));
+                header.setOnClickListener(v->{if(!cache.active())openAppSettings(e.pkg);});
                 if(!e.system&&!e.pkg.equals(getPackageName())){
                     LinearLayout tools=new LinearLayout(AppCatalogActivity.this);
                     Button cache=control("Cache · atenção");
+                    cache.setEnabled(!AppCatalogActivity.this.cache.active());
                     cache.setOnClickListener(v->GuardianSafetyDialog.confirm(AppCatalogActivity.this,GuardianSafety.Operation.CACHE,e.name+" ("+e.pkg+")",()->openAppSettings(e.pkg)));
                     tools.addView(cache,new LayoutParams(0,dp(44),1));
                     Button clearData=control("Dados · alto risco");
+                    clearData.setEnabled(!AppCatalogActivity.this.cache.active());
                     clearData.setOnClickListener(v->GuardianSafetyDialog.confirm(AppCatalogActivity.this,GuardianSafety.Operation.CLEAR_DATA,e.name+" ("+e.pkg+")",()->openAppSettings(e.pkg)));
                     tools.addView(clearData,new LayoutParams(0,dp(44),1));line(body,tools,8);
                 }
@@ -234,7 +277,7 @@ public final class AppCatalogActivity extends Activity {
                 }else for(AppCatalogData.Service service:app.services){
                     LinearLayout row=new LinearLayout(AppCatalogActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);
                     LinearLayout details=vertical();
-                    details.addView(text(service.label,14,Color.WHITE,true));
+                    details.addView(text(service.label,14,FG,true));
                     String status=service.state==AccessibilityAuthorizationModel.State.ENABLED?"Autorizado"
                         :service.state==AccessibilityAuthorizationModel.State.DISABLED?"Desativado":"Autorização desconhecida";
                     details.addView(text(status,13,service.state==AccessibilityAuthorizationModel.State.ENABLED?GREEN:SUB,false));
@@ -256,6 +299,51 @@ public final class AppCatalogActivity extends Activity {
                 }
             }
         }
+    }
+    private List<String> visiblePackages(){List<String> values=new ArrayList<>();for(AppCatalogData.App a:visible)values.add(a.entry.pkg);return values;}
+    private boolean autoEligible(AppInventory.Entry e){
+        if(!CacheBatchPolicy.eligible(e.pkg,e.system))return false;
+        // Conservatively exclude apps exposing sensitive services, including disabled ones.
+        try{
+            android.content.pm.PackageInfo pi=getPackageManager().getPackageInfo(e.pkg,android.content.pm.PackageManager.GET_SERVICES|android.content.pm.PackageManager.GET_RECEIVERS);
+            if(pi.services!=null)for(android.content.pm.ServiceInfo svc:pi.services)if(Arrays.asList("android.permission.BIND_ACCESSIBILITY_SERVICE","android.permission.BIND_NOTIFICATION_LISTENER_SERVICE","android.permission.BIND_INPUT_METHOD","android.permission.BIND_VPN_SERVICE").contains(svc.permission))return false;
+            if(pi.receivers!=null)for(android.content.pm.ActivityInfo receiver:pi.receivers)if("android.permission.BIND_DEVICE_ADMIN".equals(receiver.permission))return false;
+            android.telecom.TelecomManager tel=getSystemService(android.telecom.TelecomManager.class);
+            if(tel!=null&&e.pkg.equals(tel.getDefaultDialerPackage()))return false;
+            if(e.pkg.equals(android.provider.Telephony.Sms.getDefaultSmsPackage(this)))return false;
+            return true;
+        }catch(RuntimeException|android.content.pm.PackageManager.NameNotFoundException error){return false;}
+    }
+    private void reviewSelection(){
+        if(data==null||loading||cache.active())return;
+        final List<AppInventory.Entry> targets=new ArrayList<>();
+        final List<String> auto=new ArrayList<>(), autoNames=new ArrayList<>();
+        for(AppCatalogData.App a:data.apps)if(model.isMarked(a.entry.pkg)){
+            targets.add(a.entry);if(autoEligible(a.entry)){auto.add(a.entry.pkg);autoNames.add(a.entry.name+" ("+a.entry.pkg+")");}
+        }
+        if(targets.isEmpty())return;
+        String[] labels=new String[targets.size()];
+        for(int i=0;i<targets.size();i++){AppInventory.Entry e=targets.get(i);labels[i]=e.name+" · "+(e.system?"Sistema — manual":auto.contains(e.pkg)?"Usuário — elegível para lote":"Protegido — manual")+"\n"+e.pkg;}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(targets.size()+" aplicativos marcados · "+auto.size()+" elegíveis para lote")
+            .setItems(labels,(d,n)->{AppInventory.Entry item=targets.get(n);GuardianSafetyDialog.confirm(this,GuardianSafety.Operation.CACHE,item.name+" ("+item.pkg+")",()->openAppSettings(item.pkg));})
+            .setNegativeButton("Voltar",null);
+        if(!auto.isEmpty())dialog.setPositiveButton("Limpar somente cache ("+auto.size()+")",(d,n)->{
+            if(GuardianCopy.Lang.from(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("language",null))!=GuardianCopy.Lang.PT&&GuardianCopy.Lang.from(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("language",null))!=GuardianCopy.Lang.PTPT){
+                Toast.makeText(this,"Cache batch requires Portuguese safety guidance in this version.",Toast.LENGTH_LONG).show();return;
+            }
+            ShizukuUsage.State state=ShizukuUsage.state(this);
+            if(state==ShizukuUsage.State.NEEDS_PERMISSION){
+                new AlertDialog.Builder(this).setTitle("Autorizar Shizuku?").setMessage("Após autorizar, abra novamente a revisão e confirme. Nenhum cache será limpo agora.").setNegativeButton("Cancelar",null).setPositiveButton("Autorizar",(x,y)->{try{rikka.shizuku.Shizuku.requestPermission(49);}catch(RuntimeException e){Toast.makeText(this,"Autorização indisponível.",Toast.LENGTH_SHORT).show();}}).show();return;
+            }
+            if(state!=ShizukuUsage.State.AUTHORIZED){Toast.makeText(this,state.label+" · use a revisão manual.",Toast.LENGTH_LONG).show();return;}
+            GuardianSafetyDialog.confirm(this,GuardianSafety.Operation.BATCH_CACHE,String.join("\n",autoNames)+"\n\n"+(targets.size()-auto.size())+" excluído(s) do lote automático.",()->{
+                if(destroyed||cache.active()||ShizukuUsage.state(this)!=ShizukuUsage.State.AUTHORIZED)return;
+                operationStatus="Iniciando limpeza exclusiva de cache…";
+                cache.start(new ArrayList<>(auto),message->{operationStatus=message;refresh();},report->{if(destroyed)return;operationStatus="Lote finalizado. Confira o relatório.";refresh();new AlertDialog.Builder(this).setTitle("Resultado do cache").setMessage(report).setPositiveButton("Fechar",null).show();});
+                refresh();
+            });
+        });
+        dialog.show();
     }
     private void openAppSettings(String pkg){
         try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",pkg,null)));}

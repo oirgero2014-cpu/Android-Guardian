@@ -35,7 +35,7 @@ final class AppInventory {
         for (ApplicationInfo app : pm.getInstalledApplications(0)) {
             String label = app.packageName;
             try { label = app.loadLabel(pm).toString(); } catch (RuntimeException ignored) {}
-            result.add(new Entry(label, app.packageName, (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0));
+            result.add(new Entry(label, app.packageName, (app.flags & (ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0));
         }
         result.sort(Comparator.comparing((Entry e) -> e.name.toLowerCase(Locale.ROOT)).thenComparing(e -> e.pkg));
         return result;
