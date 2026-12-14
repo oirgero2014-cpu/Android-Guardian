@@ -557,7 +557,7 @@ public class MainActivity extends Activity {
    });
    module(l,"Guardian Manager","Painel de aplicativos, filtros e seleção","APP",this::showInventory);
    module(l,"Autorizações de acessibilidade","Serviços instalados · ativar e desativar","ACE",this::showAccessibilityCatalog);
-   module(l,"Guardian Audio","Diagnóstico de mídia do Android Auto · sem microfone","AUD",this::showAudio);
+   module(l,"Guardian Audio","Android Auto · Teste manual e diagnóstico","AUD",this::showAudio);
    gap(l,6);label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Guardian Cleaner","Guardian AI");
    action(l,"Sobre o aplicativo",false,this::showAbout);
@@ -634,8 +634,8 @@ public class MainActivity extends Activity {
    LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
    panel.setPadding(dp(18),dp(8),dp(18),dp(8));
    label(panel,"Diagnóstico de mídia — Android Auto",18,Color.WHITE,true,Gravity.START);
-   label(panel,"Microfone removido",16,GREEN,true,Gravity.START);
-   label(panel,"Não inicia sessão de voz, não captura áudio nem altera volume, foco, Bluetooth ou rotas. O reinício assistido pode interromper a conexão; use apenas com o carro estacionado.",14,SUB,false,Gravity.START);
+   action(panel,"Teste de microfone sem salvar",true,()->startActivity(new Intent(this,CarMicActivity.class)));
+   label(panel,"Só o teste manual acima usa o microfone. As consultas abaixo não captam áudio. O reinício assistido interrompe a conexão.",14,SUB,false,Gravity.START);
    gap(panel,10);
    TextView route=label(panel,AudioDiagnostics.capture(this),14,Color.WHITE,false,Gravity.START);
    button(panel,"Atualizar indicadores",()->route.setText(AudioDiagnostics.capture(this)));
@@ -733,7 +733,7 @@ public class MainActivity extends Activity {
            });
          };
          handler.postDelayed(audioCapture,12000L);
-         Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada; o Guardian não aciona o microfone.",Toast.LENGTH_LONG).show();
+         Toast.makeText(this,"Captura em 12 s. Prepare a condição indicada; esta consulta não aciona o microfone.",Toast.LENGTH_LONG).show();
        }else if(i==2){
          showAudioReport("Comparação de áudio",AudioDiagnostics.report(this));
        }else {

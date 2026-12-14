@@ -57,7 +57,7 @@ final class AudioDiagnostics {
         android.content.SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return "A — Android Auto conectado, som mudo\n" + p.getString("a", "Ainda não capturado.")
             + "\n\nB — Android Auto conectado, som presente\n" + p.getString("b", "Ainda não capturado.")
-            + "\n\nAs condições A e B são informadas pelo usuário. Os indicadores são locais, não comprovam a saída de mídia efetiva do Android Auto e não identificam quem possui o foco de áudio. O Guardian não acessa microfone nem altera a rota.";
+            + "\n\nAs condições A e B são informadas pelo usuário. Os indicadores são locais, não comprovam a saída de mídia efetiva do Android Auto e não identificam quem possui o foco de áudio. Este diagnóstico não acessa o microfone nem altera a rota.";
     }
     static void clear(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
