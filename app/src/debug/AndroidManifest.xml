@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Development-only: the user specifically requested an inventory of system and user apps.
+         Access is invoked only from Guardian Manager after disclosure/confirmation, kept local,
+         and is not included in the release variant. Public store approval has not been obtained. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+</manifest>
