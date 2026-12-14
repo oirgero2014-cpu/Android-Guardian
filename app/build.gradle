@@ -1,10 +1,10 @@
 plugins { id 'com.android.application' }
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
- defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 37; versionName '0.18.3-dev' }
+ defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 38; versionName '0.18.4-dev' }
  buildTypes {
   debug {
-   applicationIdSuffix '.test0183'
+   applicationIdSuffix '.test0184'
    // The installer label uses the same version as the manifest, not a manually updated XML.
    resValue 'string', 'guardian_app_label', "Guardian Teste ${android.defaultConfig.versionName}"
   }

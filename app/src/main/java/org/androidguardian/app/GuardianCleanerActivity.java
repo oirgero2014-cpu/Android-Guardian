@@ -20,6 +20,15 @@ public final class GuardianCleanerActivity extends Activity {
     private final List<Candidate> items=new ArrayList<>();
     private GuardianToolScreen ui;private TextView status,selection;private ProgressBar progress;private Button pick,remove;private LinearLayout list;
     private volatile boolean destroyed;
+    private LinearLayout filters;
+    private EditText query;
+    private TextView range;
+    private Button previous,next,markPage,clear;
+    private final List<Candidate> matches=new ArrayList<>();
+    private int page;
+    private boolean working;
+    private CleanerReviewModel.Filter filter=CleanerReviewModel.Filter.ALL;
+    private final List<Button> tabs=new ArrayList<>();
     private static final class Candidate{
         final Uri uri;final String name;final long bytes,modified;
         Candidate(Uri uri,String name,long bytes,long modified){this.uri=uri;this.name=name;this.bytes=bytes;this.modified=modified;}
@@ -34,9 +43,38 @@ public final class GuardianCleanerActivity extends Activity {
         status=ui.text("Nenhuma pasta selecionada. Não há acesso aos arquivos de outros aplicativos.",14,false);ui.body.addView(status);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);
         progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ui.green));progress.setVisibility(android.view.View.GONE);ui.body.addView(progress,new LinearLayout.LayoutParams(-1,ui.dp(12)));
+        filters=new LinearLayout(this);filters.setOrientation(LinearLayout.VERTICAL);ui.body.addView(filters);
+        filters.setVisibility(android.view.View.GONE);
+        query=new EditText(this);query.setHint("Pesquisar arquivo");query.setSingleLine();query.setTextColor(ui.foreground);query.setHintTextColor(ui.muted);filters.addView(query);
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){page=0;if(list!=null&&!working)renderList();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        String[] names={"Todos","Temporários","APKs","Marcados"};
+        LinearLayout row=null;
+        for(CleanerReviewModel.Filter type:CleanerReviewModel.Filter.values()){
+            if(type.ordinal()%2==0)row=pair();
+            tabs.add(key(row,names[type.ordinal()],()->{filter=type;page=0;renderList();}));
+        }
+        range=ui.text("",14,false);filters.addView(range);
+        row=pair();previous=key(row,"Anterior",()->{page--;renderList();});next=key(row,"Próxima",()->{page++;renderList();});
+        row=pair();markPage=key(row,"Marcar página",()->{
+            int start=CleanerReviewModel.first(page,matches.size());
+            for(int i=start;i<Math.min(start+CleanerReviewModel.PAGE,matches.size());i++)selected.add(matches.get(i).uri);
+            renderList();
+        });
+        clear=key(row,"Desmarcar tudo",()->{selected.clear();renderList();});
         selection=ui.text("Nenhum arquivo marcado.",14,true);ui.body.addView(selection);
-        remove=ui.button(ui.body,"Excluir arquivos marcados",false,this::confirm);remove.setEnabled(false);
+        remove=ui.button(ui.body,"Revisar antes de excluir",false,this::confirm);remove.setEnabled(false);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);ui.body.addView(list);
+    }
+    private LinearLayout pair(){
+        LinearLayout row=new LinearLayout(this);filters.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;
+    }
+    private Button key(LinearLayout row,String title,Runnable action){
+        Button b=new Button(this);ui.style(b,false);b.setText(title);b.setTextSize(14);b.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(ui.dp(2),ui.dp(3),ui.dp(2),ui.dp(3));row.addView(b,p);return b;
     }
     private void choose(){
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -46,10 +84,10 @@ public final class GuardianCleanerActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri tree=data.getData();if(!DocumentsContract.isTreeUri(tree)){status.setText("Pasta não reconhecida.");return;}
-        selected.clear();items.clear();list.removeAllViews();selection.setText("Nenhum arquivo marcado.");busy(true);status.setText("Examinando a pasta selecionada…");
+        selected.clear();items.clear();list.removeAllViews();selection.setText("Nenhum arquivo marcado.");busy(true);page=0;filter=CleanerReviewModel.Filter.ALL;query.setText("");status.setText("Examinando a pasta selecionada…");
         worker.execute(()->scan(tree));
     }
-    private void busy(boolean value){pick.setEnabled(!value);remove.setEnabled(!value&&!selected.isEmpty());progress.setVisibility(value?android.view.View.VISIBLE:android.view.View.GONE);}
+    private void busy(boolean value){working=value;filters.setVisibility(value||items.isEmpty()?android.view.View.GONE:android.view.View.VISIBLE);pick.setEnabled(!value);if(value)remove.setEnabled(false);else updateSelection();progress.setVisibility(value?android.view.View.VISIBLE:android.view.View.GONE);}
     private void scan(Uri tree){
         final ArrayList<Candidate> found=new ArrayList<>();int checked=0;long candidateBytes=0;boolean truncated=false;String error=null;
         try{
@@ -71,11 +109,22 @@ public final class GuardianCleanerActivity extends Activity {
                 }
             }
         }catch(RuntimeException e){error="Não foi possível examinar a pasta. Nenhum arquivo foi excluído.";found.clear();}
-        final String summary=error!=null?error:checked+" entradas examinadas · "+found.size()+" possíveis resíduos/APKs · "+android.text.format.Formatter.formatFileSize(this,candidateBytes)+". "+(truncated?"Limite de 500 entradas atingido; resultado parcial. ":"")+"Somente arquivos diretamente nesta pasta. Nada está marcado.";
+        found.sort((a,b)->Long.compare(b.bytes,a.bytes));
+        final String summary=error!=null?error:checked+" entradas examinadas · "+found.size()+" possíveis resíduos/APKs · "+android.text.format.Formatter.formatFileSize(this,candidateBytes)+". "+(truncated?"Limite de 500 entradas atingido; resultado parcial. ":"")+"Somente arquivos diretamente nesta pasta.";
         runOnUiThread(()->{if(destroyed)return;items.clear();items.addAll(found);status.setText(summary);renderList();busy(false);});
     }
     private void renderList(){
-        list.removeAllViews();
+        list.removeAllViews();matches.clear();
+        String term=query.getText().toString();
+        for(Candidate item:items)if(CleanerReviewModel.matches(item.name,selected.contains(item.uri),filter,term))matches.add(item);
+        int start=CleanerReviewModel.first(page,matches.size()),end=Math.min(start+CleanerReviewModel.PAGE,matches.size());
+        page=start/CleanerReviewModel.PAGE;
+        for(int i=0;i<tabs.size();i++){
+            Button tab=tabs.get(i);tab.setSelected(i==filter.ordinal());tab.setTextColor(tab.isSelected()?ui.green:ui.muted);
+            tab.setTypeface(tab.isSelected()?android.graphics.Typeface.DEFAULT_BOLD:android.graphics.Typeface.DEFAULT);
+        }
+        range.setText(matches.isEmpty()?"Nenhum resultado":(start+1)+"–"+end+" de "+matches.size()+" · maiores primeiro");
+        previous.setEnabled(start>0);next.setEnabled(end<matches.size());markPage.setEnabled(end>start&&filter!=CleanerReviewModel.Filter.SELECTED);
         int apks=0;long apkBytes=0,tempBytes=0;
         for(Candidate item:items){
             if(item.name.toLowerCase(Locale.ROOT).endsWith(".apk")){apks++;apkBytes=saturatedAdd(apkBytes,item.bytes);}
@@ -86,21 +135,31 @@ public final class GuardianCleanerActivity extends Activity {
             totals.addView(ui.text("Instaladores ("+apks+") · "+android.text.format.Formatter.formatFileSize(this,apkBytes),15,true));
             totals.addView(ui.text("Temporários ("+(items.size()-apks)+") · "+android.text.format.Formatter.formatFileSize(this,tempBytes),15,true));
         }
-        for(Candidate item:items){
-            LinearLayout card=ui.card(list);CheckBox cb=new CheckBox(this);cb.setText(item.name);cb.setTextColor(ui.foreground);cb.setChecked(false);card.addView(cb);
+        for(Candidate item:matches.subList(start,end)){
+            LinearLayout card=ui.card(list);CheckBox cb=new CheckBox(this);cb.setText(item.name);cb.setTextColor(ui.foreground);cb.setChecked(selected.contains(item.uri));card.addView(cb);
             card.addView(ui.text(android.text.format.Formatter.formatFileSize(this,item.bytes)+" · "+(item.name.toLowerCase(Locale.ROOT).endsWith(".apk")?"Instalador APK":"Possível temporário"),14,false));
-            cb.setOnCheckedChangeListener((v,checked)->{if(checked)selected.add(item.uri);else selected.remove(item.uri);remove.setEnabled(!selected.isEmpty());updateSelection();});
+            cb.setOnCheckedChangeListener((v,checked)->{if(checked)selected.add(item.uri);else selected.remove(item.uri);if(filter==CleanerReviewModel.Filter.SELECTED)renderList();else updateSelection();});
         }
+        updateSelection();
     }
     private static long saturatedAdd(long a,long b){return b>0&&a>Long.MAX_VALUE-b?Long.MAX_VALUE:a+Math.max(0,b);}
-    private void updateSelection(){long bytes=0;for(Candidate item:items)if(selected.contains(item.uri))bytes=saturatedAdd(bytes,item.bytes);
-        selection.setText(selected.size()+" arquivo(s) marcado(s) · "+android.text.format.Formatter.formatFileSize(this,bytes));
+    private int markedMatches(){
+        int count=0;for(Candidate item:matches)if(selected.contains(item.uri))count++;return count;
+    }
+    private void updateSelection(){
+        long bytes=0;for(Candidate item:items)if(selected.contains(item.uri))bytes=saturatedAdd(bytes,item.bytes);
+        int count=markedMatches(),hidden=selected.size()-count;
+        clear.setEnabled(!selected.isEmpty());
+        remove.setEnabled(!working&&CleanerReviewModel.ready(selected.size(),count));
+        selection.setText(selected.size()+" marcado(s) no total · "+android.text.format.Formatter.formatFileSize(this,bytes)
+            +(hidden>0?"\n"+hidden+" fora do filtro. Apague a busca e toque em Marcados para revisar.":""));
     }
     private void confirm(){
+        if(working||!CleanerReviewModel.ready(selected.size(),markedMatches()))return;
         ArrayList<Candidate> batch=new ArrayList<>();for(Candidate i:items)if(selected.contains(i.uri))batch.add(i);
         if(batch.isEmpty())return;
         StringBuilder names=new StringBuilder();
-        for(Candidate item:batch)names.append("• ").append(item.name).append('\n');
+        for(Candidate item:batch)names.append("• ").append(item.name).append(" · ").append(android.text.format.Formatter.formatFileSize(this,item.bytes)).append('\n');
         GuardianSafetyDialog.confirm(this,GuardianSafety.Operation.DELETE_FILES,batch.size()+" arquivo(s):\n"+names,()->{
             busy(true);list.removeAllViews();status.setText("Excluindo somente os arquivos confirmados…");worker.execute(()->delete(batch));
         });
@@ -122,7 +181,7 @@ public final class GuardianCleanerActivity extends Activity {
             }catch(Exception e){failed++;}
         }
         String report=ok+" exclusão(ões) confirmada(s) pelo fornecedor · "+failed+" não excluído(s). Tamanho informado: "+android.text.format.Formatter.formatFileSize(this,removed)+". Examine a pasta novamente.";
-        runOnUiThread(()->{if(destroyed)return;items.clear();selected.clear();updateSelection();status.setText(report);busy(false);});
+        runOnUiThread(()->{if(destroyed)return;items.clear();matches.clear();selected.clear();updateSelection();status.setText(report);busy(false);});
     }
     @Override protected void onDestroy(){destroyed=true;worker.shutdownNow();super.onDestroy();}
 }
