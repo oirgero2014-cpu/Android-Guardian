@@ -57,7 +57,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private final java.util.EnumMap<AutoCarPlayer,Button> playerButtons=new java.util.EnumMap<>(AutoCarPlayer.class);
     private AutoCarPlayer lastOpenedPlayer;
     private final AutoCarTransport transport=new AutoCarTransport(this);
-    private android.widget.CheckBox systemMedia;
+    private android.widget.Switch systemMedia;
 
     private ProgressBar timer;
     private Boolean displayed;
@@ -219,24 +219,66 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
 
     /** Playback controls are independent of the microphone test. */
+    private android.graphics.drawable.GradientDrawable musicSurface(int top,int bottom,int edge,int radius){
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{top,bottom});
+        shape.setCornerRadius(dp(radius));
+        shape.setStroke(dp(1),edge);
+        return shape;
+    }
+    private void musicKey(Button b,boolean prominent,boolean selected){
+        int top=prominent?0xff9aeeff:selected?0xff154f70:0xff1b3146;
+        int end=prominent?0xff47aeff:selected?0xff0b273d:0xff0a1726;
+        int edge=prominent?0xffc2f8ff:selected?0xff62dfff:0xff345069;
+        b.setBackgroundTintList(null);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(prominent?0x44002138:0x4887dfff),
+            musicSurface(top,end,edge,18),null));
+        b.setTextColor(prominent?0xff042039:selected?0xffa2f4ff:0xffe8f3ff);
+        b.setSelected(selected);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+    }
     private void addMediaControls(LinearLayout parent){
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(8),dp(10),dp(8));
-        panel.setBackground(GuardianStyle.glass(this,false));
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(16);parent.addView(panel,params);
-        text(panel,"Controle de música",18,true).setTextColor(GREEN);
-        text(panel,"Escolha a playlist no app, volte e toque em Tocar. O app pode retomar a última fila disponível.",12,false);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12),dp(12),dp(12),dp(8));
+        panel.setBackground(musicSurface(0xff122c43,0xff050d18,0xff30516d,24));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(0,dp(16),0,dp(16));parent.addView(panel,params);
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(head,-1,-2);
+        TextView title=text(head,"Música",23,true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout wave=new LinearLayout(this);wave.setGravity(Gravity.CENTER);
+        wave.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        head.addView(wave,-2,dp(40));
+        int[] heights={5,10,17,9,23,32,17,10,20,27,15,8,12,6};
+        for(int height:heights){
+            View mark=new View(this);
+            mark.setBackground(musicSurface(0xffa2eeff,0xff3994ef,0,2));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(3),dp(height));
+            lp.setMargins(dp(1),0,dp(1),0);wave.addView(mark,lp);
+        }
         addPlayerShortcuts(panel);
-        boolean compact=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.2f;
+        boolean compact=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.15f;
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
         mediaButton(row,"Anterior",AutoCarMediaKeys.Command.PREVIOUS,GuardianGlyph.Kind.MEDIA_PREVIOUS);
         mediaButton(row,"Tocar",AutoCarMediaKeys.Command.PLAY,GuardianGlyph.Kind.MEDIA_PLAY);
         if(compact){row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));}
         mediaButton(row,"Pausar",AutoCarMediaKeys.Command.PAUSE,GuardianGlyph.Kind.MEDIA_PAUSE);
         mediaButton(row,"Próxima",AutoCarMediaKeys.Command.NEXT,GuardianGlyph.Kind.MEDIA_NEXT);
-        mediaStatus=text(panel,"Escolha um app acima ou controle a mídia atual do Android.",12,false);
+        mediaStatus=text(panel,"",13,false);
+        mediaStatus.setTextColor(0xffc6daef);
+        mediaStatus.setGravity(Gravity.CENTER);
+        mediaStatus.setPadding(dp(4),dp(10),dp(4),dp(12));
         mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        systemMedia=new android.widget.CheckBox(this);
-        systemMedia.setText("Modo Android • controlar o player do sistema");
+        View divider=new View(this);divider.setBackgroundColor(0xff29455d);panel.addView(divider,-1,dp(1));
+        systemMedia=new android.widget.Switch(this);
+        systemMedia.setMinHeight(dp(50));systemMedia.setSwitchPadding(dp(10));
+        int[][] states={{android.R.attr.state_checked},{}};
+        systemMedia.setThumbTintList(new android.content.res.ColorStateList(states,new int[]{0xff77deff,0xffb1c8dd}));
+        systemMedia.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{0xff18679e,0xff304356}));
+        systemMedia.setText("Modo Android");
         systemMedia.setTextColor(WHITE);
         systemMedia.setTextSize(13);
         systemMedia.setChecked(lastOpenedPlayer==null || getPreferences(MODE_PRIVATE).getBoolean("systemMedia",false));
@@ -247,6 +289,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             refreshPlayerShortcuts();
         });
         panel.addView(systemMedia,-1,-2);
+        mediaStatus.setText(systemMedia.isChecked()?"O Android escolhe o app de mídia.":lastOpenedPlayer==null?"Escolha um app acima.":"Toque em Tocar para retomar a fila.");
+        refreshPlayerShortcuts();
 
     }
     private void addVolumeControls(LinearLayout parent){
@@ -474,19 +518,19 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         }catch(RuntimeException e){refreshVolume();Toast.makeText(this,"O Android não permitiu alterar o volume desta rota.",Toast.LENGTH_SHORT).show();}
     }
     private void addPlayerShortcuts(LinearLayout panel){
-        text(panel,"Escolher aplicativo de música",15,true);
-        boolean compact=getResources().getConfiguration().screenWidthDp<365||getResources().getConfiguration().fontScale>1.2f;
-        LinearLayout row=new LinearLayout(this);row.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+
+        boolean compact=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>1.2f;
+        LinearLayout row=new LinearLayout(this);row.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
         panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
         for(AutoCarPlayer player:AutoCarPlayer.values()){
-            Button tile=new Button(this);tile.setAllCaps(false);tile.setTextSize(12);tile.setTextColor(WHITE);tile.setMinWidth(0);tile.setMinimumWidth(0);tile.setMinHeight(dp(compact?68:100));tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(4),dp(8),dp(4),dp(8));tile.setCompoundDrawablePadding(dp(5));tile.setBackground(GuardianStyle.glass(this,false));
+            Button tile=new Button(this);tile.setAllCaps(false);tile.setTextSize(12);tile.setTextColor(WHITE);tile.setMinWidth(0);tile.setMinimumWidth(0);tile.setMinHeight(dp(compact?60:104));tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4),dp(8),dp(4),dp(8));tile.setCompoundDrawablePadding(dp(7));
             LinearLayout.LayoutParams p=compact?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
             p.setMargins(dp(2),dp(3),dp(2),dp(3));row.addView(tile,p);
             tile.setOnClickListener(v->openPlayer(player));playerButtons.put(player,tile);
         }
         playerStatus=text(panel,"",12,false);playerStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        refreshPlayerShortcuts();
+        playerStatus.setTextColor(0xff96dfff);playerStatus.setGravity(Gravity.CENTER);playerStatus.setPadding(0,dp(12),0,dp(7));
     }
     private Intent playerIntent(AutoCarPlayer player){
         try{return getPackageManager().getLaunchIntentForPackage(player.pkg);}catch(RuntimeException e){return null;}
@@ -498,13 +542,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             boolean available=playerIntent(player)!=null;
             android.graphics.drawable.Drawable icon;
             try{icon=getPackageManager().getApplicationIcon(player.pkg);}catch(PackageManager.NameNotFoundException|RuntimeException e){icon=getDrawable(android.R.drawable.sym_def_app_icon);}
-            if(icon!=null)icon.setBounds(0,0,dp(34),dp(34));
-            tile.setCompoundDrawablesRelative(null,icon,null,null);
-            tile.setText(player.label+"\n"+(available?"Abrir":"Indisponível"));
+            if(icon!=null)icon.setBounds(0,0,dp(38),dp(38));
+            boolean stacked=((LinearLayout)tile.getParent()).getOrientation()==LinearLayout.VERTICAL;
+            tile.setCompoundDrawablesRelative(stacked?icon:null,stacked?null:icon,null,null);
+            boolean selected=available&&lastOpenedPlayer==player&&systemMedia!=null&&!systemMedia.isChecked();
+            musicKey(tile,false,selected);
+            tile.setText(player.label+(available?"":"\nIndisponível"));
             tile.setEnabled(available);tile.setAlpha(available?1f:.55f);
             tile.setContentDescription(player.label+(available?", abrir aplicativo instalado":", indisponível neste perfil"));
         }
-        playerStatus.setText(lastOpenedPlayer==null?"Toque em um ícone e escolha o que deseja ouvir.":(systemMedia!=null&&systemMedia.isChecked()?"Modo Android • último app aberto: ":"Controle direto • ")+lastOpenedPlayer.label);
+        playerStatus.setText(systemMedia!=null&&systemMedia.isChecked()?"Áudio do sistema":
+            lastOpenedPlayer==null?"Escolha um aplicativo":"Controle direto • "+lastOpenedPlayer.label);
     }
     private void openPlayer(AutoCarPlayer player){
         Intent intent=playerIntent(player);
@@ -515,16 +563,19 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             lastOpenedPlayer=player;
             getPreferences(MODE_PRIVATE).edit().putString("transportPlayer",player.pkg).putBoolean("systemMedia",false).apply();
             systemMedia.setChecked(false);
-            mediaStatus.setText("Toque em Tocar para iniciar ou retomar a fila do "+player.label+".");
+            mediaStatus.setText("Escolha a playlist e volte para tocar.");
             refreshPlayerShortcuts();
         }
         catch(RuntimeException e){refreshPlayerShortcuts();playerStatus.setText("Não foi possível abrir "+player.label+".");}
     }
     private void mediaButton(LinearLayout row,String label,AutoCarMediaKeys.Command command,GuardianGlyph.Kind kind){
         Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(WHITE);b.setTextSize(12);
-        b.setGravity(Gravity.CENTER);b.setMinHeight(dp(64));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(3),dp(8),dp(3),dp(6));
-        GuardianGlyph icon=new GuardianGlyph(kind,GREEN);icon.setBounds(0,0,dp(24),dp(24));
-        b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));b.setBackground(GuardianStyle.glass(this,false));
+        b.setGravity(Gravity.CENTER);b.setMinHeight(dp(76));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(3),dp(8),dp(3),dp(6));
+        boolean play=command==AutoCarMediaKeys.Command.PLAY;
+        musicKey(b,play,false);
+        GuardianGlyph icon=new GuardianGlyph(kind,play?0xff042039:0xffa2deff);
+        icon.setBounds(0,0,dp(28),dp(28));
+        b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(4),dp(2),dp(4));row.addView(b,p);
         b.setContentDescription(label+" música");b.setOnClickListener(v->sendMedia(command,label));
     }
