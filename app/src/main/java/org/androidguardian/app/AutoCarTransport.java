@@ -1,0 +1,144 @@
+package org.androidguardian.app;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
+import android.media.browse.MediaBrowser;
+import android.media.session.MediaController;
+import android.media.session.PlaybackState;
+import android.os.Handler;
+import android.os.Looper;
+import android.service.media.MediaBrowserService;
+import android.view.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Only connects on a button press. Never starts playback on opening a shortcut. */
+@SuppressWarnings("deprecation")
+final class AutoCarTransport {
+    interface Status { void show(String text); }
+    private final Context context;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private MediaBrowser browser;
+    private MediaController controller;
+    private int generation;
+    private AutoCarPlayer target;
+
+    AutoCarTransport(Context context){this.context=context;}
+
+    void close(){
+        generation++;
+        main.removeCallbacksAndMessages(null);
+        disconnect();
+        target=null;
+    }
+    private void disconnect(){
+        MediaBrowser old=browser;
+        browser=null;
+        controller=null;
+        if(old!=null)try{old.disconnect();}catch(RuntimeException ignored){}
+    }
+
+    void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status){
+        if(target==player && controller!=null && browser!=null && browser.isConnected()){
+            main.removeCallbacksAndMessages(null);
+            dispatch(cmd,label,status);
+            return;
+        }
+        close();
+        target=player;
+        status.show("Conectando ao "+player.label+"…");
+        List<ComponentName> services=new ArrayList<>();
+        try{
+            Intent intent=new Intent(MediaBrowserService.SERVICE_INTERFACE).setPackage(player.pkg);
+            for(ResolveInfo r:context.getPackageManager().queryIntentServices(intent,0)){
+                ServiceInfo s=r.serviceInfo;
+                if(s!=null && s.exported && s.enabled && player.pkg.equals(s.packageName))
+                    services.add(new ComponentName(s.packageName,s.name));
+            }
+        }catch(RuntimeException ignored){}
+        connect(services,0,cmd,label,status);
+    }
+
+    private void connect(List<ComponentName> services,int index,AutoCarMediaKeys.Command cmd,String label,Status status){
+        if(index>=services.size() || index>=2){
+            fallback(cmd,label,status);
+            return;
+        }
+        int ticket=++generation;
+        Runnable next=()->{
+            if(ticket!=generation || controller!=null)return;
+            generation++;
+            disconnect();
+            connect(services,index+1,cmd,label,status);
+        };
+        MediaBrowser.ConnectionCallback cb=new MediaBrowser.ConnectionCallback(){
+            @Override public void onConnected(){
+                if(ticket!=generation || controller!=null)return;
+                main.removeCallbacks(next);
+                try{
+                    MediaController c=new MediaController(context,browser.getSessionToken());
+                    if(!target.pkg.equals(c.getPackageName())){next.run();return;}
+                    controller=c;
+                }catch(RuntimeException e){next.run();return;}
+                dispatch(cmd,label,status);
+            }
+            @Override public void onConnectionFailed(){next.run();}
+            @Override public void onConnectionSuspended(){
+                if(ticket!=generation)return;
+                if(controller==null)next.run();
+                else {close();status.show("Conexão interrompida. Toque novamente para reconectar.");}
+            }
+        };
+        try{
+            browser=new MediaBrowser(context,services.get(index),cb,null);
+            main.postDelayed(next,2500);
+            browser.connect();
+        }catch(RuntimeException e){main.removeCallbacks(next);next.run();}
+    }
+
+    private void dispatch(AutoCarMediaKeys.Command cmd,String label,Status status){
+        try{
+            MediaController.TransportControls t=controller.getTransportControls();
+            switch(cmd){
+                case PLAY: t.play();break;
+                case PAUSE: t.pause();break;
+                case NEXT: t.skipToNext();break;
+                case PREVIOUS: t.skipToPrevious();break;
+            }
+            status.show(target.label+" • "+label+" enviado");
+            if(cmd==AutoCarMediaKeys.Command.PLAY)main.postDelayed(()->{
+                try{
+                    PlaybackState s=controller.getPlaybackState();
+                    if(s!=null && s.getState()==PlaybackState.STATE_PLAYING)
+                        status.show(target.label+" • Reproduzindo");
+                    else if(s!=null && s.getState()==PlaybackState.STATE_BUFFERING)
+                        status.show(target.label+" • Carregando…");
+                    else status.show(target.label+" não confirmou a reprodução. Confira a fila ou use o modo Android.");
+                }catch(RuntimeException e){status.show("Não foi possível confirmar a reprodução.");}
+            },1800);
+        }catch(RuntimeException e){
+            close();
+            status.show("Comando recusado. Tente o modo Android.");
+        }
+    }
+
+    private void fallback(AutoCarMediaKeys.Command cmd,String label,Status status){
+        try{
+            Intent key=new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(target.pkg);
+            for(ResolveInfo r:context.getPackageManager().queryBroadcastReceivers(key,0)){
+                if(r.activityInfo==null || !r.activityInfo.exported || !r.activityInfo.enabled ||
+                    !target.pkg.equals(r.activityInfo.packageName))continue;
+                key.setComponent(new ComponentName(target.pkg,r.activityInfo.name));
+                long down=android.os.SystemClock.uptimeMillis();
+                AutoCarMediaKeys.send(cmd,(action,code)->context.sendBroadcast(new Intent(key)
+                    .putExtra(Intent.EXTRA_KEY_EVENT,new KeyEvent(down,android.os.SystemClock.uptimeMillis(),action,code,0))));
+                status.show(target.label+" • "+label+" enviado sem confirmação. Se necessário, use o modo Android.");
+                return;
+            }
+        }catch(RuntimeException ignored){}
+        status.show(target.label+" não liberou controle direto. Ative o modo Android e tente novamente.");
+    }
+}

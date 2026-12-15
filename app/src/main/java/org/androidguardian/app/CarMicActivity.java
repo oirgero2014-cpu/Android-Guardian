@@ -49,6 +49,8 @@ public final class CarMicActivity extends Activity {
     private TextView status, detail, mediaStatus, playerStatus;
     private final java.util.EnumMap<AutoCarPlayer,Button> playerButtons=new java.util.EnumMap<>(AutoCarPlayer.class);
     private AutoCarPlayer lastOpenedPlayer;
+    private final AutoCarTransport transport=new AutoCarTransport(this);
+    private android.widget.CheckBox systemMedia;
     private ImageView car;
     private ProgressBar timer;
     private Boolean displayed;
@@ -66,7 +68,7 @@ public final class CarMicActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        lastOpenedPlayer=state==null?null:AutoCarPlayer.forPackage(state.getString("lastOpenedPlayer"));
+        lastOpenedPlayer=AutoCarPlayer.forPackage(state==null?getPreferences(MODE_PRIVATE).getString("transportPlayer",null):state.getString("lastOpenedPlayer"));
         ScrollView scroll=new ScrollView(this);
         scroll.setBackground(GuardianStyle.backdrop());scroll.setFillViewport(true);
         scroll.setOnApplyWindowInsetsListener((v,i)->{
@@ -221,13 +223,13 @@ public final class CarMicActivity extends Activity {
         text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
     }
 
-    /** Media keys go to the system-selected player, independently of the microphone test. */
+    /** Playback controls are independent of the microphone test. */
     private void addMediaControls(LinearLayout parent){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(8),dp(10),dp(8));
         panel.setBackground(GuardianStyle.glass(this,false));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(16);parent.addView(panel,params);
         text(panel,"Controle de música",18,true).setTextColor(GREEN);
-        text(panel,"Abra seu aplicativo de música e volte ao AutoCar para usar os controles.",12,false);
+        text(panel,"Escolha a playlist no app, volte e toque em Tocar. O app pode retomar a última fila disponível.",12,false);
         addPlayerShortcuts(panel);
         boolean compact=getResources().getConfiguration().screenWidthDp<360||getResources().getConfiguration().fontScale>1.2f;
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -236,8 +238,20 @@ public final class CarMicActivity extends Activity {
         if(compact){row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);panel.addView(row,new LinearLayout.LayoutParams(-1,-2));}
         mediaButton(row,"Pausar",AutoCarMediaKeys.Command.PAUSE,GuardianGlyph.Kind.MEDIA_PAUSE);
         mediaButton(row,"Próxima",AutoCarMediaKeys.Command.NEXT,GuardianGlyph.Kind.MEDIA_NEXT);
-        mediaStatus=text(panel,"Comandos para o player selecionado pelo Android, sem ligar o microfone.",12,false);
+        mediaStatus=text(panel,"Escolha um app acima ou controle a mídia atual do Android.",12,false);
         mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        systemMedia=new android.widget.CheckBox(this);
+        systemMedia.setText("Modo Android • controlar o player do sistema");
+        systemMedia.setTextColor(WHITE);
+        systemMedia.setTextSize(13);
+        systemMedia.setChecked(lastOpenedPlayer==null || getPreferences(MODE_PRIVATE).getBoolean("systemMedia",false));
+        systemMedia.setOnCheckedChangeListener((v,on)->{
+            transport.close();
+            getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
+            mediaStatus.setText(on?"O Android escolhe o player.":lastOpenedPlayer==null?"Escolha um aplicativo acima.":"Controle direto • "+lastOpenedPlayer.label);
+            refreshPlayerShortcuts();
+        });
+        panel.addView(systemMedia,-1,-2);
         addVolumeControls(panel);
     }
     private void addVolumeControls(LinearLayout parent){
@@ -493,12 +507,20 @@ public final class CarMicActivity extends Activity {
             tile.setEnabled(available);tile.setAlpha(available?1f:.55f);
             tile.setContentDescription(player.label+(available?", abrir aplicativo instalado":", indisponível neste perfil"));
         }
-        playerStatus.setText(lastOpenedPlayer==null?"Toque em um ícone e escolha o que deseja ouvir.":"Último atalho aberto: "+lastOpenedPlayer.label+". O Android escolhe o destino dos comandos.");
+        playerStatus.setText(lastOpenedPlayer==null?"Toque em um ícone e escolha o que deseja ouvir.":(systemMedia!=null&&systemMedia.isChecked()?"Modo Android • último app aberto: ":"Controle direto • ")+lastOpenedPlayer.label);
     }
     private void openPlayer(AutoCarPlayer player){
         Intent intent=playerIntent(player);
         if(intent==null){refreshPlayerShortcuts();playerStatus.setText(player.label+" indisponível neste perfil.");return;}
-        try{startActivity(intent);lastOpenedPlayer=player;refreshPlayerShortcuts();}
+        try{
+            startActivity(intent);
+            transport.close();
+            lastOpenedPlayer=player;
+            getPreferences(MODE_PRIVATE).edit().putString("transportPlayer",player.pkg).putBoolean("systemMedia",false).apply();
+            systemMedia.setChecked(false);
+            mediaStatus.setText("Toque em Tocar para iniciar ou retomar a fila do "+player.label+".");
+            refreshPlayerShortcuts();
+        }
         catch(RuntimeException e){refreshPlayerShortcuts();playerStatus.setText("Não foi possível abrir "+player.label+".");}
     }
     private void mediaButton(LinearLayout row,String label,AutoCarMediaKeys.Command command,GuardianGlyph.Kind kind){
@@ -510,6 +532,11 @@ public final class CarMicActivity extends Activity {
         b.setContentDescription(label+" música");b.setOnClickListener(v->sendMedia(command,label));
     }
     private void sendMedia(AutoCarMediaKeys.Command command,String label){
+        if(!systemMedia.isChecked()){
+            if(lastOpenedPlayer==null){mediaStatus.setText("Escolha um aplicativo acima.");return;}
+            transport.send(lastOpenedPlayer,command,label,mediaStatus::setText);
+            return;
+        }
         AudioManager audio=getSystemService(AudioManager.class);
         if(audio==null){mediaStatus.setText("Controles de mídia indisponíveis neste aparelho.");return;}
         try{
@@ -536,7 +563,7 @@ public final class CarMicActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
-    @Override protected void onPause(){if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onPause(){transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
         if(code==81)showState(allowed()?"Toque em Ligar teste de som para iniciar.":"Autorize microfone e notificações para testar.");
