@@ -149,29 +149,32 @@ public class AutoCarEqualizerActivity extends Activity {
         cabin=new AutoCarCabin(this);
         body.addView(cabin,-1,-2);
         LinearLayout bassPanel=panel(body);
+        BassGlass.card(bassPanel,true);
         text(bassPanel,"Graves extras",19,true);
-        bassStatus=text(bassPanel,"Disponível somente se o mecanismo de graves do Android aceitar o teste.",13,false);
+        bassStatus=text(bassPanel,"Ative o equalizador para testar o reforço de graves, se o Android permitir.",13,false);
         bassToggle=button(bassPanel,"Ativar reforço de graves",()->{
             if(bass!=null){stopBass();bassStatus.setText("Reforço de graves desligado.");}
             else startBass();
         });
-        bassSlider=new SeekBar(this);bassSlider.setMax(25);bassSlider.setProgress(0);
-        bassSlider.setProgressTintList(ColorStateList.valueOf(GREEN));bassSlider.setThumbTintList(ColorStateList.valueOf(GREEN));
-        bassSlider.setContentDescription("Intensidade do reforço de graves");bassPanel.addView(bassSlider,-1,dp(48));
+        BassGlass.action(bassToggle,true);
+        bassSlider=new BassGlass.Slider(this);
+        bassSlider.setContentDescription("Intensidade do reforço de graves");bassPanel.addView(bassSlider,-1,dp(58));
         bassToggle.setEnabled(false);bassSlider.setEnabled(false);
         bassSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
-            public void onProgressChanged(SeekBar b,int p,boolean fromUser){if(fromUser)setBass(p);}
+            public void onProgressChanged(SeekBar b,int p,boolean fromUser){b.setStateDescription(p+"%");if(fromUser)setBass(p);}
         });
         text(bassPanel,"Limite experimental de 25% para evitar exagero. Se o som distorcer, reduza o ganho e o volume.",12,false);
         LinearLayout more=panel(body);
+        BassGlass.card(more,false);
         text(more,"Ajustes do aparelho",18,true);
         text(more,"O ganho adicional fica no AutoCar. Balanço estéreo, espacialização e reverberação dependem do player ou da central; não são simulados aqui.",13,false);
-        button(more,"Abrir efeitos sonoros do Android  ›",()->{
+        Button effects=button(more,"Abrir efeitos sonoros do Android  ›",()->{
             try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}
             catch(RuntimeException e){Toast.makeText(this,"Ajustes indisponíveis.",Toast.LENGTH_SHORT).show();}
         });
+        BassGlass.action(effects,false);
     }
     private void startTest(){
         if(eq!=null||isFinishing())return;
