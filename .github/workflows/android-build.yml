@@ -44,7 +44,7 @@ jobs:
 
   publish-test-apk:
     # The public pre-release is created only for tested development pushes.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development/guardian-ui-v2'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/development/guardian-ui-v2' || github.ref == 'refs/heads/development/guardian-v021-localization')
     needs: build
     runs-on: ubuntu-latest
     permissions:
