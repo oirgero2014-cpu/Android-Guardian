@@ -1013,23 +1013,10 @@ public class MainActivity extends Activity {
  private void renderApprovedDashboard(LinearLayout parent){
    LinearLayout hero=glass(parent);
    hero.setBackground(dashboardSurface(false));
-   View shield=new View(this){
-     final android.graphics.Paint p=new android.graphics.Paint(3);
-     @Override protected void onDraw(android.graphics.Canvas c){
-       super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*0.82f;
-       float a=(android.os.SystemClock.uptimeMillis()%6000L)*360f/6000f;
-       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.RadialGradient(x,y,r,new int[]{blackUi?0x6041ffc2:0x8837e5ae,blackUi?0x1724b8b2:0x3324b8b2,0x0024b8b2},null,android.graphics.Shader.TileMode.CLAMP));c.drawCircle(x,y,r,p);p.setShader(null);
-       p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(blackUi?0xff334842:0xff497d79);c.drawCircle(x,y,r,p);
-       p.setColor(GREEN);p.setStrokeWidth(dp(4));c.drawArc(x-r,y-r,x+r,y+r,a,100,false,p);
-       p.setStrokeWidth(dp(2));c.drawCircle(x,y,r*0.85f,p);
-       for(int k=0;k<2;k++){c.save();c.rotate(k==0?-32:22,x,y);p.setColor(k==0?0xff85ffc0:0xff71d9ed);p.setStrokeWidth(dp(2));c.drawOval(x-r,y-r*.32f,x+r,y+r*.32f,p);c.restore();}
-       android.graphics.Path q=new android.graphics.Path();q.moveTo(x,y-r*.59f);q.lineTo(x+r*.46f,y-r*.36f);q.lineTo(x+r*.39f,y+r*.17f);q.quadTo(x+r*.25f,y+r*.43f,x,y+r*.62f);q.quadTo(x-r*.25f,y+r*.43f,x-r*.39f,y+r*.17f);q.lineTo(x-r*.46f,y-r*.36f);q.close();
-       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.LinearGradient(x-r,y-r,x+r,y+r,blackUi?0xffc8ffea:0xffc4ffda,blackUi?0xff094438:0xff12604d,android.graphics.Shader.TileMode.CLAMP));c.drawPath(q,p);p.setShader(null);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(GREEN);c.drawPath(q,p);c.save();c.scale(.78f,.78f,x,y);p.setColor(0xffb4fbd5);c.drawPath(q,p);c.restore();
-       if(isShown()&&hasWindowFocus()&&android.animation.ValueAnimator.areAnimatorsEnabled())postInvalidateDelayed(33);
-     }
-     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)invalidate();}
-   };
-   shield.setContentDescription("Escudo Guardian decorativo");hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(blackUi?166:205)));
+   View shield=new GuardianShieldView(this,violetUi,blackUi,
+       text("Pausar animação do escudo","Pause shield animation","Pausar animación del escudo"),
+       text("Retomar animação do escudo","Resume shield animation","Reanudar animación del escudo"));
+   hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(blackUi?166:205)));
    label(hero,"Central de proteção",23,Color.WHITE,true,Gravity.CENTER);
    label(hero,"Monitoramento inteligente do dispositivo",14,0xffb4c9cc,false,Gravity.CENTER);
    action(hero,"▶  Executar diagnóstico",true,this::showProtection).setBackground(dashboardSurface(true));
