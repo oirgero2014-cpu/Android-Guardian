@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
  private int DARK=0xff08130f, GLASS=0xff142a22, BORDER=0xff355d49, FG=Color.WHITE;
  private int errorColor(){return lightUi?0xffa52132:0xfffca5a5;}
  private int attentionColor(){return lightUi?0xff855400:0xfffbbf24;}
- private boolean lightUi,violetUi,toolsExpanded;
+ private boolean lightUi,violetUi,blackUi,toolsExpanded;
  private GuardianCopy.Lang language;
  private String text(String pt,String en,String es){return language.t(pt,en,es);}
  private void loadAppearance(){
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
    // Fresh test installs open in the charcoal theme from the approved reference.
    if(!prefs.contains("appearance"))prefs.edit().putInt("appearance",1).apply();
    int style=prefs.getInt("appearance",1);
-   lightUi=style==2;violetUi=style==3;
+   lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
    DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
    GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
    BORDER=lightUi?0xffa2c7b1:style==1?0xff4b575e:0xff425852;
@@ -53,6 +53,10 @@ public class MainActivity extends Activity {
    FG=lightUi?0xff11261c:Color.WHITE;
    SUB=lightUi?0xff40594b:style==1?0xffb9c4cc:0xffbacbc4;
    BLUE=lightUi?0xff235e9f:0xff8fc5ff;
+   if(blackUi){
+     DARK=GuardianBlack.BASE;GLASS=GuardianBlack.CARD;BORDER=GuardianBlack.EDGE;
+     GREEN=GuardianBlack.MINT;FG=GuardianBlack.INK;SUB=GuardianBlack.MUTED;BLUE=0xff96d9ff;
+   }
    if(violetUi){DARK=0xff100c21;GLASS=0xff211735;BORDER=0xff594779;GREEN=0xffc5a4ff;SUB=0xffd1c6e7;}
  }
  static final String OPEN_WATCH="org.androidguardian.app.OPEN_WATCH";
@@ -481,7 +485,7 @@ public class MainActivity extends Activity {
    if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
    if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
-   if(!lightUi&&!violetUi)scroll.setBackgroundColor(0xff0c151f);
+   if(!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
    label(l,"Guardian Watch",23,FG,true,Gravity.START);
    LinearLayout hero=glass(l);
    int cyan=lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
@@ -683,7 +687,7 @@ public class MainActivity extends Activity {
  }
  private LinearLayout surface(){
    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-   root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+   if(blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
        lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:DARK==0xff080b0c?new int[]{0xff1c2227,0xff151b1f,0xff12171c}:new int[]{0xff24312e,DARK,0xff111a18}));
    root.setOnApplyWindowInsetsListener((v,insets)->{
      int mask=WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout();
@@ -705,7 +709,11 @@ public class MainActivity extends Activity {
    }
    return l;
  }
+ private GradientDrawable blackPanel(boolean active,int radius){
+   return panel(active?0xff14392e:GuardianBlack.TOP,active?0xff071c17:GuardianBlack.CARD,active?GREEN:BORDER,radius);
+ }
  private GradientDrawable glassBackground(boolean selected){
+   if(blackUi)return blackPanel(selected,20);
    if(violetUi)return GuardianStyle.violetGlass(this,selected);
    int start=lightUi?(selected?0xffc7e9d5:0xfaffffff):selected?0xf22d5b46:0xe6294740;
    int end=lightUi?(selected?0xffd7f1e2:0xe3dcebe3):selected?0xf0183a2e:0xf010241d;
@@ -716,6 +724,7 @@ public class MainActivity extends Activity {
    GuardianGlyph d=new GuardianGlyph(kind,color);d.setBounds(0,0,dp(size),dp(size));return d;
  }
  private GradientDrawable dockGlass(boolean active,int radius){
+   if(blackUi)return blackPanel(active,radius);
    if(violetUi)return GuardianStyle.violetGlass(this,active);
    int first=lightUi?(active?0xffbbead6:0xfff8fffb):active?0xff285e4e:0xff3a4548;
    int last=lightUi?(active?0xffd9f1e5:0xffdfebe5):active?0xff203e36:0xff252d32;
@@ -789,7 +798,7 @@ public class MainActivity extends Activity {
  }
  private void chooseAppearance(){
    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
-       text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta")};
+       text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black"};
    int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
    new AlertDialog.Builder(this).setTitle(text("Aparência da tela principal","Main screen appearance","Apariencia de la pantalla principal"))
        .setSingleChoiceItems(choices,current,(d,n)->{
@@ -909,7 +918,7 @@ public class MainActivity extends Activity {
    b.setOnClickListener(v->run.run());return b;
  }
  private void renderWelcome(LinearLayout l){
-   if(violetUi)scroll.setBackground(GuardianStyle.violetBackdrop());else if(!lightUi && DARK!=0xff080b0c)scroll.setBackground(GuardianStyle.backdrop());
+   if(blackUi)scroll.setBackgroundColor(DARK);else if(violetUi)scroll.setBackground(GuardianStyle.violetBackdrop());else if(!lightUi && DARK!=0xff080b0c)scroll.setBackground(GuardianStyle.backdrop());
    l.setGravity(Gravity.CENTER_VERTICAL);
    header(l);
    label(l,"ANDROID  •  GUARDIAN",13,GREEN,true,Gravity.CENTER).setLetterSpacing(.13f);
@@ -996,43 +1005,56 @@ public class MainActivity extends Activity {
        switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;}
      }).setNegativeButton("Fechar",null).show();
  }
- private android.graphics.drawable.GradientDrawable emeraldDashboardSurface(boolean primary){
+ private android.graphics.drawable.GradientDrawable dashboardSurface(boolean primary){
+   if(blackUi)return primary?panel(0xffa5ffdc,GREEN,0xffc7ffea,16):blackPanel(false,16);
    android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,primary?new int[]{0xff327d68,0xff164638}:new int[]{0xff344d54,0xff20383e});
    d.setCornerRadius(dp(16));d.setStroke(dp(1),primary?0xff83e6bd:0xff628b89);return d;
  }
  private void renderApprovedDashboard(LinearLayout parent){
    LinearLayout hero=glass(parent);
-   hero.setBackground(emeraldDashboardSurface(false));
+   hero.setBackground(dashboardSurface(false));
    View shield=new View(this){
      final android.graphics.Paint p=new android.graphics.Paint(3);
      @Override protected void onDraw(android.graphics.Canvas c){
        super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*0.82f;
        float a=(android.os.SystemClock.uptimeMillis()%6000L)*360f/6000f;
-       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.RadialGradient(x,y,r,new int[]{0x8837e5ae,0x3324b8b2,0x0024b8b2},null,android.graphics.Shader.TileMode.CLAMP));c.drawCircle(x,y,r,p);p.setShader(null);
-       p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(0xff497d79);c.drawCircle(x,y,r,p);
+       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.RadialGradient(x,y,r,new int[]{blackUi?0x6041ffc2:0x8837e5ae,blackUi?0x1724b8b2:0x3324b8b2,0x0024b8b2},null,android.graphics.Shader.TileMode.CLAMP));c.drawCircle(x,y,r,p);p.setShader(null);
+       p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(blackUi?0xff334842:0xff497d79);c.drawCircle(x,y,r,p);
        p.setColor(GREEN);p.setStrokeWidth(dp(4));c.drawArc(x-r,y-r,x+r,y+r,a,100,false,p);
        p.setStrokeWidth(dp(2));c.drawCircle(x,y,r*0.85f,p);
        for(int k=0;k<2;k++){c.save();c.rotate(k==0?-32:22,x,y);p.setColor(k==0?0xff85ffc0:0xff71d9ed);p.setStrokeWidth(dp(2));c.drawOval(x-r,y-r*.32f,x+r,y+r*.32f,p);c.restore();}
        android.graphics.Path q=new android.graphics.Path();q.moveTo(x,y-r*.59f);q.lineTo(x+r*.46f,y-r*.36f);q.lineTo(x+r*.39f,y+r*.17f);q.quadTo(x+r*.25f,y+r*.43f,x,y+r*.62f);q.quadTo(x-r*.25f,y+r*.43f,x-r*.39f,y+r*.17f);q.lineTo(x-r*.46f,y-r*.36f);q.close();
-       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.LinearGradient(x-r,y-r,x+r,y+r,0xffc4ffda,0xff12604d,android.graphics.Shader.TileMode.CLAMP));c.drawPath(q,p);p.setShader(null);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(GREEN);c.drawPath(q,p);c.save();c.scale(.78f,.78f,x,y);p.setColor(0xffb4fbd5);c.drawPath(q,p);c.restore();
+       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.LinearGradient(x-r,y-r,x+r,y+r,blackUi?0xffc8ffea:0xffc4ffda,blackUi?0xff094438:0xff12604d,android.graphics.Shader.TileMode.CLAMP));c.drawPath(q,p);p.setShader(null);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(GREEN);c.drawPath(q,p);c.save();c.scale(.78f,.78f,x,y);p.setColor(0xffb4fbd5);c.drawPath(q,p);c.restore();
        if(isShown()&&hasWindowFocus()&&android.animation.ValueAnimator.areAnimatorsEnabled())postInvalidateDelayed(33);
      }
      @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)invalidate();}
    };
-   shield.setContentDescription("Escudo Guardian decorativo");hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(205)));
+   shield.setContentDescription("Escudo Guardian decorativo");hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(blackUi?166:205)));
    label(hero,"Central de proteção",23,Color.WHITE,true,Gravity.CENTER);
    label(hero,"Monitoramento inteligente do dispositivo",14,0xffb4c9cc,false,Gravity.CENTER);
-   action(hero,"▶  Executar diagnóstico",true,this::showProtection).setBackground(emeraldDashboardSurface(true));
+   action(hero,"▶  Executar diagnóstico",true,this::showProtection).setBackground(dashboardSurface(true));
    String[] names={"Bateria","Segurança","Acessibilidade","Limpeza","Aplicativos","Áudio"};
    String[] subtitles={"Consumo inteligente","Verificação de riscos","Proteção dos serviços","Arquivos e resíduos","Gerenciamento","Volume e diagnóstico"};
+   GuardianGlyph.Kind[] symbols={GuardianGlyph.Kind.BATTERY,GuardianGlyph.Kind.SHIELD,
+       GuardianGlyph.Kind.EYE,GuardianGlyph.Kind.BRUSH,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.CHART};
    String[] glyphs={"▰","⛨","☝","✧","▦","≋"};
    Runnable[] runs={this::showBattery,this::showShield,this::showAccessibilityCatalog,this::showCleaner,this::showInventory,this::showAudio};
-   int columns=3;
+   int columns=blackUi?2:3;
    if(getResources().getConfiguration().fontScale>1.2f||getResources().getConfiguration().screenWidthDp<350)columns=2;
    for(int i=0;i<names.length;i+=columns){
      LinearLayout row=new LinearLayout(this);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
      for(int j=i;j<Math.min(i+columns,names.length);j++){
-       final Runnable run=runs[j];LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(3),dp(10),dp(3),dp(10));tile.setMinimumHeight(dp(96));tile.setBackground(emeraldDashboardSurface(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(tile,lp);label(tile,glyphs[j],27,0xff8cf5bd,true,Gravity.CENTER);label(tile,names[j],14,Color.WHITE,true,Gravity.CENTER);label(tile,subtitles[j],11,0xffb4c9cc,false,Gravity.CENTER);tile.setContentDescription(names[j]+", "+subtitles[j]);tile.setFocusable(true);tile.setOnClickListener(v->run.run());
+       final Runnable run=runs[j];LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(3),dp(10),dp(3),dp(10));tile.setMinimumHeight(dp(96));tile.setBackground(dashboardSurface(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(tile,lp);
+       if(blackUi){
+         tile.setBackground(new android.graphics.drawable.RippleDrawable(
+             android.content.res.ColorStateList.valueOf(0x3362f3a3),blackPanel(false,16),null));
+         ImageView symbol=new ImageView(this);
+         symbol.setImageDrawable(glyph(symbols[j],GREEN,26));
+         symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+         tile.addView(symbol,new LinearLayout.LayoutParams(dp(28),dp(28)));
+       }else label(tile,glyphs[j],27,0xff8cf5bd,true,Gravity.CENTER);
+       label(tile,names[j],14,Color.WHITE,true,Gravity.CENTER);
+       label(tile,subtitles[j],blackUi?12:11,blackUi?SUB:0xffb4c9cc,false,Gravity.CENTER);tile.setContentDescription(names[j]+", "+subtitles[j]);tile.setFocusable(true);tile.setOnClickListener(v->run.run());
      }
    }
    action(parent,"Guardian AutoCar · Conectividade automotiva",false,this::openAutoCar);
@@ -1052,7 +1074,7 @@ public class MainActivity extends Activity {
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
-   overview=new DeviceOverview(this,dashboard,language,lightUi,DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,()->{
+   overview=new DeviceOverview(this,dashboard,language,lightUi,blackUi||DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,()->{
      toolsExpanded=true;extras.setVisibility(View.VISIBLE);
      extras.post(()->{if(page==GuardianNavigation.Screen.HOME&&scroll!=null)scroll.smoothScrollTo(0,extras.getTop());});
    });
