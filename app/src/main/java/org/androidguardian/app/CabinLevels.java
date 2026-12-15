@@ -5,6 +5,9 @@ final class CabinLevels {
     private static final int[] INITIAL={75,75,65,65,80,80};
     private final int[] level=INITIAL.clone();
     boolean muted;
+    private int layout;
+    int layout(){return layout;}
+    void selectLayout(int choice){layout=(choice>=0&&choice<3)?choice:0;}
     int stored(int i){return level[i];}
     int shown(int i){return muted?0:level[i];}
     void set(int i,int value,boolean sync){

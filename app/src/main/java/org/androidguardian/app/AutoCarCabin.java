@@ -15,159 +15,228 @@ final class AutoCarCabin extends LinearLayout {
     private final CabinLevels levels=new CabinLevels();
     private final TextView[] numbers=new TextView[6];
     private final SeekBar[] sliders=new SeekBar[6];
-    private final CheckBox[] links=new CheckBox[3];
+    private final boolean[] linked=new boolean[3];
     private final SharedPreferences prefs;
-    private final Diagram diagram;
-    private final Button mute;
+    private final LinearLayout content;
+    private final Button[] tabs=new Button[3];
+    private final String[] styles={"Grafite","Vidro","Escala"};
+    private Diagram diagram;
+    private Button mute;
+    private int mode;
+    private boolean narrow;
 
-    AutoCarCabin(Context c) {
+    AutoCarCabin(Context c){
         super(c);
         setOrientation(VERTICAL);
         prefs=c.getSharedPreferences("autocar_cabin_visual",Context.MODE_PRIVATE);
-        for(int i=0;i<6;i++) levels.set(i,prefs.getInt("speaker"+i,levels.stored(i)),false);
+        for(int i=0;i<6;i++)levels.set(i,prefs.getInt("speaker"+i,levels.stored(i)),false);
+        for(int p=0;p<3;p++)linked[p]=prefs.getBoolean("pair"+p,false);
         levels.muted=prefs.getBoolean("muted",false);
-        label(this,"AutoCar 3D",22,0xff72ffab);
-        label(this,"Simulação visual • Os ajustes não alteram o som da central.",14,0xffc9e5ee);
-        diagram=new Diagram(c);
-        addView(diagram,-1,-2);
-        for(int pair=0;pair<3;pair++) {
-            final int p=pair;
-            LinearLayout box=new LinearLayout(c);
-            box.setOrientation(VERTICAL);
-            box.setPadding(dp(8),0,dp(8),dp(4));
-            GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xff103144,0xff05141e});
-            bg.setStroke(dp(1),0xff27809b);
-            bg.setCornerRadius(dp(16));
-            box.setBackground(bg);
-            LayoutParams params=new LayoutParams(-1,-2);
-            params.topMargin=dp(8);
-            addView(box,params);
-            LinearLayout header=row(box);
-            stretch(label(header,PAIRS[p],15,Color.WHITE));
-            CheckBox sync=links[p]=new CheckBox(c);
-            sync.setText("Sincronizar");
-            sync.setButtonTintList(ColorStateList.valueOf(0xff56dfff));
-            sync.setTextColor(0xffc9f4ff);
-            sync.setTextSize(13);
-            sync.setContentDescription("Sincronizar "+PAIRS[p]+" pelo lado esquerdo");
-            sync.setChecked(prefs.getBoolean("pair"+p,false));
-            header.addView(sync,-2,dp(48));
-            sync.setOnCheckedChangeListener((v,on)->{
-                if(on) levels.link(p);
-                update();
+        setPadding(dp(5),dp(8),dp(5),dp(8));
+        label(this,"AutoCar 3D",22,0xff64f9b0).setGravity(Gravity.START);
+        label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade).setGravity(Gravity.START);
+        LinearLayout selector=row(this);
+        for(int i=0;i<3;i++){
+            final int index=i;
+            tabs[i]=button(selector,(i+1)+" · "+styles[i],v->{
+                if(index==mode)return;
+                build(index);
+                save();
             });
-            for(int i=p*2;i<p*2+2;i++) {
-                final int index=i;
-                LinearLayout line=row(box);
-                label(line,NAMES[i],13,Color.WHITE).setWidth(dp(78));
-                step(line,index,-5);
-                SeekBar bar=sliders[i]=new SeekBar(c);
-                bar.setMax(100);
-                bar.setContentDescription(PAIRS[p]+" "+NAMES[i]);
-                bar.setProgressTintList(ColorStateList.valueOf(0xff159fff));
-                bar.setThumbTintList(ColorStateList.valueOf(0xff78eaff));
-                line.addView(bar,new LayoutParams(0,dp(48),1));
-                step(line,index,5);
-                numbers[i]=label(line,"",14,0xff69e6ff);
-                numbers[i].setMinWidth(dp(45));
-                numbers[i].setGravity(Gravity.END);
-                bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                    public void onProgressChanged(SeekBar b,int n,boolean user){
-                        if(!user)return;
-                        levels.set(index,n,links[p].isChecked());
-                        render();
-                    }
-                    public void onStartTrackingTouch(SeekBar b){}
-                    public void onStopTrackingTouch(SeekBar b){save();}
-                });
-            }
+            tabs[i].setContentDescription("Painel "+(i+1)+" • "+styles[i]);
         }
-        LinearLayout actions=row(this);
-        mute=action(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
-        action(actions,"Equilibrar",v->{
-            levels.balance();
-            update();
-        });
-        action(actions,"Restaurar",v->{
-            levels.reset();
-            for(CheckBox link:links)link.setChecked(false);
-            update();
+        content=column();
+        addView(content,-1,-2);
+        build(prefs.getInt("layout",0));
+    }
+    private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private LinearLayout column(){
+        LinearLayout l=new LinearLayout(getContext());l.setOrientation(VERTICAL);return l;
+    }
+    private LinearLayout row(LinearLayout parent){
+        LinearLayout l=new LinearLayout(getContext());l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBaselineAligned(false);parent.addView(l,-1,-2);return l;
+    }
+    private TextView label(LinearLayout parent,String text,int size,int color){
+        TextView t=new TextView(getContext());t.setText(text);t.setTextColor(color);
+        t.setTypeface(Typeface.DEFAULT_BOLD);t.setTextSize(size);t.setGravity(Gravity.CENTER);
+        t.setPadding(0,dp(3),0,dp(3));parent.addView(t,-1,-2);return t;
+    }
+    private GradientDrawable glass(int top,int bottom,int line,int radius){
+        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{top,bottom});
+        bg.setCornerRadius(dp(radius));bg.setStroke(dp(1),line);return bg;
+    }
+    private void style(Button b,boolean bright){
+        b.setBackgroundTintList(null);
+        GradientDrawable bg=bright?glass(0xff27866f,0xff09483c,0xff70edcc,10):
+            glass(0xff3d505d,0xff101821,0xff59727e,10);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x555effc9),bg,null));
+        b.setTextColor(Color.WHITE);
+    }
+    private Button button(LinearLayout parent,String text,OnClickListener action){
+        Button b=new Button(getContext());b.setText(text);b.setAllCaps(false);b.setTextSize(12);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));b.setPadding(dp(1),0,dp(1),0);
+        b.setOnClickListener(action);style(b,false);
+        LayoutParams lp=new LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(5),dp(2),dp(5));
+        parent.addView(b,lp);return b;
+    }
+    private void build(int choice){
+        levels.selectLayout(choice);mode=levels.layout();
+        narrow=getResources().getConfiguration().screenWidthDp<350 ||
+                getResources().getConfiguration().fontScale>1.14f;
+        content.removeAllViews();
+        for(int i=0;i<3;i++){tabs[i].setSelected(mode==i);style(tabs[i],mode==i);}
+        setBackground(glass(mode==0?0xff030405:mode==1?0xff0a3235:0xff101d29,
+            mode==1?0xff0d202c:0xff060b12,0xff233d46,18));
+        diagram=new Diagram(getContext());content.addView(diagram,-1,-2);
+        LinearLayout host=content;
+        if(mode==0){
+            LinearLayout header=row(content);
+            label(header,"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+            sync(header,-1);
+            if(narrow){
+                HorizontalScrollView scroller=new HorizontalScrollView(getContext());
+                scroller.setFillViewport(true);content.addView(scroller,-1,-2);
+                host=new LinearLayout(getContext());host.setBaselineAligned(false);
+                scroller.addView(host,-2,-2);
+            }else host=row(content);
+        }
+        for(int pair=0;pair<3;pair++){
+            LinearLayout box=column();
+            box.setBackground(mode==0?glass(0xff2b3239,0xff101418,0xff424d56,10):
+                mode==1?glass(0xff23444c,0xff1c2b3a,0xff557782,14):glass(0xff354552,0xff1d2a39,0xff567385,14));
+            LayoutParams lp=mode==0?(narrow?new LayoutParams(dp(148),-2):new LayoutParams(0,-2,1)):new LayoutParams(-1,-2);
+            lp.setMargins(dp(2),dp(5),dp(2),dp(4));host.addView(box,lp);
+            LinearLayout header=row(box);
+            if(mode==1)header.setBackground(glass(0xff486573,0xff364854,0xff5a7884,12));
+            TextView title=label(header,PAIRS[pair],mode==0?12:15,Color.WHITE);
+            title.setLayoutParams(new LayoutParams(0,-2,1));
+            if(mode==0)title.setMinLines(2);else sync(header,pair);
+            LinearLayout line=row(box);
+            channel(line,pair*2);
+            View divider=new View(getContext());divider.setBackgroundColor(0x355dbbdc);
+            line.addView(divider,dp(1),dp(mode==0?115:80));
+            channel(line,pair*2+1);
+        }
+        LinearLayout actions=row(content);
+        mute=button(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
+        style(button(actions,"Equilibrar",v->{levels.balance();update();}),true);
+        button(actions,"Restaurar",v->{
+            levels.reset();java.util.Arrays.fill(linked,false);build(mode);save();
         });
         render();
     }
-
-    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private TextView label(LinearLayout parent,String s,int size,int color){
-        TextView t=new TextView(getContext());
-        t.setText(s);t.setTextSize(size);t.setTextColor(color);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        parent.addView(t,-2,-2);
-        return t;
-    }
-    private LinearLayout row(LinearLayout parent){
-        LinearLayout line=new LinearLayout(getContext());
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        parent.addView(line,-1,-2);
-        return line;
-    }
-    private void stretch(View v){v.setLayoutParams(new LayoutParams(0,-2,1));}
-    private Button action(LinearLayout parent,String name,OnClickListener click){
-        Button b=new Button(getContext());
-        b.setText(name);b.setAllCaps(false);b.setTextSize(13);
-        b.setPadding(dp(2),0,dp(2),0);
-        b.setTextColor(Color.WHITE);
-        b.setBackgroundTintList(ColorStateList.valueOf(0xff095349));
-        b.setOnClickListener(click);
-        parent.addView(b);
-        stretch(b);
-        return b;
-    }
-    private void step(LinearLayout line,int index,int delta){
-        Button b=new Button(getContext());
-        b.setText(delta<0?"−":"+");
-        b.setTextSize(21);
-        b.setContentDescription((delta<0?"Diminuir ":"Aumentar ")+NAMES[index]+" em cinco pontos");
-        b.setTextColor(Color.WHITE);
-        b.setPadding(0,0,0,0);
-        b.setBackgroundTintList(ColorStateList.valueOf(0xff075aa9));
-        b.setOnClickListener(v->{
-            levels.set(index,levels.shown(index)+delta,links[index/2].isChecked());
+    private void sync(LinearLayout header,int pair){
+        CheckBox b=new CheckBox(getContext());
+        b.setText("Sincronizar");b.setTextSize(12);b.setTextColor(0xffdcf6ff);
+        b.setButtonTintList(ColorStateList.valueOf(0xff7eeaff));b.setMinHeight(dp(48));
+        b.setContentDescription(pair<0?"Sincronizar os dois lados de cada par":"Sincronizar "+PAIRS[pair]);
+        b.setChecked(pair<0?linked[0]&&linked[1]&&linked[2]:linked[pair]);
+        if(pair<0&&!b.isChecked()&&(linked[0]||linked[1]||linked[2]))b.setText("Sincronizar\n(parcial)");
+        header.addView(b,-2,-2);
+        b.setOnCheckedChangeListener((v,on)->{
+            b.setText("Sincronizar");
+            for(int i=0;i<3;i++)if(pair<0||pair==i){
+                linked[i]=on;if(on)levels.link(i);
+            }
             update();
         });
-        line.addView(b,dp(48),dp(48));
+    }
+    private void channel(LinearLayout parent,int index){
+        LinearLayout cell=column();parent.addView(cell,new LayoutParams(0,-2,1));
+        boolean side=mode==2&&!narrow;
+        if(!side){
+            TextView title=label(cell,NAMES[index],mode==0?10:13,0xffeffaff);
+            if(mode==0)title.setMinLines(2);
+        }
+        LinearLayout line=row(cell);
+        if(side)label(line,NAMES[index],12,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+        int length=dp(mode==0?146:mode==1?86:108);
+        FrameLayout frame=new FrameLayout(getContext()){
+            private final Paint ticks=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void dispatchDraw(Canvas c){
+                if(mode==2){
+                    ticks.setColor(0xff89a5b7);ticks.setStrokeWidth(dp(1));
+                    float mid=getWidth()/2f;
+                    for(int i=0;i<=10;i++){
+                        float y=dp(16)+(getHeight()-dp(32))*i/10f;
+                        float end=dp(i%5==0?20:16);
+                        c.drawLine(mid-end,y,mid-dp(9),y,ticks);
+                        c.drawLine(mid+dp(9),y,mid+end,y,ticks);
+                    }
+                }
+                super.dispatchDraw(c);
+            }
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN)getParent().requestDisallowInterceptTouchEvent(true);
+                boolean handled=super.dispatchTouchEvent(event);
+                if(!handled||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                return handled;
+            }
+        };
+        line.addView(frame,side?new LayoutParams(dp(50),length):new LayoutParams(0,length,1));
+        SeekBar bar=sliders[index]=new SeekBar(getContext());
+        bar.setRotation(-90);bar.setMax(100);bar.setKeyProgressIncrement(5);
+        bar.setContentDescription(PAIRS[index/2]+" • "+NAMES[index]);
+        bar.setProgressTintList(ColorStateList.valueOf(0xff49cbff));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff06131d));
+        GradientDrawable metal=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{0xff76818e,0xffe1eaf4,0xff909aa6,0xffffffff,0xff606c7c});
+        metal.setSize(dp(mode==0?18:14),dp(mode==0?23:28));metal.setCornerRadius(dp(6));
+        metal.setStroke(dp(1),0xffd7e4e9);bar.setThumb(metal);bar.setThumbTintList(null);
+        frame.addView(bar,new FrameLayout.LayoutParams(length,dp(44),Gravity.CENTER));
+        if(mode==2){
+            LinearLayout steps=column();line.addView(steps,dp(48),length);
+            for(int delta:new int[]{5,-5}){
+                Button b=button(steps,delta>0?"+":"−",v->set(index,levels.shown(index)+delta));
+                b.setLayoutParams(new LayoutParams(-1,0,1));b.setTextSize(18);
+                b.setContentDescription((delta>0?"Aumentar ":"Diminuir ")+NAMES[index]+" em cinco pontos");
+            }
+        }
+        numbers[index]=label(cell,"",14,mode==0?Color.WHITE:0xff83e9ff);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int value,boolean user){
+                if(user)set(index,value);
+            }
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){save();}
+        });
+    }
+    private void set(int index,int value){
+        levels.set(index,value,linked[index/2]);render();
+        if(!sliders[index].isPressed())save();
     }
     private void render(){
         for(int i=0;i<6;i++){
-            int n=levels.shown(i);
-            if(sliders[i].getProgress()!=n)sliders[i].setProgress(n);
-            numbers[i].setText(n+"%");
+            int value=levels.shown(i);
+            sliders[i].setProgress(value);
+            numbers[i].setText(value+"%");sliders[i].setStateDescription(value+"%");
         }
-        mute.setText(levels.muted?"Reativar":"Silenciar");
-        diagram.invalidate();
+        mute.setText(levels.muted?"Reativar":"Silenciar");diagram.invalidate();
     }
     private void update(){render();save();}
     void save(){
-        SharedPreferences.Editor e=prefs.edit().putBoolean("muted",levels.muted);
+        SharedPreferences.Editor e=prefs.edit().putInt("layout",mode).putBoolean("muted",levels.muted);
         for(int i=0;i<6;i++)e.putInt("speaker"+i,levels.stored(i));
-        for(int i=0;i<3;i++)e.putBoolean("pair"+i,links[i].isChecked());
+        for(int i=0;i<3;i++)e.putBoolean("pair"+i,linked[i]);
         e.apply();
     }
-
     private final class Diagram extends View {
         private final Bitmap car;
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        private final RectF frame=new RectF(150,0,510,338);
+        private final RectF frame=new RectF(150,0,510,343);
         private final RectF bounds=new RectF();
-        private final int[] x={204,456,204,456,296,364},y={81,81,188,188,285,285};
+        private final int[] x={204,456,204,456,296,364},y={82,82,190,190,284,284};
         Diagram(Context c){
             super(c);
-            car=BitmapFactory.decodeResource(getResources(),R.drawable.autocar_cabin);
+            car=BitmapFactory.decodeResource(getResources(),mode==0?R.drawable.cabin_graphite:mode==1?R.drawable.cabin_glass:R.drawable.cabin_scale);
             setContentDescription("Vista superior do carro com seis alto-falantes");
         }
         @Override protected void onMeasure(int w,int h){
             int width=MeasureSpec.getSize(w);
-            setMeasuredDimension(width,Math.round(width*338f/660));
+            setMeasuredDimension(width,Math.round(width*343f/660));
         }
         @Override public void onVisibilityAggregated(boolean visible){
             super.onVisibilityAggregated(visible);
@@ -190,13 +259,15 @@ final class AutoCarCabin extends LinearLayout {
                 int center=left?74:586,n=levels.shown(i);
                 float power=n/100f;
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xff09212a);
+                paint.setColor(mode==0?0xff192228:mode==1?0xff284650:0xff2b414e);
                 c.drawRoundRect(center-73,y[i]-40,center+73,y[i]+40,18,18,paint);
-                paint.setColor(Color.WHITE);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.8f);paint.setColor(0x778ad8e0);
+                c.drawRoundRect(center-73,y[i]-40,center+73,y[i]+40,18,18,paint);
+                paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
                 paint.setTextSize(24);
                 c.drawText(NAMES[i],center,y[i]-7,paint);
                 paint.setTextSize(34);
-                paint.setColor(n==0?0xff91a9b1:0xff69ff8c);
+                paint.setColor(n==0?0xff91a9b1:0xff60f8b1);
                 c.drawText(n+"%",center,y[i]+30,paint);
                 if(n==0){
                     paint.setColor(0xd0001017);
