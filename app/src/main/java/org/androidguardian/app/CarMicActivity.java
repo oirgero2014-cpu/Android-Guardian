@@ -80,6 +80,7 @@ public final class CarMicActivity extends Activity {
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
         text(body,"AutoCar",30,true).setGravity(Gravity.CENTER);
         text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
+        addUniversalPanel(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
         card.setPadding(dp(16),dp(20),dp(16),dp(18));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(16),0,dp(16));body.addView(card,lp);
@@ -125,6 +126,29 @@ public final class CarMicActivity extends Activity {
         text(body,"O atalho só abre o app original. Se você iniciar uma gravação nele, o POCO poderá salvar um arquivo.",14,false);
         setContentView(scroll);showState(null);
     }
+    private void addUniversalPanel(LinearLayout parent){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setBackground(GuardianStyle.glass(this,false));
+        parent.addView(panel,-1,-2);
+        text(panel,"GUARDIAN UNIVERSAL",20,true).setGravity(Gravity.CENTER);
+        text(panel,"Uma identidade. Duas plataformas.",13,false).setGravity(Gravity.CENTER);
+        LinearLayout choices=new LinearLayout(this);panel.addView(choices,-1,-2);
+        Button androidButton=new Button(this),ios=new Button(this);
+        androidButton.setAllCaps(false);ios.setAllCaps(false);
+        androidButton.setText("Android\nAndroid Auto");ios.setText("iPhone\niOS · CarPlay");
+        androidButton.setTextColor(GREEN);ios.setTextColor(0xffc8ddff);
+        androidButton.setBackground(GuardianStyle.glass(this,true));ios.setBackground(GuardianStyle.glass(this,false));
+        choices.addView(androidButton,new LinearLayout.LayoutParams(0,dp(76),1));
+        choices.addView(ios,new LinearLayout.LayoutParams(0,dp(76),1));
+        TextView info=text(panel,"Android selecionado · recursos disponíveis neste aparelho.",13,false);
+        androidButton.setOnClickListener(v->{info.setText("Android selecionado · recursos disponíveis neste aparelho.");});
+        ios.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("iOS Guardian · projeto futuro")
+            .setMessage("A versão para iPhone e Apple CarPlay ainda não está disponível. Este aplicativo é para Android. A versão iOS exigirá desenvolvimento próprio e aprovação da Apple.")
+            .setPositiveButton("Entendi",null).show());
+        text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
+    }
+
     /** Media keys go to the system-selected player, independently of the microphone test. */
     private void addMediaControls(LinearLayout parent){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(10),dp(8),dp(10),dp(8));
