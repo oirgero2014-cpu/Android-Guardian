@@ -95,25 +95,29 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addAudioTools(body);
         addUniversalPanel(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(16),dp(20),dp(16),dp(18));
+        card.setPadding(dp(16),dp(5),dp(16),dp(16));
+        MusicGlass.apply(card,MusicGlass.Part.PANEL);
+        card.addView(SoundTestGlass.car(this),-1,dp(60));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(16),0,dp(16));body.addView(card,lp);
 
         status=text(card,"",20,true);status.setAccessibilityLiveRegion(1);
-        detail=text(card,"",15,false);detail.setMinLines(2);
+        detail=text(card,"",15,false);detail.setTextColor(0xffc1d4d3);
         timer=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        timer.setMax(300);timer.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-        LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(8));
-        bar.setMargins(dp(6),dp(4),dp(6),dp(16));card.addView(timer,bar);
+        timer.setMax(300);timer.setProgressTintList(null);timer.setProgressDrawable(new SoundTestGlass.LightBar());
+        LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(16));
+        bar.setMargins(0,dp(10),0,dp(10));card.addView(timer,bar);
         focus=new CheckBox(this);
         focus.setText("Testar foco de áudio");
         focus.setTextSize(16);focus.setTextColor(WHITE);
-        focus.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        focus.setButtonTintList(null);focus.setButtonDrawable(MusicGlass.check(focus));
+        focus.setPaddingRelative(dp(5),0,0,0);
         focus.setMinHeight(dp(48));card.addView(focus,-2,-2);
         text(card,"Pode pausar o Spotify. Se isso acontecer, toque em Play novamente.",14,false);
         toggle=new Button(this);toggle.setAllCaps(false);toggle.setTextSize(17);toggle.setMinHeight(dp(58));
         toggle.setPadding(dp(20),dp(12),dp(20),dp(12));
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.guardian_power,0,0,0);
-        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xff10251d));
+        toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xffdbfff2));
+        toggle.setCompoundDrawablePadding(dp(6));
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running)stopService(new Intent(this,CarMicService.class));else startTest();});
 
@@ -559,7 +563,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void showState(String message){
         last=CarMicService.state; boolean on=CarMicService.running;
-        detail.setText(message!=null?message:last);
+        detail.setText(message!=null?message:(!on&&"Pronto para testar o som do carro".equals(last)
+            ?"Toque em Ligar teste de som para iniciar.":last));
         timer.setProgress(on?CarMicService.secondsLeft:0);
         if(displayed!=null&&displayed==on)return;
         displayed=on;
@@ -568,11 +573,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         recorder.setEnabled(!on);recorder.setAlpha(on?.45f:1f);
         recorder.setText(on?"Desligue o teste para abrir o Gravador":"Abrir Gravador do POCO  ›");
 
-        card.setBackground(GuardianStyle.glass(this,on));
+
         status.setTextColor(on?GREEN:WHITE);
         status.setText(on?"Teste em andamento":"Microfone desligado");
         toggle.setText(on?"Desligar teste":"Ligar teste de som");
-        GuardianStyle.primary(toggle,on);
+        SoundTestGlass.power(toggle,on);
     }
     @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
