@@ -39,16 +39,24 @@ final class AudioGlass extends Drawable {
         s.setPopupBackgroundDrawable(new ColorDrawable(0xff152732));
         s.setContentDescription("Personalizar AutoCar");
     }
+    static Drawable silverThumb(float d,int accent){
+        int size=Math.round(20*d);
+        int rim=Math.max(1,Math.round(d));
+        GradientDrawable frame=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xfff7fcff,accent,0xff9caebc,accent});
+        frame.setSize(size,size);frame.setCornerRadius(5*d);
+        GradientDrawable silver=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xff8d9ba8,0xfffafdff,0xffc5cdd6,0xff7e8996,0xffc3cfdb,0xfff0f7ff,0xff85919d});
+        silver.setCornerRadius(4*d);
+        LayerDrawable thumb=new LayerDrawable(new Drawable[]{frame,silver});
+        thumb.setLayerInset(1,rim,rim,rim,rim);
+        return thumb;
+    }
     static void slider(ExtraGainSeekBar s,int accent){
         s.feedbackColor(accent);
         float d=s.getResources().getDisplayMetrics().density;
         int size=Math.round(20*d);
-        GradientDrawable ball=new GradientDrawable();
-        ball.setShape(GradientDrawable.OVAL);ball.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        ball.setGradientCenter(.32f,.25f);ball.setGradientRadius(size*.78f);
-        ball.setColors(new int[]{0xffffffff,accent,accent==BLUE?0xff2877bc:0xffbb7623,accent});
-        ball.setStroke(Math.round(d),accent);ball.setSize(size,size);
-        s.setThumbTintList(null);s.setThumb(ball);s.setThumbOffset(size/2);
+        s.setThumbTintList(null);s.setThumb(silverThumb(d,accent));s.setThumbOffset(size/2);
         s.setPadding(size,0,size,0);s.setSplitTrack(false);
         GradientDrawable track=new GradientDrawable();
         track.setColor(0xff10202a);track.setStroke(Math.round(d),accent==BLUE?0xff5286a5:0xff776957);

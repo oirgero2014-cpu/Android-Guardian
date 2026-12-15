@@ -72,10 +72,14 @@ final class BassGlass extends Drawable {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF track=new RectF();
         private final float d;
-        private Shader fill,ball,glow;
+        private Shader fill,glow;
+        private final Drawable thumb;
         Slider(Context context){
             super(context);
             d=getResources().getDisplayMetrics().density;
+            thumb=AudioGlass.silverThumb(d,0xff62ffc0);
+            int half=Math.round(10*d);
+            thumb.setBounds(-half,-half,half,half);
             setLayoutDirection(LAYOUT_DIRECTION_LTR);
             setPadding(Math.round(14*d),0,Math.round(14*d),0);
             setThumb(null);setBackground(null);
@@ -86,8 +90,6 @@ final class BassGlass extends Drawable {
             super.onSizeChanged(w,h,oldW,oldH);
             if(w<=0||h<=0)return;
             fill=new LinearGradient(0,0,w,0,0xff25c798,0xff79ffbe,Shader.TileMode.CLAMP);
-            ball=new RadialGradient(-3*d,-4*d,14*d,new int[]{0xffeafff8,0xff67d5ac,0xff146653,0xff83ffd0},
-                new float[]{0,.24f,.78f,1},Shader.TileMode.CLAMP);
             glow=new RadialGradient(0,0,18*d,0x9962ffc0,0x0062ffc0,Shader.TileMode.CLAMP);
         }
         @Override protected synchronized void onDraw(Canvas c){
@@ -112,7 +114,9 @@ final class BassGlass extends Drawable {
             c.drawText(getProgress()+"%",getWidth()/2f,y+21*d,p);
             c.save();c.translate(x,y);
             p.setShader(glow);p.setAlpha(isEnabled()?255:95);c.drawCircle(0,0,18*d,p);
-            p.setShader(ball);p.setAlpha(isEnabled()?255:160);c.drawCircle(0,0,isPressed()?12*d:10*d,p);
+            if(isPressed())c.scale(1.15f,1.15f);
+            thumb.setAlpha(isEnabled()?255:180);
+            thumb.draw(c);
             c.restore();
         }
     }
