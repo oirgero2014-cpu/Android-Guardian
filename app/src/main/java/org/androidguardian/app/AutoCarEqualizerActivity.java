@@ -26,6 +26,7 @@ import java.util.Locale;
 public final class AutoCarEqualizerActivity extends Activity {
     private static final int GREEN=0xff62f3a3, WHITE=0xfff7fffa, LIGHT=0xffb8ccc2;
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private AutoCarCabin cabin;
     private Equalizer eq;
     private Equalizer.Settings originalEq;
     private BassBoost bass;
@@ -85,6 +86,8 @@ public final class AutoCarEqualizerActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(18),dp(16),dp(18),dp(24));scroll.addView(body);
         button(body,"‹  Voltar ao AutoCar",this::finish);
+        cabin=new AutoCarCabin(this);
+        body.addView(cabin,-1,-2);
         text(body,"Guardian Equalizador",27,true);
         text(body,"AutoCar  •  Ajuste de som experimental",14,false).setTextColor(GREEN);
         if(saved!=null){
@@ -299,6 +302,7 @@ public final class AutoCarEqualizerActivity extends Activity {
     }
     @Override protected void onPause(){
         if(eq!=null)stopTest("DESLIGADO  •  Teste encerrado ao sair da tela.");
+        if(cabin!=null)cabin.save();
         super.onPause();
     }
     @Override protected void onDestroy(){
