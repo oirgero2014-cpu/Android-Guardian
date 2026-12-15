@@ -996,8 +996,43 @@ public class MainActivity extends Activity {
        switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;}
      }).setNegativeButton("Fechar",null).show();
  }
+ private void renderApprovedDashboard(LinearLayout parent){
+   LinearLayout hero=glass(parent);
+   label(hero,"Central de proteção",23,FG,true,Gravity.CENTER);
+   label(hero,"Monitoramento inteligente do dispositivo",14,SUB,false,Gravity.CENTER);
+   View shield=new View(this){
+     final android.graphics.Paint p=new android.graphics.Paint(3);
+     @Override protected void onDraw(android.graphics.Canvas c){
+       super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*0.82f;
+       float a=(android.os.SystemClock.uptimeMillis()%6000L)*360f/6000f;
+       p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(BORDER);c.drawCircle(x,y,r,p);
+       p.setColor(GREEN);p.setStrokeWidth(dp(4));c.drawArc(x-r,y-r,x+r,y+r,a,100,false,p);
+       p.setStrokeWidth(dp(1));c.drawCircle(x,y,r*0.85f,p);
+       android.graphics.Path q=new android.graphics.Path();q.moveTo(x,y-r*.59f);q.lineTo(x+r*.46f,y-r*.36f);q.lineTo(x+r*.39f,y+r*.17f);q.quadTo(x+r*.25f,y+r*.43f,x,y+r*.62f);q.quadTo(x-r*.25f,y+r*.43f,x-r*.39f,y+r*.17f);q.lineTo(x-r*.46f,y-r*.36f);q.close();
+       p.setStyle(android.graphics.Paint.Style.FILL);p.setShader(new android.graphics.LinearGradient(x-r,y-r,x+r,y+r,GREEN,GLASS,android.graphics.Shader.TileMode.CLAMP));c.drawPath(q,p);p.setShader(null);p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(GREEN);c.drawPath(q,p);
+       if(isShown()&&hasWindowFocus()&&android.animation.ValueAnimator.areAnimatorsEnabled())postInvalidateDelayed(33);
+     }
+     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)invalidate();}
+   };
+   shield.setContentDescription("Escudo Guardian decorativo");hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(190)));
+   action(hero,"Executar diagnóstico",true,this::showProtection);
+   String[] names={"Bateria","Segurança","Acessibilidade","Limpeza","Aplicativos","Áudio"};
+   String[] subtitles={"Consumo inteligente","Verificação de riscos","Proteção dos serviços","Arquivos e resíduos","Gerenciamento","Volume e diagnóstico"};
+   Runnable[] runs={this::showBattery,this::showShield,this::showAccessibilityCatalog,this::showCleaner,this::showInventory,this::showAudio};
+   int columns=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",1)==1?2:3;
+   if(getResources().getConfiguration().fontScale>1.2f||getResources().getConfiguration().screenWidthDp<350)columns=2;
+   for(int i=0;i<names.length;i+=columns){
+     LinearLayout row=new LinearLayout(this);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+     for(int j=i;j<Math.min(i+columns,names.length);j++){
+       final Runnable run=runs[j];Button b=new Button(this);b.setAllCaps(false);b.setText(names[j]+"\n"+subtitles[j]);b.setTextSize(13);b.setTextColor(FG);b.setMinHeight(dp(88));b.setBackground(glassBackground(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,lp);b.setOnClickListener(v->run.run());
+     }
+   }
+   action(parent,"Guardian AutoCar · Conectividade automotiva",false,this::openAutoCar);
+   action(parent,"Guardian IA · Orientações locais",false,this::showHelp);
+ }
  private void renderHome(LinearLayout l){
    renderGuardianHeader(l);
+   renderApprovedDashboard(l);
    renderShizukuControl(l);
    autoCarShortcut(l);
    if(BuildConfig.DEBUG){
