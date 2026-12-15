@@ -16,6 +16,8 @@ final class ExtraGainSeekBar extends SeekBar {
     private final float density;
     private ValueAnimator feedback;
     private float phase=1f;
+    private int feedbackColor=0xff62f3a3;
+    void feedbackColor(int color){feedbackColor=color;}
 
     ExtraGainSeekBar(Context context){
         super(context);
@@ -57,7 +59,7 @@ final class ExtraGainSeekBar extends SeekBar {
         float y=bounds.exactCenterY()+getPaddingTop();
         float radius=(9f+7f*phase)*density;
         float strength=(float)Math.sin(Math.PI*phase);
-        glow.setColor(0xff62f3a3);
+        glow.setColor(feedbackColor);
         glow.setStyle(Paint.Style.FILL);
         glow.setAlpha(Math.round(38*strength));
         canvas.drawCircle(x,y,radius,glow);
