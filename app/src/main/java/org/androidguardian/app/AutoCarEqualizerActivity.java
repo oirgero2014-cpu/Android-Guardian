@@ -194,7 +194,13 @@ public final class AutoCarEqualizerActivity extends Activity {
                 TextView gain=text(column,db(curve[i]),11,false);gain.setGravity(Gravity.CENTER);values[i]=gain;
                 FrameLayout track=new FrameLayout(this);column.addView(track,new LinearLayout.LayoutParams(-1,dp(136)));
                 SeekBar slider=new SeekBar(this);slider.setMax(900);slider.setProgress(curve[i]+600);
-                slider.setProgressTintList(ColorStateList.valueOf(GREEN));slider.setThumbTintList(ColorStateList.valueOf(GREEN));
+                slider.setProgressTintList(ColorStateList.valueOf(0xff39baff));
+                android.graphics.drawable.GradientDrawable metal=new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xfffafcff,0xff8b98a6,0xffe1e8ef,0xff657382});
+                metal.setCornerRadius(dp(5));metal.setStroke(dp(1),0xffa9dcff);
+                metal.setSize(dp(22),dp(24));
+                slider.setThumb(metal);slider.setThumbTintList(null);
                 slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff4b6560));
                 slider.setKeyProgressIncrement(50);slider.setRotation(-90f);slider.setContentDescription("Ganho desejado em "+hz+" hertz");
                 track.addView(slider,new FrameLayout.LayoutParams(dp(136),dp(44),Gravity.CENTER));bands[i]=slider;
