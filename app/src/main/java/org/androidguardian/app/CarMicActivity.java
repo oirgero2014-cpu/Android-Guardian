@@ -80,6 +80,7 @@ public final class CarMicActivity extends Activity {
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
         text(body,"AutoCar",30,true).setGravity(Gravity.CENTER);
         text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
+        addAutoCarThemePicker(body,scroll);
         addAutoCarDashboard(body,scroll);
         addUniversalPanel(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
@@ -127,6 +128,31 @@ public final class CarMicActivity extends Activity {
         text(body,"O atalho só abre o app original. Se você iniciar uma gravação nele, o POCO poderá salvar um arquivo.",14,false);
         setContentView(scroll);showState(null);
     }
+    private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
+        android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
+        String[] names={"Liquid Glass Premium","Guardian Black","Guardian Titanium"};
+        int[] backgrounds={0xff102b24,0xff080b0d,0xff171f2a};
+        int[] accents={0xff9af5cc,0xff00df76,0xff6dcaff};
+        int selected=Math.max(0,Math.min(2,prefs.getInt("theme",0)));
+        text(parent,"Personalizar AutoCar",16,true);
+        Spinner picker=new Spinner(this);
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);parent.addView(picker,-1,dp(52));
+        picker.setSelection(selected);
+        scroll.setBackgroundColor(backgrounds[selected]);
+        TextView preview=text(parent,"Tema: "+names[selected],13,true);
+        preview.setTextColor(accents[selected]);
+        picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int position,long id){
+                prefs.edit().putInt("theme",position).apply();
+                scroll.setBackgroundColor(backgrounds[position]);
+                preview.setText("Tema: "+names[position]);preview.setTextColor(accents[position]);
+            }
+        });
+    }
+
     private void addAutoCarDashboard(LinearLayout parent,ScrollView scroll){
         LinearLayout dashboard=new LinearLayout(this);
         dashboard.setOrientation(LinearLayout.VERTICAL);
