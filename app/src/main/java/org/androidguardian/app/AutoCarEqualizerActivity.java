@@ -23,7 +23,7 @@ import java.util.Locale;
  * No microphone, playback capture, audio focus or hidden media routing changes.
  */
 @SuppressWarnings("deprecation")
-public final class AutoCarEqualizerActivity extends Activity {
+public class AutoCarEqualizerActivity extends Activity {
     private static final int GREEN=0xff62f3a3, WHITE=0xfff7fffa, LIGHT=0xffb8ccc2;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private AutoCarCabin cabin;
@@ -78,6 +78,9 @@ public final class AutoCarEqualizerActivity extends Activity {
     }
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        buildScreen(saved);
+    }
+    protected void buildScreen(Bundle saved){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackground(GuardianStyle.backdrop());
         scroll.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -86,10 +89,11 @@ public final class AutoCarEqualizerActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(18),dp(16),dp(18),dp(24));scroll.addView(body);
         button(body,"‹  Voltar ao AutoCar",this::finish);
-        cabin=new AutoCarCabin(this);
-        body.addView(cabin,-1,-2);
-        text(body,"Guardian Equalizador",27,true);
-        text(body,"AutoCar  •  Ajuste de som experimental",14,false).setTextColor(GREEN);
+        addEqualizer(body,saved);
+        addSoundOptions(body);
+        setContentView(scroll);
+    }
+    protected final void addEqualizer(LinearLayout body,Bundle saved){
         if(saved!=null){
             int[] previous=saved.getIntArray("curve");
             if(previous!=null&&previous.length==curve.length)
@@ -98,13 +102,18 @@ public final class AutoCarEqualizerActivity extends Activity {
             if(selectedProfile<0||selectedProfile>=AutoCarEqPolicy.PROFILES.length)selectedProfile=-1;
         }
         LinearLayout tuning=panel(body);
+        tuning.setPadding(dp(8),dp(10),dp(8),dp(8));
+        android.graphics.drawable.GradientDrawable surface=new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff111e2c,0xff060c13,0xff0c1620});
+        surface.setCornerRadius(dp(21));surface.setStroke(dp(1),0xff22384a);
+        tuning.setBackground(surface);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);tuning.addView(header,-1,-2);
-        TextView heading=new TextView(this);heading.setText("Equalizador");heading.setTextColor(WHITE);
+        TextView heading=new TextView(this);heading.setText("GUARDIANEQ");heading.setLetterSpacing(.18f);heading.setTextColor(WHITE);
         heading.setTextSize(20);heading.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         eqSwitch=new Switch(this);eqSwitch.setContentDescription("Ativar equalização experimental");
-        eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{GREEN,0xff9daaa5}));header.addView(eqSwitch,-2,dp(48));
-        status=text(tuning,"DESLIGADO · curva de ajuste apenas",14,true);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff55caff,0xff9daaa5}));header.addView(eqSwitch,-2,dp(48));
+        graph=new CurveBars();tuning.addView(graph,-1,dp(72));
         eqSwitch.setOnCheckedChangeListener((b,checked)->{
             if(changingSwitch)return;
             syncSwitch();
@@ -113,15 +122,32 @@ public final class AutoCarEqualizerActivity extends Activity {
                 .setMessage("Teste com o carro estacionado e volume baixo. O efeito global pode atingir outros sons; não há garantia de que Spotify, YouTube ou Android Auto passem por ele. Ao sair da tela, o teste termina.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Testar",(d,w)->startTest()).show();
         });
-        bandInfo=text(tuning,"10 pontos de ajuste · ainda não aplicados ao áudio",12,false);
         controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);tuning.addView(controls,-1,-2);
-        profile=button(controls,"Perfil: Neutro  ▾",()->new AlertDialog.Builder(this).setTitle("Perfil musical")
-            .setItems(AutoCarEqPolicy.PROFILES,(d,w)->applyPreset(w)).setNegativeButton("Cancelar",null).show());
         bandRow=new LinearLayout(this);bandRow.setOrientation(LinearLayout.VERTICAL);
         controls.addView(bandRow,-1,-2);
-        buildBands();updateProfile();
-        button(controls,"Restaurar curva neutra",()->applyPreset(0));
-        text(tuning,"Os pontos são convertidos para as bandas reais que o Android disponibilizar. Ajuste com moderação.",12,false);
+        buildBands();
+        LinearLayout presets=new LinearLayout(this);controls.addView(presets,-1,-2);
+        int[] order={0,4,1,2};
+        String[] labels={"Normal","Rock","Graves","Vocal"};
+        for(int i=0;i<order.length;i++){
+            final int choice=order[i];
+            Button b=new Button(this);
+            b.setText(labels[i]);b.setTextSize(12);b.setAllCaps(false);b.setPadding(0,0,0,0);
+            b.setOnClickListener(v->applyPreset(choice));
+            presets.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
+            quick[i]=b;
+        }
+        profile=button(controls,"Perfis",()->new AlertDialog.Builder(this).setTitle("Perfil musical")
+            .setItems(AutoCarEqPolicy.PROFILES,(d,w)->applyPreset(w)).setNegativeButton("Cancelar",null).show());
+        profile.setTextColor(0xff91d7ff);
+        updateProfile();
+        status=text(tuning,"Desligado • edição da curva",12,true);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        bandInfo=text(tuning,"10 pontos de ajuste em dB • frequências em Hz",12,false);
+    }
+    protected final void addSoundOptions(LinearLayout body){
+        cabin=new AutoCarCabin(this);
+        body.addView(cabin,-1,-2);
         LinearLayout bassPanel=panel(body);
         text(bassPanel,"Graves extras",19,true);
         bassStatus=text(bassPanel,"Disponível somente se o mecanismo de graves do Android aceitar o teste.",13,false);
@@ -146,7 +172,6 @@ public final class AutoCarEqualizerActivity extends Activity {
             try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}
             catch(RuntimeException e){Toast.makeText(this,"Ajustes indisponíveis.",Toast.LENGTH_SHORT).show();}
         });
-        setContentView(scroll);
     }
     private void startTest(){
         if(eq!=null||isFinishing())return;
@@ -183,31 +208,42 @@ public final class AutoCarEqualizerActivity extends Activity {
         bandRow.removeAllViews();
         int count=AutoCarEqPolicy.anchorCount();
         bands=new SeekBar[count];values=new TextView[count];
-        // Two rows keep all ten controls legible on a phone without horizontal scrolling.
-        for(int group=0;group<2;group++){
-            TextView groupLabel=text(bandRow,group==0?"Graves e médios baixos":"Médios e agudos",13,true);
-            groupLabel.setTextColor(GREEN);
+        boolean large=getResources().getConfiguration().fontScale>1.25f ||
+                getResources().getConfiguration().screenWidthDp<340;
+        int perRow=large?5:count;
+        for(int group=0;group<count;group+=perRow){
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_HORIZONTAL);bandRow.addView(row,-1,-2);
-            for(int i=group*5;i<(group+1)*5;i++){
+            for(int i=group;i<Math.min(group+perRow,count);i++){
                 final int point=i;
                 int hz=AutoCarEqPolicy.anchorHz(i);
                 String name=frequency(hz);
                 LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);column.setGravity(Gravity.CENTER);
                 row.addView(column,new LinearLayout.LayoutParams(0,-2,1));
-                TextView gain=text(column,db(curve[i]),11,false);gain.setGravity(Gravity.CENTER);values[i]=gain;
-                FrameLayout track=new FrameLayout(this);column.addView(track,new LinearLayout.LayoutParams(-1,dp(136)));
+                TextView gain=text(column,db(curve[i]),10,false);gain.setGravity(Gravity.CENTER);values[i]=gain;
+                FrameLayout track=new FrameLayout(this){
+                    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+                        int action=event.getActionMasked();
+                        if(action==android.view.MotionEvent.ACTION_DOWN)
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                        boolean handled=super.dispatchTouchEvent(event);
+                        if(!handled || action==android.view.MotionEvent.ACTION_UP || action==android.view.MotionEvent.ACTION_CANCEL)
+                            getParent().requestDisallowInterceptTouchEvent(false);
+                        return handled;
+                    }
+                };
+                column.addView(track,new LinearLayout.LayoutParams(-1,dp(178)));
                 SeekBar slider=new SeekBar(this);slider.setMax(900);slider.setProgress(curve[i]+600);
                 slider.setProgressTintList(ColorStateList.valueOf(0xff39baff));
                 android.graphics.drawable.GradientDrawable metal=new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xfffafcff,0xff8b98a6,0xffe1e8ef,0xff657382});
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0xff697682,0xffe1e7ef,0xff8998a6,0xffffffff,0xff96a3b0});
                 metal.setCornerRadius(dp(5));metal.setStroke(dp(1),0xffa9dcff);
-                metal.setSize(dp(22),dp(24));
+                metal.setSize(dp(21),dp(19));
                 slider.setThumb(metal);slider.setThumbTintList(null);
-                slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff4b6560));
+                slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff243646));
                 slider.setKeyProgressIncrement(50);slider.setRotation(-90f);slider.setContentDescription("Ganho desejado em "+hz+" hertz");
-                track.addView(slider,new FrameLayout.LayoutParams(dp(136),dp(44),Gravity.CENTER));bands[i]=slider;
-                text(column,name,12,true).setGravity(Gravity.CENTER);
+                track.addView(slider,new FrameLayout.LayoutParams(dp(178),dp(30),Gravity.CENTER));bands[i]=slider;
+                text(column,name,10,true).setGravity(Gravity.CENTER);
                 slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                     public void onStartTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(true);}
                     public void onStopTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(false);b.setProgress(curve[point]+600);}
@@ -226,7 +262,7 @@ public final class AutoCarEqualizerActivity extends Activity {
     private String frequency(int hz){
         return hz>=1000?(hz/1000)+"k":String.valueOf(hz);
     }
-    private String db(int value){return String.format(Locale.getDefault(),"%+.1f dB",value/100.0);}
+    private String db(int value){return value%100==0?String.valueOf(value/100):String.format(Locale.getDefault(),"%.1f",value/100.0);}
     private void refreshBands(){
         if(bands==null)return;
         updating=true;
@@ -236,7 +272,34 @@ public final class AutoCarEqualizerActivity extends Activity {
             }
         }finally{updating=false;}
     }
+    private final Button[] quick=new Button[4];
+    private CurveBars graph;
+    private final class CurveBars extends View {
+        private final android.graphics.Paint ink=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float[] silhouette={.79f,.92f,.84f,.66f,.55f,.57f,.62f,.55f,.58f,.55f,.53f,.5f,.56f,.46f,.51f,.4f,.44f,.37f,.34f,.3f};
+        CurveBars(){super(AutoCarEqualizerActivity.this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            if(h>0)ink.setShader(new android.graphics.LinearGradient(0,0,0,h,
+                new int[]{0xfff0f7ff,0xff79bff4,0xff174770},null,android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override protected void onDraw(android.graphics.Canvas c){
+            float step=getWidth()/(float)silhouette.length;
+            float floor=getHeight()-dp(4);
+            for(int i=0;i<silhouette.length;i++){
+                float fraction=Math.max(.07f,Math.min(.99f,silhouette[i]+curve[i/2]/1400f));
+                c.drawRoundRect(i*step+dp(1),floor*(1-fraction),(i+1)*step-dp(1),floor,dp(2),dp(2),ink);
+            }
+        }
+    }
     private void updateProfile(){
+        graph.invalidate();
+        int[] order={0,4,1,2};
+        for(int i=0;i<quick.length;i++){
+            boolean selected=selectedProfile==order[i];
+            quick[i].setSelected(selected);
+            quick[i].setTextColor(selected?WHITE:0xffaac2db);
+            quick[i].setBackgroundTintList(ColorStateList.valueOf(selected?0xff285073:0xff101d2b));
+        }
         profile.setText("Perfil: "+(selectedProfile<0?"Personalizado":AutoCarEqPolicy.PROFILES[selectedProfile])+"  ▾");
     }
     private void applyCurveToEngine(){

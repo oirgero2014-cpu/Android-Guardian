@@ -20,11 +20,18 @@ import android.widget.*;
 
 
 
-public final class CarMicActivity extends Activity {
+public final class CarMicActivity extends AutoCarEqualizerActivity {
     private static final int GREEN=0xff62f3a3, LIGHT=0xffb8ccc2, WHITE=0xfff7fffa;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private String last;
-    private TextView volumeLabel;
+    private TextView volumeLabel, normalPercent, extraPercent;
+    private TextView volumePercent(LinearLayout row){
+        TextView value=new TextView(this);
+        value.setText("0%");value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        value.setTextColor(0xff69e6ff);value.setTextSize(14);value.setTypeface(Typeface.DEFAULT_BOLD);
+        value.setMinWidth(dp(45));row.addView(value,-2,dp(48));
+        return value;
+    }
     private ExtraGainSeekBar volumeSlider;
     private Button volumeDown,volumeUp;
     private boolean draggingVolume,draggingExtra;
@@ -51,7 +58,7 @@ public final class CarMicActivity extends Activity {
     private AutoCarPlayer lastOpenedPlayer;
     private final AutoCarTransport transport=new AutoCarTransport(this);
     private android.widget.CheckBox systemMedia;
-    private ImageView car;
+
     private ProgressBar timer;
     private Boolean displayed;
     private Button toggle, recorder;
@@ -65,8 +72,7 @@ public final class CarMicActivity extends Activity {
         t.setGravity(p==card?Gravity.CENTER:Gravity.START);
         p.addView(t,-1,-2);return t;
     }
-    @Override public void onCreate(Bundle state){
-        super.onCreate(state);
+    @Override protected void buildScreen(Bundle state){
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         lastOpenedPlayer=AutoCarPlayer.forPackage(state==null?getPreferences(MODE_PRIVATE).getString("transportPlayer",null):state.getString("lastOpenedPlayer"));
         ScrollView scroll=new ScrollView(this);
@@ -76,21 +82,22 @@ public final class CarMicActivity extends Activity {
             v.setPadding(b.left,b.top,b.right,b.bottom);return i;
         });
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(22),dp(24),dp(22),dp(20));scroll.addView(body);
+        body.setPadding(dp(12),dp(4),dp(12),dp(20));scroll.addView(body);
         Button back=new Button(this,null,android.R.attr.borderlessButtonStyle);
         back.setText("‹   Android Guardian");back.setTextColor(GREEN);back.setTextSize(16);
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
-        text(body,"AutoCar",30,true).setGravity(Gravity.CENTER);
-        text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
+        back.setTextColor(0xff91d7ff);
+        addEqualizer(body,state);
+        addVolumeControls(body);
+        addMediaControls(body);
+        addSoundOptions(body);
         addAutoCarThemePicker(body,scroll);
-        addAutoCarDashboard(body,scroll);
+        addAudioTools(body);
         addUniversalPanel(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
         card.setPadding(dp(16),dp(20),dp(16),dp(18));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(16),0,dp(16));body.addView(card,lp);
-        car=new ImageView(this);car.setImportantForAccessibility(2);
-        car.setImageResource(R.drawable.guardian_car);
-        car.setAdjustViewBounds(true);car.setMaxHeight(dp(184));card.addView(car,-1,-2);
+
         status=text(card,"",20,true);status.setAccessibilityLiveRegion(1);
         detail=text(card,"",15,false);detail.setMinLines(2);
         timer=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -109,7 +116,7 @@ public final class CarMicActivity extends Activity {
         toggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xff10251d));
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running)stopService(new Intent(this,CarMicService.class));else startTest();});
-        addMediaControls(card);
+
         text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
         text(body,"Inicie a música no Spotify. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
         text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
@@ -133,7 +140,7 @@ public final class CarMicActivity extends Activity {
     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
         android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
         String[] names={"Liquid Glass Premium","Guardian Black","Guardian Titanium"};
-        int[] backgrounds={0xff102b24,0xff080b0d,0xff171f2a};
+        int[] backgrounds={0xff050b12,0xff080b0d,0xff171f2a};
         int[] accents={0xff9af5cc,0xff00df76,0xff6dcaff};
         int selected=Math.max(0,Math.min(2,prefs.getInt("theme",0)));
         text(parent,"Personalizar AutoCar",16,true);
@@ -155,19 +162,13 @@ public final class CarMicActivity extends Activity {
         });
     }
 
-    private void addAutoCarDashboard(LinearLayout parent,ScrollView scroll){
+    private void addAudioTools(LinearLayout parent){
         LinearLayout dashboard=new LinearLayout(this);
         dashboard.setOrientation(LinearLayout.VERTICAL);
         dashboard.setPadding(dp(12),dp(12),dp(12),dp(12));
         dashboard.setBackground(GuardianStyle.glass(this,false));
         parent.addView(dashboard,-1,-2);
-        text(dashboard,"GUARDIAN AUTOCAR",23,true).setGravity(Gravity.CENTER);
-        text(dashboard,"Central de controle · use com o carro parado",13,false).setGravity(Gravity.CENTER);
-        ImageView hero=new ImageView(this);
-        hero.setImageResource(R.drawable.guardian_car);
-        hero.setAdjustViewBounds(true);hero.setMaxHeight(dp(140));
-        hero.setContentDescription("Guardian AutoCar");
-        dashboard.addView(hero,-1,-2);
+        text(dashboard,"Diagnóstico de áudio",18,true);
         TextView result=text(dashboard,"Diagnóstico de áudio ainda não executado",13,false);
         result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         dashboardButton(dashboard,"Executar diagnóstico",GREEN,()->{
@@ -179,16 +180,10 @@ public final class CarMicActivity extends Activity {
                 result.setText("Volume de mídia: "+current+" / "+max+" · diagnóstico local, sem microfone. A saída real da central não foi verificada.");
             }catch(RuntimeException e){result.setText("Não foi possível consultar o áudio.");}
         });
-        LinearLayout row=new LinearLayout(this);dashboard.addView(row,-1,-2);
-        dashboardButton(row,"Mídia e streaming",0xff52c8ff,()->{if(mediaStatus!=null)mediaStatus.requestRectangleOnScreen(new android.graphics.Rect(0,0,mediaStatus.getWidth(),mediaStatus.getHeight()),false);});
-        dashboardButton(row,"Volume",GREEN,()->{if(volumeSlider!=null)volumeSlider.requestRectangleOnScreen(new android.graphics.Rect(0,0,volumeSlider.getWidth(),volumeSlider.getHeight()),false);});
-        LinearLayout second=new LinearLayout(this);dashboard.addView(second,-1,-2);
-        dashboardButton(second,"Equalizador",0xffbf9aff,()->startActivity(new Intent(this,AutoCarEqualizerActivity.class)));
-        dashboardButton(second,"Ajuda",0xffffcb70,()->new android.app.AlertDialog.Builder(this)
+        dashboardButton(dashboard,"Ajuda",0xffffcb70,()->new android.app.AlertDialog.Builder(this)
             .setTitle("Guardian AutoCar")
             .setMessage("Os controles de mídia não precisam do microfone. O teste de microfone é separado e opcional. O suporte a efeitos de áudio depende do aparelho e da central. Use os ajustes com o carro parado.")
             .setPositiveButton("Entendi",null).show());
-        text(dashboard,"Bateria, segurança, limpeza e acessibilidade: disponíveis conforme os módulos do painel principal.",12,false);
         dashboardButton(dashboard,"Painel principal",0xff64d9dc,()->finish());
     }
     private void dashboardButton(LinearLayout parent,String label,int color,Runnable action){
@@ -252,23 +247,25 @@ public final class CarMicActivity extends Activity {
             refreshPlayerShortcuts();
         });
         panel.addView(systemMedia,-1,-2);
-        addVolumeControls(panel);
+
     }
     private void addVolumeControls(LinearLayout parent){
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(8),dp(8),dp(8),dp(8));box.setBackground(GuardianStyle.glass(this,false));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);parent.addView(box,p);
-        text(box,"Volume de mídia",17,true).setTextColor(GREEN);
+        text(box,"Volume normal",17,true).setTextColor(0xffe5f4ff);
         volumeLabel=text(box,"Consultando volume…",13,false);
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);box.addView(row,new LinearLayout.LayoutParams(-1,-2));
         volumeDown=volumeButton(row,"−","Diminuir volume de mídia",()->stepVolume(-1));
-        volumeSlider=new ExtraGainSeekBar(this);volumeSlider.setContentDescription("Volume de mídia do telefone");volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-        volumeSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        volumeSlider=new ExtraGainSeekBar(this);volumeSlider.setContentDescription("Volume de mídia do telefone");volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff159fff));
+        volumeSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(0xff78eaff));
         row.addView(volumeSlider,new LinearLayout.LayoutParams(0,dp(48),1));
         volumeUp=volumeButton(row,"+","Aumentar volume de mídia",()->stepVolume(1));
+        normalPercent=volumePercent(row);
         volumeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar bar){draggingVolume=true;}
             public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
                 if(!fromUser)return;
+                normalPercent.setText(AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
                 if(!draggingVolume)setMediaVolume(progress,false);
                 else volumeLabel.setText("Ajuste escolhido: "+AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
             }
@@ -276,10 +273,6 @@ public final class CarMicActivity extends Activity {
         });
         text(box,"Controla o volume de mídia do Android. A central do carro pode ter volume independente.",12,false);
         addExtraGain(box);
-        Button equalizer=new Button(this);equalizer.setAllCaps(false);equalizer.setText("Equalizador e efeitos sonoros  ›");equalizer.setTextColor(GREEN);equalizer.setMinHeight(dp(48));equalizer.setBackground(GuardianStyle.glass(this,false));
-        box.addView(equalizer,new LinearLayout.LayoutParams(-1,-2));
-        equalizer.setOnClickListener(v->startActivity(new Intent(this,AutoCarEqualizerActivity.class)));
-        text(box,"Ajuste experimental de frequências e graves, conforme o suporte da saída de áudio.",12,false);
         refreshVolume();
     }
     private void addExtraGain(LinearLayout box){
@@ -295,10 +288,11 @@ public final class CarMicActivity extends Activity {
         extraDown=volumeButton(row,"−","Diminuir ganho extra",()->stepExtraGain(-1));
         extraSlider=new ExtraGainSeekBar(this);extraSlider.setMax(AutoCarExtraGainPolicy.MAX_STEP);
         extraSlider.setContentDescription("Ganho adicional de áudio, de zero a cem por cento do limite experimental de até três decibéis");
-        extraSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-        extraSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
+        extraSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff159fff));
+        extraSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(0xff78eaff));
         row.addView(extraSlider,new LinearLayout.LayoutParams(0,dp(48),1));
         extraUp=volumeButton(row,"+","Aumentar ganho extra",()->stepExtraGain(1));
+        extraPercent=volumePercent(row);
         refreshExtraGainControls();
         extraToggle=new Button(this);extraToggle.setAllCaps(false);extraToggle.setText("Ativar ganho extra");
         extraToggle.setTextColor(0xffffd18a);extraToggle.setBackground(GuardianStyle.glass(this,false));
@@ -325,6 +319,7 @@ public final class CarMicActivity extends Activity {
             public void onStopTrackingTouch(SeekBar b){draggingExtra=false;setExtraGainProgress(b.getProgress(),false);}
             public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
                 if(!fromUser||!extraGain.active())return;
+                extraPercent.setText(Math.round(100f*progress/AutoCarExtraGainPolicy.MAX_STEP)+"%");
                 if(draggingExtra)extraStatus.setText("Ganho escolhido: "+progress+"% · solte para aplicar");
                 else setExtraGainProgress(progress,false);
             }
@@ -359,6 +354,7 @@ public final class CarMicActivity extends Activity {
         if(extraSlider==null||extraDown==null||extraUp==null)return;
         boolean active=extraGain.active();
         int step=extraSlider.getProgress();
+        extraPercent.setText((active?Math.round(100f*step/AutoCarExtraGainPolicy.MAX_STEP):0)+"%");
         extraSlider.setEnabled(active);
         extraDown.setEnabled(active&&step>0);
         extraUp.setEnabled(active&&step<AutoCarExtraGainPolicy.MAX_STEP);
@@ -436,8 +432,8 @@ public final class CarMicActivity extends Activity {
         if(extraStatus!=null)extraStatus.setText(message+" · ganho extra 0%");
     }
     private Button volumeButton(LinearLayout parent,String symbol,String description,Runnable action){
-        Button button=new Button(this);button.setText(symbol);button.setTextSize(23);button.setTextColor(GREEN);
-        button.setAllCaps(false);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);button.setBackground(GuardianStyle.glass(this,false));
+        Button button=new Button(this);button.setText(symbol);button.setTextSize(21);button.setTextColor(WHITE);
+        button.setAllCaps(false);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff075aa9));
         button.setContentDescription(description);parent.addView(button,new LinearLayout.LayoutParams(dp(48),dp(48)));button.setOnClickListener(v->action.run());return button;
     }
     private void refreshVolume(){refreshVolume(false,-1);}
@@ -455,9 +451,10 @@ public final class CarMicActivity extends Activity {
             volumeSlider.setEnabled(!fixed);
             if(!fixed&&previousVolume>=0&&current!=previousVolume)volumeSlider.confirmAdjustment();
             volumeDown.setEnabled(!fixed&&current>min);volumeUp.setEnabled(!fixed&&current<max);
-            volumeLabel.setText("Volume de mídia: "+AutoCarVolumePolicy.percent(current-min,max-min)+"% ("+current+"/"+max+")"+(fixed?" · fixo pelo Android":""));
+            normalPercent.setText(AutoCarVolumePolicy.percent(current-min,max-min)+"%");
+            volumeLabel.setText("Mídia do Android • "+current+"/"+max+(fixed?" · fixo pelo Android":""));
             refreshExtraEligibility();
-        }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);volumeLabel.setText("Volume indisponível nesta rota.");}
+        }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);normalPercent.setText("—");volumeLabel.setText("Volume indisponível nesta rota.");}
     }
     private void stepVolume(int delta){
         if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta,true);
@@ -554,7 +551,7 @@ public final class CarMicActivity extends Activity {
         focus.setEnabled(!on);
         recorder.setEnabled(!on);recorder.setAlpha(on?.45f:1f);
         recorder.setText(on?"Desligue o teste para abrir o Gravador":"Abrir Gravador do POCO  ›");
-        car.setAlpha(on?1f:.82f);
+
         card.setBackground(GuardianStyle.glass(this,on));
         status.setTextColor(on?GREEN:WHITE);
         status.setText(on?"Teste em andamento":"Microfone desligado");
