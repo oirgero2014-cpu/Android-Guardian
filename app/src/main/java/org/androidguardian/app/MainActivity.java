@@ -960,7 +960,44 @@ public class MainActivity extends Activity {
    shortcut.setOnClickListener(v->openAutoCar());
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);parent.addView(shortcut,params);
  }
+ private void renderGuardianHeader(LinearLayout parent){
+   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+   TextView heading=new TextView(this);heading.setText("Android Guardian");heading.setTextSize(19);heading.setTextColor(FG);heading.setTypeface(Typeface.DEFAULT_BOLD);
+   row.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+   guardianHeaderButton(row,"🔔","Notificações e histórico",this::showGuardianNotifications);
+   guardianHeaderButton(row,"👤","Conta e backup",this::showGuardianAccount);
+   guardianHeaderButton(row,"⚙","Configurações",this::showGuardianSettings);
+   parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+ }
+ private void guardianHeaderButton(LinearLayout row,String glyph,String description,Runnable run){
+   Button b=new Button(this);b.setAllCaps(false);b.setText(glyph);b.setTextSize(22);b.setTextColor(GREEN);
+   b.setContentDescription(description);b.setPadding(0,0,0,0);b.setMinWidth(0);b.setMinimumWidth(0);
+   b.setBackground(glassBackground(false));
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.setMargins(dp(3),0,0,0);row.addView(b,p);
+   b.setOnClickListener(v->run.run());
+ }
+ private void showGuardianNotifications(){
+   new AlertDialog.Builder(this).setTitle("Central de notificações")
+     .setItems(new String[]{"Histórico local de diagnósticos","Abrir Guardian Watch","Configurações de notificações do Android"},(d,n)->{
+       if(n==0)showHistory();
+       else if(n==1)navigate(GuardianNavigation.Screen.WATCH);
+       else try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+       catch(RuntimeException e){Toast.makeText(this,"Configurações indisponíveis.",Toast.LENGTH_SHORT).show();}
+     }).setNegativeButton("Fechar",null).show();
+ }
+ private void showGuardianAccount(){
+   new AlertDialog.Builder(this).setTitle("Conta e backup")
+     .setMessage("Modo local ativo. A entrada com Google e a restauração na nuvem ainda não estão disponíveis. Nenhuma credencial é solicitada e nenhum dado é enviado por este painel.")
+     .setPositiveButton("Fechar",null).show();
+ }
+ private void showGuardianSettings(){
+   new AlertDialog.Builder(this).setTitle("Configurações do Guardian")
+     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança"},(d,n)->{
+       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;}
+     }).setNegativeButton("Fechar",null).show();
+ }
  private void renderHome(LinearLayout l){
+   renderGuardianHeader(l);
    renderShizukuControl(l);
    autoCarShortcut(l);
    if(BuildConfig.DEBUG){
