@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
  private int errorColor(){return lightUi?0xffa52132:0xfffca5a5;}
  private int attentionColor(){return lightUi?0xff855400:0xfffbbf24;}
  private boolean lightUi,violetUi,blackUi,toolsExpanded;
+ private LiquidHome liquid;
  private GuardianCopy.Lang language;
  private String text(String pt,String en,String es){return language.t(pt,en,es);}
  private void loadAppearance(){
@@ -45,6 +46,8 @@ public class MainActivity extends Activity {
    // Fresh test installs open in the charcoal theme from the approved reference.
    if(!prefs.contains("appearance"))prefs.edit().putInt("appearance",1).apply();
    int style=prefs.getInt("appearance",1);
+   int themeIndex=GuardianPanel.index(style);
+   liquid=themeIndex<0?null:new LiquidHome(this,themeIndex);
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
    DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
    GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
@@ -53,6 +56,10 @@ public class MainActivity extends Activity {
    FG=lightUi?0xff11261c:Color.WHITE;
    SUB=lightUi?0xff40594b:style==1?0xffb9c4cc:0xffbacbc4;
    BLUE=lightUi?0xff235e9f:0xff8fc5ff;
+   if(liquid!=null){
+     DARK=liquid.base;GREEN=liquid.accent;GLASS=0xff172534;
+     BORDER=liquid.accent;SUB=0xffd4dfec;
+   }
    if(blackUi){
      DARK=GuardianBlack.BASE;GLASS=GuardianBlack.CARD;BORDER=GuardianBlack.EDGE;
      GREEN=GuardianBlack.MINT;FG=GuardianBlack.INK;SUB=GuardianBlack.MUTED;BLUE=0xff96d9ff;
@@ -687,7 +694,8 @@ public class MainActivity extends Activity {
  }
  private LinearLayout surface(){
    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-   if(blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+   boolean themedHome=liquid!=null&&page==GuardianNavigation.Screen.HOME;
+   if(liquid!=null||blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
        lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:DARK==0xff080b0c?new int[]{0xff1c2227,0xff151b1f,0xff12171c}:new int[]{0xff24312e,DARK,0xff111a18}));
    root.setOnApplyWindowInsetsListener((v,insets)->{
      int mask=WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout();
@@ -698,9 +706,13 @@ public class MainActivity extends Activity {
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
    l.setPadding(dp(14),dp(page==GuardianNavigation.Screen.WELCOME?16:2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
-   if(page!=GuardianNavigation.Screen.WELCOME)header(root);
+   if(themedHome){
+     l.setPadding(0,0,0,dp(14));
+     liquid.header(root,this::chooseAppearance,this::showGuardianNotifications,this::showGuardianAccount,this::showGuardianSettings);
+   }else if(page!=GuardianNavigation.Screen.WELCOME)header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-   if(page!=GuardianNavigation.Screen.WELCOME)renderFooter(root);
+   if(themedHome)liquid.footer(root,()->scroll.smoothScrollTo(0,0),this::showProtection,this::showInventory,this::showGuardianSettings);
+   else if(page!=GuardianNavigation.Screen.WELCOME)renderFooter(root);
    setContentView(root);root.requestApplyInsets();
    android.view.WindowInsetsController controller=getWindow().getInsetsController();
    if(controller!=null){
@@ -798,7 +810,7 @@ public class MainActivity extends Activity {
  }
  private void chooseAppearance(){
    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
-       text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black"};
+       text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black",GuardianPanel.NAMES[0],GuardianPanel.NAMES[1],GuardianPanel.NAMES[2]};
    int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
    new AlertDialog.Builder(this).setTitle(text("Aparência da tela principal","Main screen appearance","Apariencia de la pantalla principal"))
        .setSingleChoiceItems(choices,current,(d,n)->{
@@ -918,7 +930,7 @@ public class MainActivity extends Activity {
    b.setOnClickListener(v->run.run());return b;
  }
  private void renderWelcome(LinearLayout l){
-   if(blackUi)scroll.setBackgroundColor(DARK);else if(violetUi)scroll.setBackground(GuardianStyle.violetBackdrop());else if(!lightUi && DARK!=0xff080b0c)scroll.setBackground(GuardianStyle.backdrop());
+   if(liquid!=null||blackUi)scroll.setBackgroundColor(DARK);else if(violetUi)scroll.setBackground(GuardianStyle.violetBackdrop());else if(!lightUi && DARK!=0xff080b0c)scroll.setBackground(GuardianStyle.backdrop());
    l.setGravity(Gravity.CENTER_VERTICAL);
    header(l);
    label(l,"ANDROID  •  GUARDIAN",13,GREEN,true,Gravity.CENTER).setLetterSpacing(.13f);
@@ -1048,10 +1060,23 @@ public class MainActivity extends Activity {
    action(parent,"Guardian IA · Orientações locais",false,this::showHelp);
  }
  private void renderHome(LinearLayout l){
-   renderGuardianHeader(l);
-   renderApprovedDashboard(l);
+   if(liquid==null){
+     renderGuardianHeader(l);
+     renderApprovedDashboard(l);
+   }else{
+     GuardianShieldView shield=new GuardianShieldView(this,liquid.index==2,false,
+         text("Pausar animação do escudo","Pause shield animation","Pausar animación del escudo"),
+         text("Retomar animação do escudo","Resume shield animation","Reanudar animación del escudo"));
+     liquid.dashboard(l,shield,this::showProtection,new Runnable[]{this::showBattery,this::showShield,
+         this::showAccessibilityCatalog,this::showCleaner,this::showInventory,this::showAudio},this::openAutoCar);
+     LinearLayout tools=new LinearLayout(this);tools.setOrientation(LinearLayout.VERTICAL);
+     tools.setPadding(dp(14),dp(8),dp(14),0);l.addView(tools,-1,-2);
+     action(tools,text("Acesso","Access","Acceso"),false,()->navigate(GuardianNavigation.Screen.WATCH));
+     action(tools,text("Pesquisa","Search","Buscar"),false,this::showSearch);
+     action(tools,"Guardian IA · Orientações locais",false,this::showHelp);
+   }
    renderShizukuControl(l);
-   autoCarShortcut(l);
+   if(liquid==null)autoCarShortcut(l);
    if(BuildConfig.DEBUG){
      LinearLayout offline=glass(l);
      label(offline,"Modo independente",19,FG,true,Gravity.START);

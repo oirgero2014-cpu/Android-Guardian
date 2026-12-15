@@ -1,0 +1,29 @@
+package org.androidguardian.app;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class GuardianPanelTest {
+    @Test public void preserveExistingStylesAndRestoreSelection(){
+        for(int i=-1;i<5;i++)assertEquals(-1,GuardianPanel.index(i));
+        assertEquals(-1,GuardianPanel.index(8));
+        for(int i=0;i<3;i++){
+            int saved=GuardianPanel.preference(i);
+            assertEquals(5+i,saved);
+            assertEquals(i,GuardianPanel.index(saved));
+        }
+    }
+    @Test public void checkSourceRegions(){
+        int[][] sizes={{852,1846},{898,1752},{909,1731}};
+        assertEquals(3,GuardianPanel.CUTS.length);
+        for(int i=0;i<3;i++){
+            int[] rect=GuardianPanel.CUTS[i];
+            assertEquals(10,rect.length);
+            assertEquals(sizes[i][0],rect[0]);
+            assertEquals(sizes[i][1],rect[1]);
+            for(int k=2;k<10;k++){
+                assertTrue(rect[k]>0&&rect[k]<rect[1]);
+                if(k>2)assertTrue(rect[k]>rect[k-1]);
+            }
+        }
+    }
+}

@@ -48,6 +48,18 @@ final class GuardianShieldView extends View {
         });
         describe();
     }
+    private Bitmap art;
+    private Rect source;
+    private int shine;
+    private final RectF dest=new RectF();
+    void artwork(Bitmap image,Rect region,int tint){
+        art=image;source=region;shine=tint;requestLayout();
+    }
+    @Override protected void onMeasure(int w,int h){
+        if(art==null){super.onMeasure(w,h);return;}
+        int width=MeasureSpec.getSize(w);
+        setMeasuredDimension(width,resolveSize(Math.round(width*source.height()/(float)source.width()),h));
+    }
     private void describe(){setContentDescription(motion?pause:resume);}
     @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
     private void stopClock(){
@@ -87,6 +99,27 @@ final class GuardianShieldView extends View {
         if(!run)stopClock();else if(since<0)since=now;
         float t=((elapsed+(since<0?0:now-since))%24000L)/1000f;
         float pulse=.5f+.5f*(float)Math.sin(t*Math.PI/2);
+        if(art!=null){
+            dest.set(0,0,getWidth(),getHeight());
+            ink.setShader(null);ink.setAlpha(255);ink.setFilterBitmap(true);
+            c.drawBitmap(art,source,dest,ink);
+            float mid=getWidth()/2f,cy=getHeight()/2f;
+            float radius=getHeight()*.46f;
+            c.save();c.rotate(-22,mid,cy);
+            for(int i=0;i<2;i++){
+                double angle=t*Math.PI/4+i*Math.PI;
+                float x=mid+(float)Math.cos(angle)*radius*1.32f;
+                float y=cy+(float)Math.sin(angle)*radius*.46f;
+                ink.setStyle(Paint.Style.FILL);ink.setColor(shine);
+                ink.setAlpha(60);c.drawCircle(x,y,radius*(.063f+.017f*pulse),ink);
+                ink.setColor(Color.WHITE);c.drawCircle(x,y,radius*.022f,ink);
+                line(shine,radius*.008f,180);c.drawLine(x-radius*.06f,y,x+radius*.06f,y,ink);
+                c.drawLine(x,y-radius*.06f,x,y+radius*.06f,ink);
+            }
+            c.restore();
+            if(run)postInvalidateDelayed(33);
+            return;
+        }
         c.save();
         c.translate(getWidth()/2f,getHeight()/2f);
         float scale=Math.min(getWidth()/244f,getHeight()/206f);
