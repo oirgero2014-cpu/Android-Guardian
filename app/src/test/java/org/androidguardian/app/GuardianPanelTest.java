@@ -26,4 +26,15 @@ public class GuardianPanelTest {
             }
         }
     }
+
+    @Test public void migrateOnceAndKeepChosenArtwork(){
+        assertEquals(5,GuardianPanel.upgrade(-1));
+        assertEquals(7,GuardianPanel.upgrade(3));
+        assertEquals(6,GuardianPanel.upgrade(2));
+        for(int i=5;i<=7;i++)assertEquals(i,GuardianPanel.upgrade(i));
+    }
+    @Test public void liquidChoicesComeFirst(){
+        int[] expected={5,6,7,0,1,2,3,4};
+        for(int i=0;i<expected.length;i++)assertEquals(expected[i],GuardianPanel.choice(i));
+    }
 }

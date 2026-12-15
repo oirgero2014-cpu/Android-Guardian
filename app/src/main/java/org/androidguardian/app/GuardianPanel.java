@@ -17,5 +17,14 @@ final class GuardianPanel {
         if(index<0||index>=NAMES.length)throw new IllegalArgumentException();
         return FIRST+index;
     }
+    static int upgrade(int old){
+        if(index(old)>=0)return old;
+        if(old==3)return preference(2); // Violet to Aurora.
+        if(old==2)return preference(1); // Light glass to Titanium Blue.
+        return preference(0);
+    }
+    static int choice(int row){
+        return row<NAMES.length?preference(row):row-NAMES.length;
+    }
     private GuardianPanel(){}
 }

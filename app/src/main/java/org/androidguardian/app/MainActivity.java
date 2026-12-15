@@ -43,9 +43,11 @@ public class MainActivity extends Activity {
  private void loadAppearance(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
    language=GuardianCopy.Lang.from(prefs.getString("language",null));
-   // Fresh test installs open in the charcoal theme from the approved reference.
-   if(!prefs.contains("appearance"))prefs.edit().putInt("appearance",1).apply();
-   int style=prefs.getInt("appearance",1);
+   int style=prefs.getInt("appearance",-1);
+   if(!prefs.getBoolean("directHomeV1",false)){
+     style=GuardianPanel.upgrade(style);
+     prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
+   }
    int themeIndex=GuardianPanel.index(style);
    liquid=themeIndex<0?null:new LiquidHome(this,themeIndex);
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
@@ -68,13 +70,13 @@ public class MainActivity extends Activity {
  }
  static final String OPEN_WATCH="org.androidguardian.app.OPEN_WATCH";
  static final String OPEN_AUDIO="org.androidguardian.app.OPEN_AUDIO";
- private GuardianNavigation.Screen page=GuardianNavigation.Screen.WELCOME;
+ private GuardianNavigation.Screen page=GuardianNavigation.Screen.HOME;
  private TextView homeStatus,offlineStatus;
  private boolean localManualPending;
  private DeviceOverview overview;
  private GuardianReview protection;
  private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
- private boolean backRegistered,welcomeAnimated;
+ private boolean backRegistered;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -482,14 +484,13 @@ public class MainActivity extends Activity {
    if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
    overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
-   if(page!=GuardianNavigation.Screen.WELCOME && !backRegistered){
+   if(GuardianNavigation.handlesBack(page) && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
-   }else if(page==GuardianNavigation.Screen.WELCOME && backRegistered){
+   }else if(!GuardianNavigation.handlesBack(page) && backRegistered){
      getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);backRegistered=false;
    }
    LinearLayout l=surface();
-   if(page==GuardianNavigation.Screen.WELCOME){renderWelcome(l);return;}
    if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
    if(!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
@@ -705,14 +706,14 @@ public class MainActivity extends Activity {
    });
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
-   l.setPadding(dp(14),dp(page==GuardianNavigation.Screen.WELCOME?16:2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
+   l.setPadding(dp(14),dp(2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
    if(themedHome){
      l.setPadding(0,0,0,dp(14));
      liquid.header(root,this::chooseAppearance,this::showGuardianNotifications,this::showGuardianAccount,this::showGuardianSettings);
-   }else if(page!=GuardianNavigation.Screen.WELCOME)header(root);
+   }else header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    if(themedHome)liquid.footer(root,()->scroll.smoothScrollTo(0,0),this::showProtection,this::showInventory,this::showGuardianSettings);
-   else if(page!=GuardianNavigation.Screen.WELCOME)renderFooter(root);
+   else renderFooter(root);
    setContentView(root);root.requestApplyInsets();
    android.view.WindowInsetsController controller=getWindow().getInsetsController();
    if(controller!=null){
@@ -797,7 +798,7 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams themeParams=new LinearLayout.LayoutParams(-2,-2);themeParams.setMarginStart(dp(6));controls.addView(theme,themeParams);
    l.addView(row,new LinearLayout.LayoutParams(-1,-2));
    if(stackHeader){controls.setPadding(dp(12),0,dp(12),dp(6));l.addView(controls,new LinearLayout.LayoutParams(-1,-2));}
-   if(page!=GuardianNavigation.Screen.WELCOME){View divider=new View(this);divider.setBackgroundColor(BORDER);l.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));}
+   {View divider=new View(this);divider.setBackgroundColor(BORDER);l.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));}
  }
  private void chooseLanguage(){
    GuardianCopy.Lang[] values=GuardianCopy.Lang.values();
@@ -811,10 +812,17 @@ public class MainActivity extends Activity {
  private void chooseAppearance(){
    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
        text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black",GuardianPanel.NAMES[0],GuardianPanel.NAMES[1],GuardianPanel.NAMES[2]};
-   int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
+   int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",GuardianPanel.FIRST);
+   String[] ordered=new String[choices.length];
+   int selected=0;
+   for(int i=0;i<ordered.length;i++){
+     int id=GuardianPanel.choice(i);
+     ordered[i]=choices[id];
+     if(id==current)selected=i;
+   }
    new AlertDialog.Builder(this).setTitle(text("Aparência da tela principal","Main screen appearance","Apariencia de la pantalla principal"))
-       .setSingleChoiceItems(choices,current,(d,n)->{
-         getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putInt("appearance",n).apply();
+       .setSingleChoiceItems(ordered,selected,(d,n)->{
+         getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putInt("appearance",GuardianPanel.choice(n)).apply();
          d.dismiss();recreate();
        }).setNegativeButton(text("Cancelar","Cancel","Cancelar"),null).show();
  }
@@ -929,35 +937,6 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(6),0,dp(6));l.addView(b,p);
    b.setOnClickListener(v->run.run());return b;
  }
- private void renderWelcome(LinearLayout l){
-   if(liquid!=null||blackUi)scroll.setBackgroundColor(DARK);else if(violetUi)scroll.setBackground(GuardianStyle.violetBackdrop());else if(!lightUi && DARK!=0xff080b0c)scroll.setBackground(GuardianStyle.backdrop());
-   l.setGravity(Gravity.CENTER_VERTICAL);
-   header(l);
-   label(l,"ANDROID  •  GUARDIAN",13,GREEN,true,Gravity.CENTER).setLetterSpacing(.13f);
-   gap(l,12);
-   int size=Math.min(224,Math.round(getResources().getConfiguration().screenWidthDp*.46f));
-   LinearLayout.LayoutParams crest=new LinearLayout.LayoutParams(-1,dp(size));
-   crest.setMargins(-dp(20),0,-dp(20),0);
-   GuardianStyle.Crest crestView=new GuardianStyle.Crest(this);l.addView(crestView,crest);
-   if(!welcomeAnimated&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-     welcomeAnimated=true;crestView.setAlpha(0.45f);crestView.setScaleX(.92f);crestView.setScaleY(.92f);
-     crestView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(680).start();
-   }
-   gap(l,12);
-   label(l,"Android Guardian",31,FG,true,Gravity.CENTER);
-   label(l,text("Seu Android. Sua liberdade. Sua proteção.","Your Android. Your freedom. Your protection.","Tu Android. Tu libertad. Tu protección."),15,GREEN,false,Gravity.CENTER);
-   gap(l,18);
-   LinearLayout intro=glass(l);intro.setBackground(glassBackground(false));
-   label(intro,text("Cuidado inteligente com seu Android.","Smart care for your Android.","Cuidado inteligente de tu Android."),16,FG,true,Gravity.CENTER);
-   label(intro,text("Monitoramento, diagnóstico e controle nas suas mãos.","Monitoring, diagnostics and control in your hands.","Monitoreo, diagnóstico y control en tus manos."),15,SUB,false,Gravity.CENTER);
-   gap(l,12);
-   Button enter=action(l,text("Entrar no Guardian   ›","Open Guardian   ›","Entrar en Guardian   ›"),true,()->navigate(GuardianNavigation.Screen.HOME));
-   GuardianStyle.primary(enter,false);
-   gap(l,10);
-   label(l,"Idealizado por Rogério dos Santos",13,SUB,false,Gravity.CENTER);
-   label(l,"Para honra e glória de Deus!",14,GREEN,false,Gravity.CENTER);
-   label(l,"Versão "+versionName()+"  •  experimental",12,SUB,false,Gravity.CENTER);
- }
  private void openAutoCar(){startActivity(new Intent(this,CarMicActivity.class));}
  private void autoCarShortcut(LinearLayout parent){
    String slogan=text("Seu som, seu caminho.","Your sound, your journey.","Tu sonido, tu camino.");
@@ -1013,8 +992,8 @@ public class MainActivity extends Activity {
  }
  private void showGuardianSettings(){
    new AlertDialog.Builder(this).setTitle("Configurações do Guardian")
-     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança"},(d,n)->{
-       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;}
+     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança","Sobre o aplicativo"},(d,n)->{
+       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;case 5:showAbout();break;}
      }).setNegativeButton("Fechar",null).show();
  }
  private android.graphics.drawable.GradientDrawable dashboardSurface(boolean primary){
@@ -1125,7 +1104,7 @@ public class MainActivity extends Activity {
    label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
    upcoming(l,"Motor antivírus","IA generativa","Tradução integral");
    action(l,"Sobre o aplicativo",false,this::showAbout);
-   action(l,"‹  Voltar à capa",false,()->navigate(GuardianNavigation.Screen.WELCOME));
+   action(l,"Escolher painel inicial",false,this::chooseAppearance);
    updateMonitorUi();
  }
  private void renderQuickAccess(LinearLayout l){
@@ -1329,7 +1308,7 @@ public class MainActivity extends Activity {
  }
  private void showAbout(){
    new AlertDialog.Builder(this).setTitle("Android Guardian")
-    .setMessage("Seu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
+    .setMessage("Versão "+versionName()+" • experimental\n\nSeu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show();
  }
  private void showShield(){
