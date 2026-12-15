@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
- defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 60; versionName '0.22.0-dev' }
+ defaultConfig { applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 61; versionName '0.22.1-dev' }
  buildTypes {
   debug {
    applicationIdSuffix '.test0204'

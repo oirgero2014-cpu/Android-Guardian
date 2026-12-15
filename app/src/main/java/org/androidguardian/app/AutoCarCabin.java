@@ -12,22 +12,20 @@ import android.widget.*;
 final class AutoCarCabin extends LinearLayout {
     private static final String[] NAMES={"Motorista","Carona","Traseiro E","Traseiro D","Malas E","Malas D"};
     private static final String[] PAIRS={"Portas dianteiras","Portas traseiras","Porta-malas"};
-    private static final int[] INITIAL={75,75,65,65,80,80};
-    private final int[] level=INITIAL.clone();
+    private final CabinLevels levels=new CabinLevels();
     private final TextView[] numbers=new TextView[6];
     private final SeekBar[] sliders=new SeekBar[6];
     private final CheckBox[] links=new CheckBox[3];
     private final SharedPreferences prefs;
     private final Diagram diagram;
     private final Button mute;
-    private boolean muted;
 
     AutoCarCabin(Context c) {
         super(c);
         setOrientation(VERTICAL);
         prefs=c.getSharedPreferences("autocar_cabin_visual",Context.MODE_PRIVATE);
-        for(int i=0;i<6;i++) level[i]=Math.max(0,Math.min(100,prefs.getInt("speaker"+i,INITIAL[i])));
-        muted=prefs.getBoolean("muted",false);
+        for(int i=0;i<6;i++) levels.set(i,prefs.getInt("speaker"+i,levels.stored(i)),false);
+        levels.muted=prefs.getBoolean("muted",false);
         label(this,"AutoCar 3D",22,0xff72ffab);
         label(this,"Simulação visual • Os ajustes não alteram o som da central.",14,0xffc9e5ee);
         diagram=new Diagram(c);
@@ -56,28 +54,28 @@ final class AutoCarCabin extends LinearLayout {
             sync.setChecked(prefs.getBoolean("pair"+p,false));
             header.addView(sync,-2,dp(48));
             sync.setOnCheckedChangeListener((v,on)->{
-                if(on) level[p*2+1]=level[p*2];
+                if(on) levels.link(p);
                 update();
             });
             for(int i=p*2;i<p*2+2;i++) {
                 final int index=i;
                 LinearLayout line=row(box);
                 label(line,NAMES[i],13,Color.WHITE).setWidth(dp(78));
+                step(line,index,-5);
                 SeekBar bar=sliders[i]=new SeekBar(c);
                 bar.setMax(100);
                 bar.setContentDescription(PAIRS[p]+" "+NAMES[i]);
                 bar.setProgressTintList(ColorStateList.valueOf(0xff159fff));
                 bar.setThumbTintList(ColorStateList.valueOf(0xff78eaff));
                 line.addView(bar,new LayoutParams(0,dp(48),1));
+                step(line,index,5);
                 numbers[i]=label(line,"",14,0xff69e6ff);
                 numbers[i].setMinWidth(dp(45));
                 numbers[i].setGravity(Gravity.END);
                 bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                     public void onProgressChanged(SeekBar b,int n,boolean user){
                         if(!user)return;
-                        muted=false;
-                        level[index]=n;
-                        if(links[p].isChecked())level[index^1]=n;
+                        levels.set(index,n,links[p].isChecked());
                         render();
                     }
                     public void onStartTrackingTouch(SeekBar b){}
@@ -86,14 +84,13 @@ final class AutoCarCabin extends LinearLayout {
             }
         }
         LinearLayout actions=row(this);
-        mute=action(actions,"Silenciar",v->{muted=!muted;update();});
+        mute=action(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
         action(actions,"Equilibrar",v->{
-            for(int i=0;i<6;i+=2)level[i]=level[i+1]=(level[i]+level[i+1]+1)/2;
+            levels.balance();
             update();
         });
         action(actions,"Restaurar",v->{
-            muted=false;
-            System.arraycopy(INITIAL,0,level,0,6);
+            levels.reset();
             for(CheckBox link:links)link.setChecked(false);
             update();
         });
@@ -126,19 +123,33 @@ final class AutoCarCabin extends LinearLayout {
         stretch(b);
         return b;
     }
+    private void step(LinearLayout line,int index,int delta){
+        Button b=new Button(getContext());
+        b.setText(delta<0?"−":"+");
+        b.setTextSize(21);
+        b.setContentDescription((delta<0?"Diminuir ":"Aumentar ")+NAMES[index]+" em cinco pontos");
+        b.setTextColor(Color.WHITE);
+        b.setPadding(0,0,0,0);
+        b.setBackgroundTintList(ColorStateList.valueOf(0xff075aa9));
+        b.setOnClickListener(v->{
+            levels.set(index,levels.shown(index)+delta,links[index/2].isChecked());
+            update();
+        });
+        line.addView(b,dp(48),dp(48));
+    }
     private void render(){
         for(int i=0;i<6;i++){
-            int n=muted?0:level[i];
+            int n=levels.shown(i);
             if(sliders[i].getProgress()!=n)sliders[i].setProgress(n);
             numbers[i].setText(n+"%");
         }
-        mute.setText(muted?"Reativar":"Silenciar");
+        mute.setText(levels.muted?"Reativar":"Silenciar");
         diagram.invalidate();
     }
     private void update(){render();save();}
     void save(){
-        SharedPreferences.Editor e=prefs.edit().putBoolean("muted",muted);
-        for(int i=0;i<6;i++)e.putInt("speaker"+i,level[i]);
+        SharedPreferences.Editor e=prefs.edit().putBoolean("muted",levels.muted);
+        for(int i=0;i<6;i++)e.putInt("speaker"+i,levels.stored(i));
         for(int i=0;i<3;i++)e.putBoolean("pair"+i,links[i].isChecked());
         e.apply();
     }
@@ -176,7 +187,7 @@ final class AutoCarCabin extends LinearLayout {
             long time=android.os.SystemClock.uptimeMillis();
             for(int i=0;i<6;i++){
                 boolean left=i%2==0;
-                int center=left?74:586,n=muted?0:level[i];
+                int center=left?74:586,n=levels.shown(i);
                 float power=n/100f;
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(0xff09212a);
