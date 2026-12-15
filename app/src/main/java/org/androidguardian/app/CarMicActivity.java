@@ -80,6 +80,7 @@ public final class CarMicActivity extends Activity {
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
         text(body,"AutoCar",30,true).setGravity(Gravity.CENTER);
         text(body,"Android Auto  •  Carro estacionado",15,false).setGravity(Gravity.CENTER);
+        addAutoCarDashboard(body,scroll);
         addUniversalPanel(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
         card.setPadding(dp(16),dp(20),dp(16),dp(18));
@@ -126,6 +127,51 @@ public final class CarMicActivity extends Activity {
         text(body,"O atalho só abre o app original. Se você iniciar uma gravação nele, o POCO poderá salvar um arquivo.",14,false);
         setContentView(scroll);showState(null);
     }
+    private void addAutoCarDashboard(LinearLayout parent,ScrollView scroll){
+        LinearLayout dashboard=new LinearLayout(this);
+        dashboard.setOrientation(LinearLayout.VERTICAL);
+        dashboard.setPadding(dp(12),dp(12),dp(12),dp(12));
+        dashboard.setBackground(GuardianStyle.glass(this,false));
+        parent.addView(dashboard,-1,-2);
+        text(dashboard,"GUARDIAN AUTOCAR",23,true).setGravity(Gravity.CENTER);
+        text(dashboard,"Central de controle · use com o carro parado",13,false).setGravity(Gravity.CENTER);
+        ImageView hero=new ImageView(this);
+        hero.setImageResource(R.drawable.guardian_car);
+        hero.setAdjustViewBounds(true);hero.setMaxHeight(dp(140));
+        hero.setContentDescription("Guardian AutoCar");
+        dashboard.addView(hero,-1,-2);
+        TextView result=text(dashboard,"Diagnóstico de áudio ainda não executado",13,false);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        dashboardButton(dashboard,"Executar diagnóstico",GREEN,()->{
+            try{
+                AudioManager audio=getSystemService(AudioManager.class);
+                if(audio==null){result.setText("Serviço de áudio indisponível.");return;}
+                int current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                result.setText("Volume de mídia: "+current+" / "+max+" · diagnóstico local, sem microfone. A saída real da central não foi verificada.");
+            }catch(RuntimeException e){result.setText("Não foi possível consultar o áudio.");}
+        });
+        LinearLayout row=new LinearLayout(this);dashboard.addView(row,-1,-2);
+        dashboardButton(row,"Mídia e streaming",0xff52c8ff,()->{if(mediaStatus!=null)mediaStatus.requestRectangleOnScreen(new android.graphics.Rect(0,0,mediaStatus.getWidth(),mediaStatus.getHeight()),false);});
+        dashboardButton(row,"Volume",GREEN,()->{if(volumeSlider!=null)volumeSlider.requestRectangleOnScreen(new android.graphics.Rect(0,0,volumeSlider.getWidth(),volumeSlider.getHeight()),false);});
+        LinearLayout second=new LinearLayout(this);dashboard.addView(second,-1,-2);
+        dashboardButton(second,"Equalizador",0xffbf9aff,()->startActivity(new Intent(this,AutoCarEqualizerActivity.class)));
+        dashboardButton(second,"Ajuda",0xffffcb70,()->new android.app.AlertDialog.Builder(this)
+            .setTitle("Guardian AutoCar")
+            .setMessage("Os controles de mídia não precisam do microfone. O teste de microfone é separado e opcional. O suporte a efeitos de áudio depende do aparelho e da central. Use os ajustes com o carro parado.")
+            .setPositiveButton("Entendi",null).show());
+        text(dashboard,"Bateria, segurança, limpeza e acessibilidade: disponíveis conforme os módulos do painel principal.",12,false);
+        dashboardButton(dashboard,"Painel principal",0xff64d9dc,()->finish());
+    }
+    private void dashboardButton(LinearLayout parent,String label,int color,Runnable action){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(color);
+        b.setMinHeight(dp(56));b.setBackground(GuardianStyle.glass(this,false));
+        LinearLayout.LayoutParams p=parent.getOrientation()==LinearLayout.HORIZONTAL?
+            new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2);
+        p.setMargins(dp(3),dp(4),dp(3),dp(4));parent.addView(b,p);
+        b.setOnClickListener(v->action.run());
+    }
+
     private void addUniversalPanel(LinearLayout parent){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setBackground(GuardianStyle.glass(this,false));
