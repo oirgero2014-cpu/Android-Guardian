@@ -3,7 +3,7 @@ package org.androidguardian.app;
 /** Source coordinates of the three approved artworks in drawable-nodpi. */
 final class GuardianPanel {
     static final int FIRST=5;
-    static final String[] NAMES={"Esmeralda","Titanium Blue","Aurora"};
+    static final String[] NAMES={"Esmeralda NX","Titanium Blue NX","Aurora NX"};
     static final int[][] CUTS={
         {852,1846,96,545,676,844,1058,1254,1452,1646},
         {898,1752,86,519,638,784,989,1183,1385,1573},
@@ -26,5 +26,7 @@ final class GuardianPanel {
     static int choice(int row){
         return row<NAMES.length?preference(row):row-NAMES.length;
     }
+    static int base(int theme){return new int[]{0xff001810,0xff03172e,0xff160c30}[theme];}
+    static int accent(int theme){return new int[]{0xff53fbb1,0xff52d8ff,0xffe0a0ff}[theme];}
     private GuardianPanel(){}
 }

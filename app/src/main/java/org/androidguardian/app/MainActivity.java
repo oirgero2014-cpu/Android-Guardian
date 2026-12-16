@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
  private int attentionColor(){return lightUi?0xff855400:0xfffbbf24;}
  private boolean lightUi,violetUi,blackUi;
  private boolean glassTheme;
+ private int nxTheme=-1;
  private GuardianCopy.Lang language;
  private String text(String pt,String en,String es){return language.t(pt,en,es);}
  private void loadAppearance(){
@@ -49,7 +50,7 @@ public class MainActivity extends Activity {
      prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
    }
    int themeIndex=GuardianPanel.index(style);
-   glassTheme=themeIndex>=0;
+   glassTheme=themeIndex>=0;nxTheme=themeIndex;
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
    DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
    GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
@@ -59,8 +60,8 @@ public class MainActivity extends Activity {
    SUB=lightUi?0xff40594b:style==1?0xffb9c4cc:0xffbacbc4;
    BLUE=lightUi?0xff235e9f:0xff8fc5ff;
    if(glassTheme){
-     DARK=new int[]{0xff00170f,0xff031327,0xff100921}[themeIndex];
-     GREEN=new int[]{0xff6bffb2,0xff72dcff,0xffd4afff}[themeIndex];GLASS=0xff172534;
+     DARK=GuardianPanel.base(themeIndex);
+     GREEN=GuardianPanel.accent(themeIndex);GLASS=NxGlass.blend(DARK,GREEN,.14f);
      BORDER=GREEN;SUB=0xffd4dfec;
    }
    if(blackUi){
@@ -283,7 +284,7 @@ public class MainActivity extends Activity {
    try{shizukuToggle.setChecked(on);}finally{updatingShizukuToggle=false;}
    shizukuToggle.setEnabled(!connectPermissionPending&&state!=ShizukuUsage.State.UNSUPPORTED);
    shizukuToggle.setContentDescription(on?text("Pausar Shizuku no Guardian","Pause Shizuku in Guardian","Pausar Shizuku en Guardian"):text("Conectar ou autorizar Shizuku","Connect or authorize Shizuku","Conectar o autorizar Shizuku"));
-   shizukuCard.setBackground(panel(lightUi?0xfff5fffa:violetUi?0xff312443:0xff263b40,lightUi?0xffdcefe5:violetUi?0xff1a142b:0xff172d31,on?GREEN:BORDER,23));
+   shizukuCard.setBackground(glassTheme?NxGlass.surface(this,nxTheme,on,23):panel(lightUi?0xfff5fffa:violetUi?0xff312443:0xff263b40,lightUi?0xffdcefe5:violetUi?0xff1a142b:0xff172d31,on?GREEN:BORDER,23));
  }
  private boolean setShizukuUsage(boolean enabled){
    if(!ShizukuUsage.setEnabled(this,enabled)){
@@ -347,7 +348,7 @@ public class MainActivity extends Activity {
    info.setContentDescription(text("Informações sobre Shizuku","Shizuku information","Información sobre Shizuku"));
    heading.addView(info,new LinearLayout.LayoutParams(dp(48),dp(48)));info.setOnClickListener(v->shizukuInformation());
    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);shizukuCard.addView(row);
-   TextView title=new TextView(this);title.setText("Shizuku-Next");title.setTextColor(FG);title.setTextSize(22);title.setTypeface(Typeface.DEFAULT_BOLD);
+   TextView title=new TextView(this);title.setText("Shizuku");title.setTextColor(FG);title.setTextSize(22);title.setTypeface(Typeface.DEFAULT_BOLD);
    row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
    shizukuToggle=new Switch(this);shizukuToggle.setShowText(false);shizukuToggle.setMinHeight(dp(48));shizukuToggle.setSwitchMinWidth(dp(52));
    int[][] states=new int[][]{new int[]{android.R.attr.state_checked},new int[]{}};
@@ -725,7 +726,7 @@ public class MainActivity extends Activity {
  }
  private LinearLayout surface(){
    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-   if(glassTheme||blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+   if(glassTheme)root.setBackground(NxGlass.backdrop(nxTheme));else if(blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
        lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:DARK==0xff080b0c?new int[]{0xff1c2227,0xff151b1f,0xff12171c}:new int[]{0xff24312e,DARK,0xff111a18}));
    root.setOnApplyWindowInsetsListener((v,insets)->{
      int mask=WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout();
@@ -736,7 +737,7 @@ public class MainActivity extends Activity {
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
    l.setPadding(dp(14),dp(2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
-   header(root);
+   if(!glassTheme||page!=GuardianNavigation.Screen.HOME)header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    renderFooter(root);
    setContentView(root);root.requestApplyInsets();
@@ -751,6 +752,7 @@ public class MainActivity extends Activity {
    return panel(active?0xff14392e:GuardianBlack.TOP,active?0xff071c17:GuardianBlack.CARD,active?GREEN:BORDER,radius);
  }
  private GradientDrawable glassBackground(boolean selected){
+   if(glassTheme)return NxGlass.surface(this,nxTheme,selected,22);
    if(blackUi)return blackPanel(selected,20);
    if(violetUi)return GuardianStyle.violetGlass(this,selected);
    int start=lightUi?(selected?0xffc7e9d5:0xfaffffff):selected?0xf22d5b46:0xe6294740;
@@ -762,6 +764,7 @@ public class MainActivity extends Activity {
    GuardianGlyph d=new GuardianGlyph(kind,color);d.setBounds(0,0,dp(size),dp(size));return d;
  }
  private GradientDrawable dockGlass(boolean active,int radius){
+   if(glassTheme)return NxGlass.surface(this,nxTheme,active,radius);
    if(blackUi)return blackPanel(active,radius);
    if(violetUi)return GuardianStyle.violetGlass(this,active);
    int first=lightUi?(active?0xffbbead6:0xfff8fffb):active?0xff285e4e:0xff3a4548;
@@ -925,6 +928,7 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);parent.addView(shortcut,params);
  }
  private void renderHome(LinearLayout l){
+   if(glassTheme){renderNxHome(l);return;}
    LinearLayout access=glass(l);
    label(access,"Acessibilidade",23,FG,true,Gravity.START);
    label(access,"Autorizações e vigilância dos serviços escolhidos",14,SUB,false,Gravity.START);
@@ -947,6 +951,66 @@ public class MainActivity extends Activity {
    }
    updateMonitorUi();
    updateShizukuStatus();
+ }
+ private void openNxSettings(){
+   new AlertDialog.Builder(this).setTitle("Android Guardian · NX Glass")
+      .setItems(new String[]{"Aparência · 3 painéis NX","Idioma","Sobre o Guardian"},(d,i)->{
+        if(i==0)chooseAppearance();else if(i==1)chooseLanguage();else showAbout();
+      }).setNegativeButton("Fechar",null).show();
+ }
+ private void nxHeading(LinearLayout card,GuardianGlyph.Kind kind,String title,String sub){
+   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+   ImageView icon=new ImageView(this);icon.setImageDrawable(new GuardianGlyph(kind,Color.WHITE));
+   icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   icon.setPadding(dp(12),dp(12),dp(12),dp(12));icon.setBackground(NxGlass.surface(this,nxTheme,true,15));
+   row.addView(icon,new LinearLayout.LayoutParams(dp(52),dp(52)));
+   LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(12),0,0,0);
+   label(words,title,23,FG,true,Gravity.START);
+   label(words,sub,14,SUB,false,Gravity.START);
+   row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+ }
+ private Button nxButton(LinearLayout parent,String title,Runnable action){
+   Button b=new Button(this);b.setAllCaps(false);b.setText(title);b.setTextColor(FG);b.setTextSize(16);
+   b.setTypeface(Typeface.DEFAULT_BOLD);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));
+   b.setCompoundDrawablesRelative(null,null,glyph(GuardianGlyph.Kind.FORWARD,FG,20),null);
+   b.setBackgroundTintList(null);b.setBackground(NxGlass.button(this,nxTheme,15));b.setOnClickListener(v->action.run());
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);parent.addView(b,lp);return b;
+ }
+ private void renderNxHome(LinearLayout l){
+   // Header and content scroll together for font scaling and smaller phones.
+   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+   View balance=new View(this);top.addView(balance,new LinearLayout.LayoutParams(dp(48),dp(48)));
+   ImageView shield=new ImageView(this);shield.setImageResource(R.drawable.guardian_emblem);
+   shield.setColorFilter(GREEN);shield.setScaleType(ImageView.ScaleType.FIT_CENTER);shield.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   LinearLayout.LayoutParams center=new LinearLayout.LayoutParams(0,dp(62),1);top.addView(shield,center);
+   Button settings=new Button(this);settings.setText("⚙");settings.setTextSize(23);settings.setAllCaps(false);
+   settings.setContentDescription("Configurações e aparência");settings.setTextColor(FG);settings.setPadding(0,0,0,0);
+   settings.setBackgroundTintList(null);settings.setBackground(NxGlass.button(this,nxTheme,14));settings.setOnClickListener(v->openNxSettings());
+   top.addView(settings,new LinearLayout.LayoutParams(dp(48),dp(48)));l.addView(top,new LinearLayout.LayoutParams(-1,-2));
+   label(l,"Android Guardian",26,FG,true,Gravity.CENTER);
+   LinearLayout access=glass(l);NxGlass.glow(access,GREEN,3);
+   nxHeading(access,GuardianGlyph.Kind.EYE,text("Acessibilidade","Accessibility","Accesibilidad"),"Autorizações e serviços");
+   homeStatus=label(access,"",13,SUB,false,Gravity.START);
+   nxButton(access,"Abrir painel",this::showAccessibilityCatalog);
+   nxButton(access,"Monitoramento dos serviços",()->navigate(GuardianNavigation.Screen.WATCH));
+   LinearLayout car=glass(l);NxGlass.glow(car,GREEN,3);
+   nxHeading(car,GuardianGlyph.Kind.CHART,"AutoCAR","Áudio e Volume Booster");
+   ImageView art=new ImageView(this);art.setImageResource(NxGlass.carArt(nxTheme));art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);art.setAdjustViewBounds(true);art.setMaxHeight(dp(110));
+   LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(5);car.addView(art,ap);
+   nxButton(car,"Abrir AutoCAR",this::openAutoCar);
+   renderShizukuControl(l);
+   if(BuildConfig.DEBUG){
+     // ADB controls remain independent from Shizuku and share its visual surface.
+     offlineToggle=new CheckBox(this);offlineToggle.setText("Modo independente · ADB");
+     offlineToggle.setTextColor(FG);offlineToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+     offlineToggle.setMinHeight(dp(48));offlineToggle.setSaveEnabled(false);
+     shizukuCard.addView(offlineToggle,-1,-2);
+     offlineStatus=label(shizukuCard,"",13,SUB,false,Gravity.START);
+     offlineStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+     offlineToggle.setOnClickListener(v->setLocalUse(((CheckBox)v).isChecked()));
+   }
+   updateMonitorUi();updateShizukuStatus();
  }
  private void showAccessibilityCatalog(){
    startActivity(new Intent(this,AppCatalogActivity.class).putExtra(AppCatalogActivity.EXTRA_ACCESSIBILITY,true));

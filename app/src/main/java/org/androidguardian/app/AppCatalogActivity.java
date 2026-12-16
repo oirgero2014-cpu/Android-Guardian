@@ -31,9 +31,8 @@ public final class AppCatalogActivity extends Activity {
     private void theme(){
         int appearance=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
         light=appearance==2;violet=appearance==3;
-        if(GuardianPanel.index(appearance)==0){DARK=0xff00170f;CARD=0xff153b30;ACTIVE=0xff205744;BORDER=0xff479b80;GREEN=0xff6bffb2;}
-        else if(GuardianPanel.index(appearance)==1){DARK=0xff031327;CARD=0xff18334c;ACTIVE=0xff244e70;BORDER=0xff4c90b9;GREEN=0xff72dcff;}
-        else if(GuardianPanel.index(appearance)==2){DARK=0xff100921;CARD=0xff30234c;ACTIVE=0xff473165;BORDER=0xff8c6bb9;GREEN=0xffd4afff;}
+        int nx=GuardianPanel.index(appearance);
+        if(nx>=0){DARK=GuardianPanel.base(nx);GREEN=GuardianPanel.accent(nx);CARD=NxGlass.blend(DARK,GREEN,.15f);ACTIVE=NxGlass.blend(DARK,GREEN,.24f);BORDER=NxGlass.blend(DARK,GREEN,.65f);SUB=0xffd4dfec;}
         else if(violet){GREEN=0xffc5a4ff;SUB=0xffd1c6e7;DARK=0xff100c21;BORDER=0xff594779;CARD=0xff211735;ACTIVE=0xff392657;}
         else if(light){GREEN=0xff07683d;SUB=0xff40594b;DARK=0xffeaf4ef;BORDER=0xffa2c7b1;CARD=0xfff9fffb;ACTIVE=0xffd7f1e2;FG=0xff11261c;}
         else if(appearance==1){DARK=0xff080b0c;BORDER=0xff465556;CARD=0xff1d2425;ACTIVE=0xff303c3d;}
@@ -76,7 +75,7 @@ public final class AppCatalogActivity extends Activity {
         super.onCreate(saved);
         if(saved!=null)setCategory(Math.max(0,Math.min(2,saved.getInt("category",0))));
         icons=new AppInventory.IconLoader(this,48);
-        LinearLayout root=vertical();root.setBackground(violet?GuardianStyle.violetBackdrop():panel(DARK,0,0));
+        LinearLayout root=vertical();root.setBackground(GuardianPanel.index(getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0))>=0?NxGlass.backdrop(GuardianPanel.index(getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0))):violet?GuardianStyle.violetBackdrop():panel(DARK,0,0));
         root.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             android.graphics.Insets ime=i.getInsets(WindowInsets.Type.ime());

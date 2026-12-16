@@ -37,4 +37,14 @@ public class GuardianPanelTest {
         int[] expected={5,6,7,0,1,2,3,4};
         for(int i=0;i<expected.length;i++)assertEquals(expected[i],GuardianPanel.choice(i));
     }
+    @Test public void nxGlassThemesAreDistinctAndKeepPreferenceIds(){
+        java.util.Set<Integer> bases=new java.util.HashSet<>();
+        java.util.Set<Integer> accents=new java.util.HashSet<>();
+        for(int i=0;i<3;i++){
+            assertTrue(bases.add(GuardianPanel.base(i)));
+            assertTrue(accents.add(GuardianPanel.accent(i)));
+            assertTrue(GuardianPanel.NAMES[i].endsWith(" NX"));
+            assertEquals(i,GuardianPanel.index(GuardianPanel.preference(i)));
+        }
+    }
 }
