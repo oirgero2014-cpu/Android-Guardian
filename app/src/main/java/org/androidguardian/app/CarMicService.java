@@ -111,7 +111,8 @@ public final class CarMicService extends Service {
                 for(int j=0;j<n&&!signal;j++)signal=buffer[j]!=0;
                 Arrays.fill(buffer,(short)0);
                 if(n<0){
-                    AudioRecordingConfiguration current=r.getActiveRecordingConfiguration();
+                    AudioRecordingConfiguration current=null;
+                    try{current=r.getActiveRecordingConfiguration();}catch(RuntimeException ignored){reason="Captura indisponível; reinicie o teste manualmente.";break;}
                     if(n!=AudioRecord.ERROR_DEAD_OBJECT || retries++>=2 || !active || am.isMicrophoneMute() || am.getMode()!=AudioManager.MODE_NORMAL || (current!=null&&current.isClientSilenced())){
                         reason="Leitura do microfone interrompida.";break;
                     }
@@ -125,7 +126,7 @@ public final class CarMicService extends Service {
                     first=false;
                     AudioRecordingConfiguration initial=r.getActiveRecordingConfiguration();
                     if(initial!=null&&initial.isClientSilenced()){
-                        reason="O Android silenciou o microfone do Guardian.";break;
+                        reason="Microfone silenciado pelo Android. Feche outros apps que usam o microfone e ligue o teste novamente.";break;
                     }
                     main.post(()->{
                         if(!active)return;
@@ -142,7 +143,7 @@ public final class CarMicService extends Service {
                     }
                     AudioRecordingConfiguration cfg=r.getActiveRecordingConfiguration();
                     if(cfg!=null&&cfg.isClientSilenced()){
-                        reason="O Android silenciou o microfone do Guardian.";break;
+                        reason="Microfone silenciado pelo Android. Feche outros apps que usam o microfone e ligue o teste novamente.";break;
                     }
                     String msg=(usingFocus?focusStatus+" · ":"")+(signal?"Sinal no microfone":"Sem sinal no microfone")+" · "+format+" · "+((end-now+999)/1000)+" s restantes";
                     main.post(()->{if(active){secondsLeft=(int)((end-now+999)/1000);state=msg;}});
