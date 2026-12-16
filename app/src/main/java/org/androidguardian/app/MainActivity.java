@@ -1031,8 +1031,8 @@ public class MainActivity extends Activity {
  }
  private void showGuardianSettings(){
    new AlertDialog.Builder(this).setTitle("Configurações do Guardian")
-     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança","Sobre o aplicativo"},(d,n)->{
-       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;case 5:showAbout();break;}
+     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança","Sobre o aplicativo","Informações · Android e iPhone"},(d,n)->{
+       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;case 5:showAbout();break;case 6:diagnosticInfo();break;}
      }).setNegativeButton("Fechar",null).show();
  }
  private android.graphics.drawable.GradientDrawable dashboardSurface(boolean primary){
@@ -1351,8 +1351,36 @@ public class MainActivity extends Activity {
        }
      }).setNegativeButton("Cancelar",null).show();
  }
+ private void diagnosticInfo(){
+   new AlertDialog.Builder(this).setTitle("Diagnóstico sem Shizuku")
+     .setItems(new String[]{"Android · permissão DUMP","iPhone · compatibilidade"},(d,i)->{
+       if(i==0)androidDiagnosticInfo();
+       else new AlertDialog.Builder(this).setTitle("iPhone · iOS")
+         .setMessage("O iPhone não aceita comandos ADB. O iOS não oferece um código equivalente para conceder DUMP. Este APK funciona apenas no Android.")
+         .setPositiveButton("Fechar",null).show();
+     }).setNegativeButton("Fechar",null).show();
+ }
+ private void androidDiagnosticInfo(){
+   AlertDialog.Builder info=new AlertDialog.Builder(this).setTitle("Android · diagnóstico local")
+       .setNegativeButton("Fechar",null);
+   if(!LocalDiagnosticAccess.supported()){
+     info.setMessage("Disponível apenas no perfil principal da versão Android de teste.").show();
+     return;
+   }
+   String command=LocalDiagnosticAccess.command(this,true);
+   info.setMessage(LocalDiagnosticAccess.status(this)+"\n\nAndroid 13 ou mais recente, perfil principal. A leitura depende do sistema e do fabricante.\n\nDUMP dá acesso a diagnósticos de serviços do Android. O Guardian usa a permissão para consultar a acessibilidade localmente. Ela não substitui todas as funções do Shizuku.\n\nSe a permissão já foi concedida, pule o comando. Caso contrário, use um shell autorizado ou um computador com ADB.\n\nNo aShell You\n"+command+"\n\nNo computador\nadb shell "+command+"\n\nEm Proteção, marque Usar diagnóstico sem Shizuku e confira se a leitura foi válida.")
+     .setPositiveButton("Copiar aShell",(d,w)->copyDiagnostic(command))
+     .setNeutralButton("Copiar PC",(d,w)->copyDiagnostic("adb shell "+command)).show();
+ }
+ private void copyDiagnostic(String command){
+   android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+   if(clipboard==null)return;
+   clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Guardian · DUMP",command));
+   Toast.makeText(this,"Comando copiado.",Toast.LENGTH_SHORT).show();
+ }
  private void showAbout(){
    new AlertDialog.Builder(this).setTitle("Android Guardian")
+    .setNeutralButton("Android e iPhone",(d,w)->diagnosticInfo())
     .setMessage("Versão "+versionName()+" • experimental\n\nSeu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show();
  }

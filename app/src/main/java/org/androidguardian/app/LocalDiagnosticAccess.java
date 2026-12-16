@@ -28,7 +28,7 @@ final class LocalDiagnosticAccess {
     }
     static boolean usable(Context c){return granted(c)&&optedIn(c);}
     static String command(Context c,boolean grant){
-        return "pm "+(grant?"grant":"revoke")+" --user 0 "+c.getPackageName()+" "+PERMISSION;
+        return LocalDiagnosticCommand.shell(c.getPackageName(),grant);
     }
     static String status(Context c){
         if(!supported())return "Diagnóstico local não disponível nesta edição ou perfil.";
