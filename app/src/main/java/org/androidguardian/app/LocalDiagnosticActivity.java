@@ -70,7 +70,7 @@ public final class LocalDiagnosticActivity extends Activity {
         command.setTextIsSelectable(true);
         manual.addView(command);
         copyGrant=ui.button(manual,"Copiar comando ADB para o aShell",false,()->copy(true));
-        manual.addView(ui.text("Volte aqui e toque em Habilitar uso local e testar. O teste consulta a acessibilidade sem usar o Shizuku. Se o Android recusar a leitura, a vigilância básica continua disponível.",14,false));
+        manual.addView(ui.text("O comando concede a permissão ao Guardian neste celular. Ele não mantém uma conexão aberta. Toque em Habilitar uso local e testar. Se a leitura for válida, o diagnóstico de acessibilidade poderá funcionar com o Shizuku desligado enquanto a permissão e o uso local continuarem ativos.",14,false));
         copyRevoke=ui.button(manual,"Copiar comando para revogar DUMP",false,()->copy(false));
         manual.addView(ui.text("Revogar a permissão pode fechar o Guardian.",13,false));
         LinearLayout readiness=ui.card(ui.body);

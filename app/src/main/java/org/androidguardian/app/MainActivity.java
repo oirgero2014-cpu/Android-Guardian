@@ -397,7 +397,7 @@ public class MainActivity extends Activity {
      String info;
      if(!LocalDiagnosticAccess.supported())info="Disponível apenas no perfil principal desta versão de teste.";
      else if(!has)info="Toque para configurar a permissão DUMP.";
-     else if(!enabled)info="DUMP concedida. Marque para testar a leitura local da acessibilidade.";
+     else if(!enabled)info="DUMP concedida. Marque para testar a leitura da acessibilidade sem manter o Shizuku conectado.";
      else if(testingLocal)info="Testando a leitura de acessibilidade sem Shizuku…";
      else info=LocalDiagnosticAccess.status(this)+" Alternativa para quando o Shizuku estiver indisponível.";
      if(!info.contentEquals(offlineStatus.getText()))offlineStatus.setText(info);
@@ -1368,7 +1368,7 @@ public class MainActivity extends Activity {
      return;
    }
    String command=LocalDiagnosticAccess.command(this,true);
-   info.setMessage(LocalDiagnosticAccess.status(this)+"\n\nAndroid 13 ou mais recente, perfil principal. A leitura depende do sistema e do fabricante.\n\nDUMP dá acesso a diagnósticos de serviços do Android. O Guardian usa a permissão para consultar a acessibilidade localmente. Ela não substitui todas as funções do Shizuku.\n\nSe a permissão já foi concedida, pule o comando. Caso contrário, use um shell autorizado ou um computador com ADB.\n\nNo aShell You\n"+command+"\n\nNo computador\nadb shell "+command+"\n\nEm Proteção, marque Usar diagnóstico sem Shizuku e confira se a leitura foi válida.")
+   info.setMessage(LocalDiagnosticAccess.status(this)+"\n\nAndroid 13 ou mais recente, perfil principal. A leitura depende do sistema e do fabricante.\n\nDUMP permite consultar diagnósticos dos serviços do Android. O comando concede essa permissão ao Guardian neste celular, sem criar uma conexão permanente.\n\nDepois de uma leitura local válida, o Guardian pode consultar a acessibilidade com o Shizuku desligado enquanto a permissão e a opção estiverem ativas. Outras funções avançadas ainda podem exigir Shizuku.\n\nSe a permissão já foi concedida, pule o comando. Caso contrário, use um shell autorizado ou um computador com ADB.\n\nNo aShell You\n"+command+"\n\nNo computador\nadb shell "+command+"\n\nEm Proteção, marque Usar diagnóstico sem Shizuku e confira se a leitura foi válida.")
      .setPositiveButton("Copiar aShell",(d,w)->copyDiagnostic(command))
      .setNeutralButton("Copiar PC",(d,w)->copyDiagnostic("adb shell "+command)).show();
  }
