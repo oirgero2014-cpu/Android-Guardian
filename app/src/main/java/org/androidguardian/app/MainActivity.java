@@ -1062,7 +1062,7 @@ public class MainActivity extends Activity {
      LinearLayout offline=glass(l);
      label(offline,"Modo independente",19,FG,true,Gravity.START);
      offlineStatus=label(offline,"",13,SUB,false,Gravity.START);
-     action(offline,"Verificar autorização e testar  ›",false,this::showLocalDiagnosticAccess);
+     action(offline,"Comando ADB e teste local  ›",false,this::showLocalDiagnosticAccess);
    }
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);

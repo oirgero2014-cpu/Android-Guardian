@@ -50,17 +50,29 @@ public final class LocalDiagnosticActivity extends Activity {
         connect=ui.button(card,"Conectar / autorizar Shizuku",false,this::connect);
         LinearLayout permissionCard=ui.card(ui.body);
         permission=ui.text("",17,true);permissionCard.addView(permission);
-        permissionCard.addView(ui.text("DUMP permite ler diagnósticos dos serviços Android. O Guardian limita o uso à acessibilidade, mantém os dados localmente e não recebe a identidade shell. Cada APK de teste tem um identificador próprio e precisa de sua própria autorização.",14,false));
+        permissionCard.addView(ui.text("DUMP permite ler diagnósticos dos serviços Android. O Guardian limita o uso à acessibilidade, mantém os dados localmente e não recebe a identidade shell. A autorização vale para este aplicativo e perfil enquanto o Android a mantiver.",14,false));
         grant=ui.button(permissionCard,"Conceder DUMP pelo Shizuku",true,()->confirm(true));
         pause=ui.button(permissionCard,"Habilitar uso local",false,()->{
             boolean next=!LocalDiagnosticAccess.optedIn(this);
             if(!LocalDiagnosticAccess.setEnabled(this,next)){result.setText("Permissão DUMP ainda indisponível.");refresh();return;}
             GuardianMonitorService.onShizukuUsageChanged();
-            result.setText(next?"Uso local habilitado. Revise falhas no Guardian Watch.":"Uso local pausado. A autorização Android permanece concedida.");refresh();
+            if(next){testLocal();return;}
+            result.setText("Uso local pausado. A autorização Android permanece concedida.");refresh();
         });
         revoke=ui.button(permissionCard,"Revogar DUMP pelo Shizuku",false,()->confirm(false));
         result=ui.text("Nenhuma concessão será feita sem sua confirmação.",14,false);
         result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);permissionCard.addView(result);
+        LinearLayout manual=ui.card(ui.body);
+        manual.addView(ui.text("Comando ADB · usuário principal",17,true));
+        manual.addView(ui.text("Se preferir usar o aShell You com Shizuku, execute o comando abaixo uma vez. No computador, coloque adb shell antes do comando. Se já concedeu pelo botão acima, não precisa repetir.",14,false));
+        TextView command=ui.text(LocalDiagnosticAccess.command(this,true),14,true);
+        command.setTypeface(android.graphics.Typeface.MONOSPACE);
+        command.setTextIsSelectable(true);
+        manual.addView(command);
+        copyGrant=ui.button(manual,"Copiar comando ADB para o aShell",false,()->copy(true));
+        manual.addView(ui.text("Volte aqui e toque em Habilitar uso local e testar. O teste consulta a acessibilidade sem usar o Shizuku. Se o Android recusar a leitura, a vigilância básica continua disponível.",14,false));
+        copyRevoke=ui.button(manual,"Copiar comando para revogar DUMP",false,()->copy(false));
+        manual.addView(ui.text("Revogar a permissão pode fechar o Guardian.",13,false));
         LinearLayout readiness=ui.card(ui.body);
         readiness.addView(ui.text("Teste antes de sair",19,true));
         localResult=ui.text("",14,false);readiness.addView(localResult);
@@ -70,11 +82,6 @@ public final class LocalDiagnosticActivity extends Activity {
         features.addView(ui.text("Recursos sem Shizuku",18,true));
         features.addView(ui.text("Disponíveis em modo básico, conforme autorizações do Android: monitoramento da lista de acessibilidade, notificações e administradores selecionados, inventário de apps, limpeza de arquivos selecionados, análise de APK e controles de mídia/volume.",14,false));
         features.addView(ui.text("Dependem de Shizuku: operações privilegiadas de apps, leitura avançada de bateria e outros diagnósticos que não têm substituto local. O Guardian não simula resultados.",13,false));
-        LinearLayout manual=ui.card(ui.body);
-        manual.addView(ui.text("Alternativa manual",17,true));
-        manual.addView(ui.text("Use os comandos em um shell ADB autorizado se o Shizuku não conseguir concluir. Uma revogação pode encerrar o Guardian.",13,false));
-        copyGrant=ui.button(manual,"Copiar comando de autorização",false,()->copy(true));
-        copyRevoke=ui.button(manual,"Copiar comando de revogação",false,()->copy(false));
         Shizuku.addRequestPermissionResultListener(permissionListener);
         refresh();
     }
@@ -90,7 +97,7 @@ public final class LocalDiagnosticActivity extends Activity {
         connect.setEnabled(!busy&&!requesting&&!ready&&state!=ShizukuUsage.State.UNSUPPORTED);
         grant.setEnabled(!busy&&ready&&!has);
         pause.setEnabled(!busy&&has);
-        pause.setText(enabled?"Pausar uso local":"Habilitar uso local");
+        pause.setText(enabled?"Pausar uso local":"Habilitar uso local e testar");
         revoke.setEnabled(!busy&&ready&&has);
         copyGrant.setEnabled(!busy);copyRevoke.setEnabled(!busy);
         if(test!=null)test.setEnabled(!busy&&has&&enabled);
@@ -107,7 +114,7 @@ public final class LocalDiagnosticActivity extends Activity {
                 if(LocalDiagnosticAccess.usable(this)&&snapshot.isComplete()){
                     result.setText("Leitura local válida: "+snapshot.enabledComponents().size()+" serviços habilitados na consulta. O Shizuku não foi utilizado.");
                     DiagnosticHistory.record(this,"Teste local",snapshot);
-                }else result.setText("Leitura local indisponível. A autorização não garante acesso ao serviço Android; vigilância básica continua.");
+                }else result.setText("Leitura local indisponível. O Android não forneceu todos os dados. A vigilância básica continua disponível.");
                 refresh();
             });
         });
@@ -177,7 +184,7 @@ public final class LocalDiagnosticActivity extends Activity {
         boolean has=LocalDiagnosticAccess.granted(this);
         if(allow&&has&&accepted&&LocalDiagnosticAccess.setEnabled(this,true)){
             GuardianMonitorService.onShizukuUsageChanged();
-            result.setText("DUMP concedida e uso local habilitado. Teste com o Shizuku parado.");
+            testLocal();return;
         }else if(allow&&has){
             result.setText("DUMP já aparece concedida. Confirme Habilitar uso local para utilizá-la.");
         }else if(!allow&&!has){
