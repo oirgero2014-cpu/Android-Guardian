@@ -609,7 +609,7 @@ public class MainActivity extends Activity {
    ArrayAdapter<String> filters=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
      new String[]{"Todos","Habilitados","Falhas registradas","Desabilitados","Estado desconhecido","Serviços vigiados"});
    filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   spinner.setAdapter(filters);if(glassTheme){spinner.setBackground(NxWatchStyle.surface(this,nxTheme,false,16));spinner.setPadding(dp(12),0,dp(12),0);spinner.setMinHeight(dp(48));}l.addView(spinner);spinner.setSelection(filter,false);
+   spinner.setAdapter(filters);if(glassTheme){spinner.setBackground(NxWatchStyle.surface(this,nxTheme,false,16));spinner.setPadding(dp(12),0,dp(12),0);spinner.setMinimumHeight(dp(48));}l.addView(spinner);spinner.setSelection(filter,false);
    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
      @Override public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int position,long id){
        if(filter!=position){filter=position;render();}
