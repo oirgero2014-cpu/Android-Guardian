@@ -13,7 +13,7 @@ public final class CarMicService extends Service {
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean active;
     private static final String CHANNEL="guardian_mic_test";
-    private static final long LIMIT=300000L;
+    private static final long LIMIT=1800000L;
     private long end;
     static volatile boolean usingFocus;
     static volatile long readyTicket;
@@ -68,11 +68,11 @@ public final class CarMicService extends Service {
             startForeground(12022,new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(R.drawable.guardian_audio_tile).setOngoing(true)
                 .setContentTitle("Guardian Audio · Teste de microfone")
-                .setContentText("Descartando áudio sem salvar. Até 5 minutos.")
+                .setContentText("Descartando áudio sem salvar. Até 30 minutos.")
                 .setContentIntent(open).addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Desligar",stop).build()).build());
             usingFocus=i.getBooleanExtra("focus",false);
             readyTicket=0;ticket=i.getLongExtra("ticket",0L);focusStatus="Preparando áudio";
-            active=true;secondsLeft=300;running=true;state="Iniciando microfone…";
+            active=true;secondsLeft=1800;running=true;state="Iniciando microfone…";
             end=SystemClock.elapsedRealtime()+LIMIT;
             main.postDelayed(()->finishTest("Tempo de teste concluído."),LIMIT);
             new Thread(this::capture,"GuardianMicTest").start();
@@ -105,11 +105,22 @@ public final class CarMicService extends Service {
             String format="48 kHz · "+(r.getChannelCount()==2?"estéreo":"mono");
             long check=SystemClock.elapsedRealtime()+1000;
             boolean signal=false, first=true;
+            int retries=0;
             while(active && SystemClock.elapsedRealtime()<end){
                 int n=r.read(buffer,0,buffer.length,AudioRecord.READ_NON_BLOCKING);
                 for(int j=0;j<n&&!signal;j++)signal=buffer[j]!=0;
                 Arrays.fill(buffer,(short)0);
-                if(n<0){reason="Leitura do microfone interrompida.";break;}
+                if(n<0){
+                    AudioRecordingConfiguration current=r.getActiveRecordingConfiguration();
+                    if(n!=AudioRecord.ERROR_DEAD_OBJECT || retries++>=2 || !active || am.isMicrophoneMute() || am.getMode()!=AudioManager.MODE_NORMAL || (current!=null&&current.isClientSilenced())){
+                        reason="Leitura do microfone interrompida.";break;
+                    }
+                    r.release();r=null;
+                    SystemClock.sleep(250);
+                    if(!active)break;
+                    r=openMic(AudioFormat.CHANNEL_IN_MONO);
+                    continue;
+                }
                 if(n>0&&first&&usingFocus){
                     first=false;
                     AudioRecordingConfiguration initial=r.getActiveRecordingConfiguration();
