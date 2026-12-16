@@ -1,6 +1,8 @@
 package org.androidguardian.app;
 
 import android.media.AudioManager;
+import android.media.AudioAttributes;
+import android.media.AudioPlaybackConfiguration;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
 import android.media.audiofx.LoudnessEnhancer;
@@ -123,8 +125,29 @@ final class AutoCarExtraGainTrial {
         return global ? "Global experimental · até +3 dB" : "Por sessão · até +3 dB";
     }
 
+    // Some routes lag or omit the legacy music flag. Count only active media,
+    // never a notification, navigation prompt, microphone or a mere play request.
+    static boolean mediaPlaying(AudioManager audio) {
+        if (audio == null) return false;
+        try { if (audio.isMusicActive()) return true; }
+        catch (RuntimeException unavailable) { /* Try the playback list independently. */ }
+        try {
+            for (AudioPlaybackConfiguration entry : audio.getActivePlaybackConfigurations()) {
+                if (entry == null) continue;
+                AudioAttributes attributes = entry.getAudioAttributes();
+                if (attributes != null && attributes.getUsage() == AudioAttributes.USAGE_MEDIA)
+                    return true;
+            }
+        } catch (RuntimeException unavailable) { /* No verified playback. */ }
+        return false;
+    }
+
     static boolean allowed(AudioManager audio) {
-        return audio != null && audio.isMusicActive() && audio.getMode() == AudioManager.MODE_NORMAL
+        return routeAllowed(audio) && mediaPlaying(audio);
+    }
+
+    static boolean routeAllowed(AudioManager audio) {
+        return audio != null && audio.getMode() == AudioManager.MODE_NORMAL
                 && AutoCarExtraGainPolicy.allowed(audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),
                 audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
                 audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.isVolumeFixed());

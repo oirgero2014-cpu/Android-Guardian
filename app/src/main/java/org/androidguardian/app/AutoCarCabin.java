@@ -36,7 +36,7 @@ final class AutoCarCabin extends LinearLayout {
         booster.setVisibility(VISIBLE);
         booster.setOnClickListener(v->toggle.run());
     }
-    void showBooster(boolean active, boolean independent, int left, int right, boolean available, CharSequence status){
+    void showBooster(boolean active, boolean independent, int left, int right, boolean available, boolean pending, CharSequence status){
         if(changeGain==null)return;
         boolean newStereo=active&&independent;
         boolean switching=active!=boosting||stereo!=newStereo;
@@ -44,7 +44,7 @@ final class AutoCarCabin extends LinearLayout {
         stereo=newStereo;
         gainLeft=active?left:0;gainRight=active?right:0;
         booster.setEnabled(available||active);
-        booster.setText(active?"Desligar Booster":"Ativar Volume Booster");
+        booster.setText(pending?"Cancelar ativação":active?"Desligar Booster":"Ativar Volume Booster");
         gainInfo.setText(status);
         gainInfo.setVisibility(active||!available||status.length()>0?VISIBLE:GONE);
         if(switching){

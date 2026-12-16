@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -69,9 +69,9 @@ jobs:
           badging=$("$tools/aapt2" dump badging "$apk")
           version=$(sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$badging")
           code=$(sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p" <<< "$badging")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev$ && "$code" =~ ^[0-9]+$ ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev(-r2)?$ && "$code" =~ ^[0-9]+$ ]]
           grep -F "versionCode $code; versionName '$version'" app/build.gradle
-          grep -F "package: name='org.androidguardian.app.autocar$code'" <<< "$badging"
+          grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           sha256sum "$apk"
@@ -85,7 +85,7 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".BoosterStageTest", ".StereoGainPlanTest", ".AutoCarMediaSessionSelectorTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
+          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".BoosterStageTest", ".BoosterActivationTest", ".StereoGainPlanTest", ".AutoCarMediaSessionSelectorTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
               assert any(s.get("name", "").endswith(suffix) and int(s.get("tests")) > int(s.get("skipped", "0")) for s in suites)
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
