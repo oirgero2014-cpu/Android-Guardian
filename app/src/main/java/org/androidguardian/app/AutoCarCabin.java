@@ -27,29 +27,33 @@ final class AutoCarCabin extends LinearLayout {
     private TextView description, gainInfo;
     private Button booster;
     private boolean boosting;
-    private int gain;
-    private java.util.function.IntConsumer changeGain;
+    private boolean stereo;
+    private int gainLeft, gainRight;
+    private java.util.function.BiConsumer<Integer,Integer> changeGain;
 
-    void bindBooster(Runnable toggle, java.util.function.IntConsumer adjust){
+    void bindBooster(Runnable toggle, java.util.function.BiConsumer<Integer,Integer> adjust){
         changeGain=adjust;
         booster.setVisibility(VISIBLE);
         booster.setOnClickListener(v->toggle.run());
     }
-    void showBooster(boolean active, int step, boolean available, CharSequence status){
+    void showBooster(boolean active, boolean independent, int left, int right, boolean available, CharSequence status){
         if(changeGain==null)return;
-        boolean switching=active!=boosting;
+        boolean newStereo=active&&independent;
+        boolean switching=active!=boosting||stereo!=newStereo;
         boosting=active;
-        gain=active?step:0;
+        stereo=newStereo;
+        gainLeft=active?left:0;gainRight=active?right:0;
         booster.setEnabled(available||active);
         booster.setText(active?"Desligar Booster":"Ativar Volume Booster");
         gainInfo.setText(status);
         gainInfo.setVisibility(active||!available||status.length()>0?VISIBLE:GONE);
         if(switching){
-            description.setText(active?"Booster ligado • Todos os controles ajustam o mesmo ganho. Não há ajuste físico por porta.":"Simulação visual • Os ajustes não alteram o som da central.");
+            description.setText(active?(stereo?"Booster estéreo • Os três controles de cada lado ajustam o mesmo canal E ou D. A central distribui o som; não há ajuste físico por porta."
+                :"Booster ligado • Todos os controles ajustam o mesmo ganho. Não há ajuste físico por porta."):"Simulação visual • Os ajustes não alteram o som da central.");
             build(mode);
         }else if(active)render();
     }
-    private int displayed(int i){return boosting?gain:levels.shown(i);}
+    private int displayed(int i){return boosting?(i%2==0?gainLeft:gainRight):levels.shown(i);}
 
     AutoCarCabin(Context c){
         super(c);
@@ -123,7 +127,7 @@ final class AutoCarCabin extends LinearLayout {
         LinearLayout host=content;
         if(mode==0){
             LinearLayout header=row(content);
-            label(header,boosting?"Ganho conjunto":"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+            label(header,boosting?(stereo?"Ganho E/D":"Ganho conjunto"):"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
             sync(header,-1);
             if(narrow){
                 HorizontalScrollView scroller=new HorizontalScrollView(getContext());
@@ -152,7 +156,7 @@ final class AutoCarCabin extends LinearLayout {
         LinearLayout actions=row(content);
         if(boosting){
             mute=null;
-            style(button(actions,"Zerar ganho extra",v->changeGain.accept(0)),true);
+            style(button(actions,"Zerar ganho extra",v->changeGain.accept(-1,0)),true);
             render();return;
         }
         mute=button(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
@@ -216,7 +220,7 @@ final class AutoCarCabin extends LinearLayout {
         line.addView(frame,side?new LayoutParams(dp(50),length):new LayoutParams(0,length,1));
         SeekBar bar=sliders[index]=new SeekBar(getContext());
         bar.setRotation(-90);bar.setMax(100);bar.setKeyProgressIncrement(5);
-        bar.setContentDescription(boosting?"Ganho conjunto • "+NAMES[index]:PAIRS[index/2]+" • "+NAMES[index]);
+        bar.setContentDescription(boosting?(stereo?"Ganho do canal "+(index%2==0?"esquerdo":"direito")+" • ":"Ganho conjunto • ")+NAMES[index]:PAIRS[index/2]+" • "+NAMES[index]);
         bar.setProgressTintList(ColorStateList.valueOf(0xff49cbff));
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff06131d));
         GradientDrawable metal=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -242,7 +246,7 @@ final class AutoCarCabin extends LinearLayout {
         });
     }
     private void set(int index,int value){
-        if(boosting){changeGain.accept(Math.max(0,Math.min(100,value)));return;}
+        if(boosting){changeGain.accept(index,Math.max(0,Math.min(100,value)));return;}
         levels.set(index,value,linked[index/2]);render();
         if(!sliders[index].isPressed())save();
     }
@@ -250,7 +254,7 @@ final class AutoCarCabin extends LinearLayout {
         for(int i=0;i<6;i++){
             int value=displayed(i);
             sliders[i].setProgress(value);
-            numbers[i].setText(value+"%");sliders[i].setStateDescription(value+"%");
+            numbers[i].setText(value+"%");sliders[i].setStateDescription(value+"%"+(boosting?" de ganho solicitado":""));
         }
         if(mute!=null)mute.setText(levels.muted?"Reativar":"Silenciar");diagram.invalidate();
     }

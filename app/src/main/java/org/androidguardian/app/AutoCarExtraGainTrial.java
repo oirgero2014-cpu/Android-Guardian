@@ -16,16 +16,19 @@ final class AutoCarExtraGainTrial {
     }
     private final ArrayList<Engine> engines=new ArrayList<>();
     private final ArrayList<DynamicsProcessing> limited=new ArrayList<>();
-    private int confirmedGain;
-    private boolean global;
+    private final java.util.HashSet<DynamicsProcessing> ownedLimited=new java.util.HashSet<>();
+    private int confirmedLeft, confirmedRight;
+    private boolean global, stereo;
+    boolean stereo(){return active()&&stereo;}
     int ceiling(){return limited.isEmpty()?AutoCarExtraGainPolicy.BASIC_MB:AutoCarExtraGainPolicy.MAX_GAIN_MB;}
-    private static void verify(DynamicsProcessing processor,int gain){
+    private static void verify(DynamicsProcessing processor,int left,int right,boolean stereo){
         if(!processor.hasControl()||!processor.getEnabled())throw new IllegalStateException();
         int count=processor.getChannelCount();
-        if(count<1)throw new IllegalStateException();
+        if(count<1||(stereo&&count!=2)||(!stereo&&left!=right))throw new IllegalStateException("Channel layout changed");
         for(int i=0;i<count;i++){
             DynamicsProcessing.Limiter l=processor.getLimiterByChannelIndex(i);
             float actual=processor.getInputGainByChannelIndex(i);
+            int gain=stereo&&i==1?right:left;
             if(!l.isInUse()||!l.isEnabled()||!(l.getThreshold()<=-1f)||!(l.getRatio()>=19f)
                 ||!(l.getPostGain()<=0f)||!Float.isFinite(actual)||Math.abs(actual*100-gain)>1f)
                 throw new IllegalStateException("Limiter or gain rejected");
@@ -42,16 +45,19 @@ final class AutoCarExtraGainTrial {
                         true,true,0,1f,100f,20f,-1.5f,0f)).build();
                 DynamicsProcessing processor=new DynamicsProcessing(-1,id,config);
                 limited.add(processor);
-                if(!processor.hasControl()||processor.getEnabled()
-                    ||processor.setEnabled(true)!=AudioEffect.SUCCESS)throw new IllegalStateException();
-                verify(processor,0);
+                if(!processor.hasControl()||processor.getEnabled())throw new IllegalStateException("Effect occupied");
+                ownedLimited.add(processor);
+                if(processor.setEnabled(true)!=AudioEffect.SUCCESS)throw new IllegalStateException();
+                verify(processor,0,0,false);
             }
+            stereo=!limited.isEmpty();
+            for(DynamicsProcessing d:limited) if(d.getChannelCount()!=2) stereo=false;
             if(!valid(audio))throw new IllegalStateException();
             return true;
         }catch(RuntimeException failure){close();return false;}
     }
     boolean active(){return !engines.isEmpty()||!limited.isEmpty();}
-    String modeLabel(){return !limited.isEmpty()?"Limitador · até +6,02 dB":global?"Global experimental · até +3 dB":"Por sessão · até +3 dB";}
+    String modeLabel(){return stereo()?"Estéreo E/D · limitador":!limited.isEmpty()?"Ganho conjunto · limitador":global?"Global experimental · até +3 dB":"Por sessão · até +3 dB";}
     static boolean allowed(AudioManager audio){
         return audio!=null&&audio.isMusicActive()&&audio.getMode()==AudioManager.MODE_NORMAL
             &&AutoCarExtraGainPolicy.allowed(audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),
@@ -83,44 +89,47 @@ final class AutoCarExtraGainTrial {
     }
     boolean valid(AudioManager audio){
         if(!active()||!allowed(audio))return false;
-        for(DynamicsProcessing d:limited)verify(d,confirmedGain);
+        for(DynamicsProcessing d:limited)verify(d,confirmedLeft,confirmedRight,stereo);
         for(Engine e:engines){
             if(!e.effect.hasControl()||!e.effect.getEnabled())return false;
             float read=e.effect.getTargetGain();
-            if(!Float.isFinite(read)||Math.abs(read-confirmedGain)>1f)return false;
+            if(!Float.isFinite(read)||Math.abs(read-confirmedLeft)>1f)return false;
         }
         return true;
     }
-    int adjust(AudioManager audio,int step){
+    void adjust(AudioManager audio,int leftStep,int rightStep){
         if(!valid(audio))throw new IllegalStateException("Trial interrupted");
-        int target=AutoCarExtraGainPolicy.gain(step,ceiling());
+        int left=AutoCarExtraGainPolicy.gain(leftStep,ceiling());
+        int right=AutoCarExtraGainPolicy.gain(rightStep,ceiling());
+        if(!stereo&&left!=right)throw new IllegalStateException("Independent channels unavailable");
         if(!limited.isEmpty()){
             for(DynamicsProcessing d:limited){
-                d.setInputGainAllChannelsTo(target/100f);
-                verify(d,target);
+                if(stereo){
+                    d.setInputGainByChannelIndex(0,left/100f);
+                    d.setInputGainByChannelIndex(1,right/100f);
+                }else d.setInputGainAllChannelsTo(left/100f);
+                verify(d,left,right,stereo);
             }
-            confirmedGain=target;
-            return target;
+        }else{
+            for(Engine e:engines){
+                e.effect.setTargetGain(left);
+                float read=e.effect.getTargetGain();
+                if(!Float.isFinite(read)||read<0||read>ceiling()||Math.abs(read-left)>1f)
+                    throw new IllegalStateException("Gain not accepted");
+            }
         }
-        int highest=0;
-        for(Engine e:engines){
-            e.effect.setTargetGain(target);
-            float read=e.effect.getTargetGain();
-            if(!Float.isFinite(read)||read<0||read>ceiling()||Math.abs(read-target)>1f)
-                throw new IllegalStateException("Gain not accepted");
-            highest=Math.max(highest,Math.round(read));
-        }
-        confirmedGain=target;
+        confirmedLeft=left;confirmedRight=right;
         if(!valid(audio))throw new IllegalStateException("Trial interrupted");
-        return highest;
     }
+    int confirmedLeft(){return confirmedLeft;}
+    int confirmedRight(){return confirmedRight;}
     void close(){
         for(DynamicsProcessing d:limited){
-            try{if(d.hasControl()){d.setInputGainAllChannelsTo(0f);d.setEnabled(false);}}
+            try{if(ownedLimited.contains(d)&&d.hasControl()){d.setInputGainAllChannelsTo(0f);d.setEnabled(false);}}
             catch(RuntimeException ignored){}
             finally{try{d.release();}catch(RuntimeException ignored){}}
         }
-        limited.clear();confirmedGain=0;
+        limited.clear();ownedLimited.clear();confirmedLeft=confirmedRight=0;stereo=false;
         for(Engine e:engines){
             try{if(e.changed&&e.effect.hasControl()){e.effect.setEnabled(false);e.effect.setTargetGain(e.saved);}}
             catch(RuntimeException ignored){}

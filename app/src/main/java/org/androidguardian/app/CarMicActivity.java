@@ -41,7 +41,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
     private CarAudioDiagnosticBridge gainBridge;
     private boolean gainPending;
-    private int appliedStep,requestedStep;
+    private final StereoGainPlan gainPlan=new StereoGainPlan();
     private final Runnable gainTick=this::advanceGain;
     private ExtraGainSeekBar extraSlider;
     private Button extraToggle,extraDown,extraUp;
@@ -96,7 +96,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addEqualizer(body,state);
         addVolumeControls(body);
         if(cabin!=null){
-            cabin.bindBooster(()->extraToggle.performClick(),step->setExtraGainProgress(step,false));
+            cabin.bindBooster(()->extraToggle.performClick(),this::setSpeakerGainProgress);
             refreshExtraEligibility();
         }
         addMediaControls(body);
@@ -377,8 +377,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             CheckBox accept=new CheckBox(this);accept.setText("Entendo os riscos para a audição e os alto-falantes. Assumo a responsabilidade pelo volume escolhido e quero ativar o Booster.");
             accept.setPadding(dp(20),dp(8),dp(20),dp(8));
             android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
-                .setTitle("Volume Booster · ganho conjunto")
-                .setMessage("Os seis controles ficam sincronizados com o Volume extra. O reforço é comum a todos os alto-falantes. Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0% e sobe aos poucos até o valor escolhido. O teto é +6,02 dB com limitador ou +3 dB no modo básico. O limitador não elimina os riscos. Quando o Shizuku está autorizado, o Guardian consulta apenas as sessões de mídia dos players conhecidos para ligar o amplificador. Sem sessão identificada ou efeito de sessão disponível, tenta o mecanismo global experimental. A rota pode ignorar o efeito; o som real não é medido. Não altera as proteções do Android.")
+                .setTitle("Volume Booster")
+                .setMessage("Quando o efeito da sessão oferecer dois canais, os controles do carro ajustam os canais E/D por lado. Os três controles de cada lado permanecem sincronizados; o Volume extra ajusta ambos. A central distribui o som físico. Se não houver suporte estéreo, os seis controles ficam sincronizados no ganho conjunto. Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0% e sobe aos poucos até o valor escolhido. O teto é +6,02 dB com limitador ou +3 dB no modo básico. O limitador não elimina os riscos. Quando o Shizuku está autorizado, o Guardian consulta apenas as sessões de mídia dos players conhecidos para ligar o amplificador. Sem sessão identificada ou efeito de sessão disponível, tenta o mecanismo global experimental. A rota pode ignorar o efeito; o som real não é medido. Não altera as proteções do Android.")
                 .setView(accept).setNegativeButton("Cancelar",null).setPositiveButton("Ativar",(d,w)->startExtraGain()).create();
             dialog.setOnShowListener(d->{Button positive=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
                 positive.setEnabled(false);accept.setOnCheckedChangeListener((b,checked)->positive.setEnabled(checked));});
@@ -420,7 +420,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         extraEligibility.setText(title);
         extraEligibility.setTextColor(eligible&&!highVolume?GREEN:0xffffd18a);
         extraToggle.setEnabled(!gainPending&&(eligible||extraGain.active()));
-        if(cabin!=null)cabin.showBooster(extraGain.active(),extraSlider.getProgress(),extraToggle.isEnabled(),
+        if(cabin!=null)cabin.showBooster(extraGain.active(),extraGain.stereo(),gainPlan.requested(0),gainPlan.requested(1),extraToggle.isEnabled(),
             gainPending||extraGain.active()||eligible?extraStatus.getText():title);
     }
     private void refreshExtraGainControls(){
@@ -439,36 +439,46 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         if(extraSlider!=null&&extraGain.active())setExtraGainProgress(extraSlider.getProgress()+delta,true);
     }
     private void setExtraGainProgress(int requested,boolean animate){
+        changeGain(-1,requested,animate);
+    }
+    private void setSpeakerGainProgress(int speaker,int requested){
+        changeGain(speaker,requested,false);
+    }
+    private void changeGain(int speaker,int requested,boolean animate){
         if(!extraGain.active())return;
         try{
-            int step=AutoCarEqPolicy.clamp(requested,0,AutoCarExtraGainPolicy.MAX_STEP);
-            requestedStep=step;
-            extraSlider.setProgress(step,animate&&android.animation.ValueAnimator.areAnimatorsEnabled());
-            // Coalesce rapid touch events. Reductions always cancel the pending increase.
-            if(step<=appliedStep){
+            if(speaker<0)gainPlan.requestAll(requested);
+            else gainPlan.requestSpeaker(speaker,requested,extraGain.stereo());
+            extraSlider.setProgress(gainPlan.maxRequested(),animate&&android.animation.ValueAnimator.areAnimatorsEnabled());
+            // Reductions take effect immediately but cannot accelerate the other side's pending rise.
+            if(gainPlan.hasReduction()){
                 ui.removeCallbacks(gainTick);
-                advanceGain();
-            }else if(!ui.hasCallbacks(gainTick)){
+                applyGain(false);
+            }else if(gainPlan.pending()&&!ui.hasCallbacks(gainTick)){
                 ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
             }
             refreshExtraGainControls();
             extraSlider.confirmAdjustment();
         }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
     }
-    private void advanceGain(){
+    private void advanceGain(){applyGain(true);}
+    private void applyGain(boolean timed){
         if(!extraGain.active())return;
         try{
             if((!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus))||isFinishing()||isDestroyed())throw new IllegalStateException();
-            int next=AutoCarExtraGainPolicy.next(appliedStep,requestedStep);
-            int actual=extraGain.adjust(getSystemService(AudioManager.class),next);
-            appliedStep=next;
-            boolean rising=next<requestedStep;
-            if(!draggingExtra&&(!rising||next%10==0)){
-                extraStatus.setText(String.format(java.util.Locale.getDefault(),
-                    "%s · %d%% · alvo +%.2f dB · saída não medida",extraGain.modeLabel(),next,actual/100f));
+            int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
+            extraGain.adjust(getSystemService(AudioManager.class),left,right);
+            gainPlan.confirm(left,right);
+            boolean rising=gainPlan.pending();
+            if(!draggingExtra&&(!rising||Math.max(left,right)%10==0)){
+                extraStatus.setText(extraGain.stereo()
+                    ?String.format(java.util.Locale.getDefault(),"Estéreo E/D · E %d%% +%.2f dB · D %d%% +%.2f dB · saída não medida",
+                        left,extraGain.confirmedLeft()/100f,right,extraGain.confirmedRight()/100f)
+                    :String.format(java.util.Locale.getDefault(),"%s · %d%% · alvo +%.2f dB · saída não medida",
+                        extraGain.modeLabel(),left,extraGain.confirmedLeft()/100f));
                 refreshExtraEligibility();
             }
-            if(rising)ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
+            if(rising&&!ui.hasCallbacks(gainTick))ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
         }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
     }
     private int[] gainPlayerUids(){
@@ -509,6 +519,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 extraGain.close();
                 extraGain.start(audio,new int[0]);
             }
+            gainPlan.reset();
             extraSlider.setProgress(0);
             extraToggle.setText("Desligar ganho extra");
             extraStatus.setText(extraGain.modeLabel()+" · ganho 0% · saída não medida");
@@ -524,7 +535,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void stopExtraGain(String message){
         ui.removeCallbacks(gainTick);
-        requestedStep=appliedStep=0;
+        gainPlan.reset();
         gainPending=false;
         if(gainBridge!=null){gainBridge.close();gainBridge=null;}
         extraGain.close();
