@@ -7,7 +7,7 @@ import android.os.*;
 import java.util.Arrays;
 
 public final class CarMicService extends Service {
-    static volatile boolean running;
+    static volatile boolean running, assisted;
     static volatile int secondsLeft;
     static volatile String state="Pronto para testar o som do carro";
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -50,14 +50,15 @@ public final class CarMicService extends Service {
             if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==0){
                 finishTest("Ative as notificações do teste.");return START_NOT_STICKY;
             }
+            assisted=i.getBooleanExtra("playAssist",false);
             PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,CarMicService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
             PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CarMicActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
             startForeground(12022,new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(R.drawable.guardian_audio_tile).setOngoing(true)
-                .setContentTitle("Guardian Audio · Teste de microfone")
+                .setContentTitle(assisted?"AutoCar · Microfone ativo com a música":"Guardian Audio · Teste de microfone")
                 .setContentText("Descartando áudio sem salvar. Até 5 minutos.")
                 .setContentIntent(open).addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Desligar",stop).build()).build());
-            usingFocus=i.getBooleanExtra("focus",false);
+            usingFocus=!assisted&&i.getBooleanExtra("focus",false);
             if(usingFocus)requestFocus();
             active=true;secondsLeft=300;running=true;state="Iniciando microfone…";
             end=SystemClock.elapsedRealtime()+LIMIT;
@@ -91,6 +92,7 @@ public final class CarMicService extends Service {
             catch(RuntimeException e){if(!active)return;r=openMic(AudioFormat.CHANNEL_IN_MONO);}
             String format="48 kHz · "+(r.getChannelCount()==2?"estéreo":"mono");
             long check=SystemClock.elapsedRealtime()+1000;
+            long lastMusic=SystemClock.elapsedRealtime();
             boolean signal=false;
             while(active && SystemClock.elapsedRealtime()<end){
                 int n=r.read(buffer,0,buffer.length,AudioRecord.READ_NON_BLOCKING);
@@ -99,6 +101,10 @@ public final class CarMicService extends Service {
                 if(n<0){reason="Leitura do microfone interrompida.";break;}
                 long now=SystemClock.elapsedRealtime();
                 if(now>=check){
+                    if(assisted&&am.isMusicActive())lastMusic=now;
+                    if(AutoCarPlayPolicy.idle(assisted,now,lastMusic)){
+                        reason="Microfone desligado por falta de reprodução.";break;
+                    }
                     if(am.isMicrophoneMute()||am.getMode()!=AudioManager.MODE_NORMAL){
                         reason="Teste interrompido por chamada ou microfone bloqueado.";break;
                     }
@@ -121,14 +127,14 @@ public final class CarMicService extends Service {
         }
     }
     private void finishTest(String message){
-        active=false;running=false;state=message;
+        active=false;running=false;assisted=false;state=message;
         releaseFocus();
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){
         releaseFocus();
         main.removeCallbacksAndMessages(null);
-        if(active){active=false;running=false;state="Teste encerrado.";}
+        if(active){active=false;running=false;assisted=false;state="Teste encerrado.";}
         super.onDestroy();
     }
 }

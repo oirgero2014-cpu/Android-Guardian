@@ -24,6 +24,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private static final int GREEN=0xff62f3a3, LIGHT=0xffb8ccc2, WHITE=0xfff7fffa;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private String last;
+    private static final String ASSIST="playWithMicV1";
+    private static final int REQUEST_PLAY_MIC=182;
+    private boolean pendingPermission, resumePlay, resumed, startingAssist;
     private TextView volumeLabel, normalPercent, extraPercent;
     private TextView volumePercent(LinearLayout row){
         TextView value=new TextView(this);
@@ -205,7 +208,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         });
         dashboardButton(dashboard,"Ajuda",AudioGlass.GOLD,()->new android.app.AlertDialog.Builder(this)
             .setTitle("Guardian AutoCar")
-            .setMessage("Os controles de mídia não precisam do microfone. O teste de microfone é separado e opcional. O suporte a efeitos de áudio depende do aparelho e da central. Use os ajustes com o carro parado.")
+            .setMessage("Os controles de mídia não precisam do microfone. Mantenha Tocar pressionado para escolher se o AutoCar ativa o microfone junto com a música. O suporte a efeitos de áudio depende do aparelho e da central. Use os ajustes com o carro parado.")
             .setPositiveButton("Entendi",null).show());
         dashboardButton(dashboard,"Painel principal",AudioGlass.BLUE,()->finish());
     }
@@ -244,7 +247,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
     }
 
-    /** Playback controls are independent of the microphone test. */
+    /** Media transport itself never needs microphone permission. */
     private LinearLayout playbackRow(LinearLayout panel){
         LinearLayout row=new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
@@ -371,7 +374,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             AudioManager audio=getSystemService(AudioManager.class);
             if(audio!=null){
                 int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-                if(CarMicService.running)title="Encerre o teste de microfone antes de ativar.";
+                if(CarMicService.running||startingAssist)title="Encerre o teste de microfone antes de ativar.";
                 else if(!audio.isMusicActive())title="Inicie a música para ativar o Booster.";
                 else if(audio.isVolumeFixed())title="O Android fixou o volume nesta rota.";
                 else if(audio.getMode()!=AudioManager.MODE_NORMAL)title="Aguarde o fim do modo de comunicação.";
@@ -449,7 +452,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         return uids;
     }
     private void startExtraGain(){
-        if(gainPending||extraGain.active()||CarMicService.running)return;
+        if(gainPending||extraGain.active()||CarMicService.running||startingAssist)return;
         int[] uids=gainPlayerUids();
         if(uids.length>0&&ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED){
             gainPending=true;
@@ -593,7 +596,84 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         android.graphics.drawable.Drawable icon=MusicGlass.badge(b,new GuardianGlyph(kind,0xff65ffad),true,false);
         b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));MusicGlass.apply(b,MusicGlass.Part.KEY);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(4),dp(2),dp(4));row.addView(b,p);
-        b.setContentDescription(label+" música");b.setOnClickListener(v->sendMedia(command,label));
+        b.setContentDescription(label+" música");b.setOnClickListener(v->handleMedia(command,label));
+        if(command==AutoCarMediaKeys.Command.PLAY){
+            b.setOnLongClickListener(v->{chooseAssist(false);return true;});
+            b.setTooltipText("Segure para configurar o microfone ao tocar");
+        }
+    }
+    private void chooseAssist(boolean play){
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Ativar o microfone ao tocar?")
+            .setMessage("Se a música fica muda no carro, o AutoCar pode ativar o microfone ao tocar. O áudio captado é descartado sem salvar ou enviar. Pode interferir em outros apps. O teste dura até 5 minutos, inclusive em segundo plano. Pare em Pausar ou pela notificação. O Booster fica indisponível durante o teste. Para mudar a escolha, segure Tocar.")
+            .setPositiveButton("Com microfone",(d,w)->{
+                getPreferences(MODE_PRIVATE).edit().putBoolean(ASSIST,true).apply();
+                if(play)playAssisted();
+                else mediaStatus.setText("O próximo Tocar usará o microfone.");
+            })
+            .setNegativeButton("Só música",(d,w)->{
+                getPreferences(MODE_PRIVATE).edit().putBoolean(ASSIST,false).apply();
+                stopAssist();
+                if(play)sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
+                else mediaStatus.setText("Tocar sem microfone.");
+            }).show();
+    }
+    private void handleMedia(AutoCarMediaKeys.Command command,String label){
+        if(!systemMedia.isChecked()&&lastOpenedPlayer==null){
+            mediaStatus.setText("Escolha um aplicativo acima.");return;
+        }
+        android.content.SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+        Boolean consent=prefs.contains(ASSIST)?Boolean.valueOf(prefs.getBoolean(ASSIST,false)):null;
+        switch(AutoCarPlayPolicy.action(command,consent,CarMicService.running||startingAssist,
+                CarMicService.assisted||startingAssist)){
+            case ASK:chooseAssist(true);return;
+            case ASSIST:playAssisted();return;
+            case STOP_ASSIST:stopAssist();break;
+            default:break;
+        }
+        sendMedia(command,label);
+    }
+    private void stopAssist(){
+        if(CarMicService.assisted||startingAssist)stopService(new Intent(this,CarMicService.class));
+        startingAssist=false;
+    }
+    private void playAssisted(){
+        if(!resumed||isFinishing()||isDestroyed()||pendingPermission)return;
+        if(extraGain.active()||gainPending){
+            new android.app.AlertDialog.Builder(this).setTitle("Booster ativo")
+                .setMessage("Para usar o microfone, desligue o ganho extra.")
+                .setPositiveButton("Desligar e tocar",(d,w)->{
+                    stopExtraGain("Ganho encerrado para usar o microfone");
+                    playAssisted();
+                }).setNegativeButton("Só música",(d,w)->sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar")).show();
+            return;
+        }
+        if(!allowed()){
+            pendingPermission=true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,Manifest.permission.POST_NOTIFICATIONS},REQUEST_PLAY_MIC);
+            return;
+        }
+        if(!CarMicService.running&&!startingAssist){
+            try{
+                if(!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new IllegalStateException();
+                startForegroundService(new Intent(this,CarMicService.class).putExtra("playAssist",true));
+                startingAssist=true;
+                ui.postDelayed(()->startingAssist=false,1500);
+            }catch(RuntimeException e){
+                showState("Microfone indisponível. Confira as notificações e permissões.");
+            }
+        }
+        sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
+    }
+    private void finishPlayPermission(){
+        if(!resumed||!resumePlay)return;
+        resumePlay=false;
+        if(allowed())playAssisted();
+        else{
+            getPreferences(MODE_PRIVATE).edit().putBoolean(ASSIST,false).apply();
+            sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
+            showState("Sem permissão. Segure Tocar para configurar o microfone.");
+        }
     }
     private void sendMedia(AutoCarMediaKeys.Command command,String label){
         if(!systemMedia.isChecked()){
@@ -615,22 +695,25 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         timer.setProgress(on?CarMicService.secondsLeft:0);
         if(displayed!=null&&displayed==on)return;
         displayed=on;
-        if(on)focus.setChecked(CarMicService.usingFocus);
+        if(on&&!CarMicService.assisted)focus.setChecked(CarMicService.usingFocus);
         focus.setEnabled(!on);
         recorder.setEnabled(!on);recorder.setAlpha(on?.45f:1f);
         recorder.setText(on?"Desligue o teste para abrir o Gravador":"Abrir Gravador do POCO  ›");
 
 
         status.setTextColor(on?GREEN:WHITE);
-        status.setText(on?"Teste em andamento":"Microfone desligado");
+        status.setText(on?(CarMicService.assisted?"Microfone ligado com Tocar":"Teste em andamento"):"Microfone desligado");
         toggle.setText(on?"Desligar teste":"Ligar teste de som");
         SoundTestGlass.power(toggle,on);
     }
-    @Override protected void onResume(){super.onResume();refreshPlayerShortcuts();refreshVolume();refresh.run();}
+    @Override protected void onResume(){super.onResume();resumed=true;refreshPlayerShortcuts();refreshVolume();refresh.run();finishPlayPermission();}
     @Override protected void onSaveInstanceState(Bundle out){if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);super.onSaveInstanceState(out);}
-    @Override protected void onPause(){transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onPause(){resumed=false;transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();if(extraGain.active()||gainPending)stopExtraGain("Ganho extra encerrado ao sair da tela.");ui.removeCallbacks(refresh);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==REQUEST_PLAY_MIC&&pendingPermission){
+            pendingPermission=false;resumePlay=true;finishPlayPermission();return;
+        }
         if(code==81)showState(allowed()?"Toque em Ligar teste de som para iniciar.":"Autorize microfone e notificações para testar.");
     }
     private boolean allowed(){
