@@ -17,11 +17,11 @@ final class NxGlass {
     }
     static GradientDrawable surface(Context c,int theme,boolean bright,int radius){
         int base=GuardianPanel.base(theme),accent=GuardianPanel.accent(theme);
-        int top=blend(base,accent,bright?.33f:.25f);
-        int middle=blend(base,accent,bright?.22f:.10f);
-        int bottom=blend(base,accent,bright?.30f:.18f);
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{top,middle,bottom});
-        g.setCornerRadius(dp(c,radius));g.setStroke(dp(c,1),blend(accent,Color.WHITE,.18f));
+        int top=blend(base,accent,bright?.50f:.38f);
+        int middle=blend(base,accent,bright?.12f:.05f);
+        int bottom=blend(base,accent,bright?.48f:.27f);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,middle,bottom});
+        g.setCornerRadius(dp(c,radius));g.setStroke(dp(c,1),blend(accent,Color.WHITE,.34f));
         return g;
     }
     static RippleDrawable button(Context c,int theme,int radius){
@@ -53,6 +53,8 @@ final class NxGlass {
             @Override public int getOpacity(){return PixelFormat.OPAQUE;}
         };
     }
+    static int heroArt(int theme){return new int[]{R.drawable.nx_hero_esmeralda,R.drawable.nx_hero_titanium,R.drawable.nx_hero_aurora}[theme];}
+    static int accessArt(int theme){return new int[]{R.drawable.nx_access_esmeralda,R.drawable.nx_access_titanium,R.drawable.nx_access_aurora}[theme];}
     static int carArt(int theme){
         return new int[]{R.drawable.nx_car_esmeralda,R.drawable.nx_car_titanium,R.drawable.nx_car_aurora}[theme];
     }

@@ -55,7 +55,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-nx-0.22.30-apk
+          name: guardian-nx-0.22.31-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   publish:
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: guardian-nx-0.22.30-apk
+          name: guardian-nx-0.22.31-apk
           path: verified
       - name: Publish verified NX Glass APK as experimental
         shell: bash
@@ -81,11 +81,11 @@ jobs:
           set -euo pipefail
           cd verified
           echo "$EXPECTED_SHA  app-debug.apk" | sha256sum -c -
-          mv app-debug.apk Android-Guardian-0.22.30-dev-NX-Glass.apk
-          sha256sum Android-Guardian-0.22.30-dev-NX-Glass.apk > Android-Guardian-0.22.30-dev-NX-Glass.apk.sha256
-          tag=guardian-nx-0.22.30-dev
+          mv app-debug.apk Android-Guardian-0.22.31-dev-NX-Glass.apk
+          sha256sum Android-Guardian-0.22.31-dev-NX-Glass.apk > Android-Guardian-0.22.31-dev-NX-Glass.apk.sha256
+          tag=guardian-nx-0.22.31-dev
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite."
             exit 0
           fi
-          gh release create "$tag" Android-Guardian-0.22.30-dev-NX-Glass.apk Android-Guardian-0.22.30-dev-NX-Glass.apk.sha256 --target "$GITHUB_SHA" --title 'Android Guardian 0.22.30-dev NX Glass 2027 — teste' --notes 'Esmeralda NX, Titanium Blue NX, Aurora NX. Interface interna do AutoCAR preservada. Instalação separada autocar90; testes físicos pendentes. Não execute dois monitores simultaneamente.' --prerelease --latest=false
+          gh release create "$tag" Android-Guardian-0.22.31-dev-NX-Glass.apk Android-Guardian-0.22.31-dev-NX-Glass.apk.sha256 --target "$GITHUB_SHA" --title 'Android Guardian 0.22.31-dev NX Glass 2027 — teste' --notes 'Esmeralda NX, Titanium Blue NX, Aurora NX com escudo 3D e cabeçalho aprovado. Interface interna do AutoCAR preservada. Instalação separada autocar91; testes físicos pendentes. Não execute dois monitores simultaneamente.' --prerelease --latest=false

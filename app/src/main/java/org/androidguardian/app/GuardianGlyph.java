@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Original scalable monochrome UI icons; they remain crisp at Android text/display sizes. */
 final class GuardianGlyph extends Drawable {
-    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD, MEDIA_PREVIOUS, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT }
+    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD, MEDIA_PREVIOUS, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, NX_SHIELD, NX_BELL, NX_PROFILE, NX_GEAR }
     private final Kind kind;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int color;
@@ -34,6 +34,15 @@ final class GuardianGlyph extends Drawable {
             case SHIELD: {
                 Path q=new Path();q.moveTo(12,2);q.lineTo(21,5);q.lineTo(21,11);q.cubicTo(21,16,17,20,12,22);q.cubicTo(7,20,3,16,3,11);q.lineTo(3,5);q.close();
                 p.setStyle(Paint.Style.FILL);c.drawPath(q,p);break;}
+            case NX_SHIELD: {
+                Path q=new Path();q.moveTo(12,2);q.lineTo(21,5);q.lineTo(21,11);q.cubicTo(21,16,17,20,12,22);q.cubicTo(7,20,3,16,3,11);q.lineTo(3,5);q.close();c.drawPath(q,p);break;}
+            case NX_BELL: {
+                Path q=new Path();q.moveTo(4,17);q.lineTo(6,14);q.lineTo(6,9);q.cubicTo(6,2,18,2,18,9);q.lineTo(18,14);q.lineTo(20,17);q.close();c.drawPath(q,p);
+                c.drawArc(10,17,14,22,0,180,false,p);c.drawLine(12,2,12,4,p);break;}
+            case NX_PROFILE:
+                c.drawCircle(12,12,10,p);c.drawCircle(12,9,3,p);c.drawArc(5,13,19,23,195,150,false,p);break;
+            case NX_GEAR:
+                Path gear=new Path();for(int i=0;i<40;i++){double a=-Math.PI/2+i*Math.PI/20;float r=i%5==0||i%5==4?8:10;float x=12+(float)Math.cos(a)*r,y=12+(float)Math.sin(a)*r;if(i==0)gear.moveTo(x,y);else gear.lineTo(x,y);}gear.close();c.drawPath(gear,p);c.drawCircle(12,12,3.6f,p);break;
             case SEARCH:
                 c.drawCircle(10,10,6.4f,p);c.drawLine(15,15,21,21,p);break;
             case GLOBE:

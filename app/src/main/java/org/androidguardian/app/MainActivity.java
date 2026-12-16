@@ -736,8 +736,8 @@ public class MainActivity extends Activity {
    });
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
-   l.setPadding(dp(14),dp(2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
-   if(!glassTheme||page!=GuardianNavigation.Screen.HOME)header(root);
+   l.setPadding(dp(glassTheme?10:14),dp(2),dp(glassTheme?10:14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
+   if(glassTheme&&page==GuardianNavigation.Screen.HOME)renderNxHeader(root);else header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    renderFooter(root);
    setContentView(root);root.requestApplyInsets();
@@ -773,12 +773,12 @@ public class MainActivity extends Activity {
  }
  private Button navButton(String title,GuardianGlyph.Kind kind,boolean active,Runnable run){
    Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(11);b.setMaxLines(2);
-   b.setContentDescription(title);b.setSelected(active);b.setTextColor(active?GREEN:SUB);b.setGravity(Gravity.CENTER);
+   b.setContentDescription(title);b.setSelected(active);b.setTextColor(glassTheme?FG:active?GREEN:SUB);b.setGravity(Gravity.CENTER);
    b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setIncludeFontPadding(false);
-   b.setCompoundDrawables(null,glyph(kind,active?GREEN:SUB,23),null,null);
+   b.setCompoundDrawables(null,glyph(kind,active?GREEN:glassTheme?FG:SUB,23),null,null);
    b.setCompoundDrawablePadding(dp(3));b.setPadding(dp(1),dp(6),dp(1),dp(5));
    b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),
-       active?dockGlass(true,12):null,new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+       active?dockGlass(true,glassTheme?20:12):null,new android.graphics.drawable.ColorDrawable(Color.WHITE)));
    b.setOnClickListener(v->run.run());return b;
  }
  private void renderFooter(LinearLayout root){
@@ -790,10 +790,11 @@ public class MainActivity extends Activity {
    String[] titles={text("Início","Home","Inicio"),text("Acessibilidade","Accessibility","Accesibilidad"),"AutoCAR"};
    GuardianGlyph.Kind[] icons={GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.LOCK,GuardianGlyph.Kind.CHART};
    Runnable[] actions={()->navigate(GuardianNavigation.Screen.HOME),()->navigate(GuardianNavigation.Screen.WATCH),this::openAutoCar};
+   if(glassTheme){titles=new String[]{text("Início","Home","Inicio"),"Apps",text("Ajustes","Settings","Ajustes")};icons=new GuardianGlyph.Kind[]{GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.NX_GEAR};actions=new Runnable[]{()->navigate(GuardianNavigation.Screen.HOME),this::showAccessibilityCatalog,this::openNxSettings};}
    int fontWidth=Math.round(54*getResources().getConfiguration().fontScale);
    boolean compact=getResources().getConfiguration().screenWidthDp<fontWidth*3+28;
    for(int i=0;i<titles.length;i++){
-     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH;
+     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||!glassTheme&&i==1&&page==GuardianNavigation.Screen.WATCH;
      Button b=navButton(titles[i],icons[i],active,actions[i]);
      row.addView(b,compact?new LinearLayout.LayoutParams(dp(Math.max(54,fontWidth)),-2):new LinearLayout.LayoutParams(0,-2,1));
    }
@@ -958,59 +959,86 @@ public class MainActivity extends Activity {
         if(i==0)chooseAppearance();else if(i==1)chooseLanguage();else showAbout();
       }).setNegativeButton("Fechar",null).show();
  }
- private void nxHeading(LinearLayout card,GuardianGlyph.Kind kind,String title,String sub){
-   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-   ImageView icon=new ImageView(this);icon.setImageDrawable(new GuardianGlyph(kind,Color.WHITE));
-   icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-   icon.setPadding(dp(12),dp(12),dp(12),dp(12));icon.setBackground(NxGlass.surface(this,nxTheme,true,15));
-   row.addView(icon,new LinearLayout.LayoutParams(dp(52),dp(52)));
-   LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(12),0,0,0);
-   label(words,title,23,FG,true,Gravity.START);
-   label(words,sub,14,SUB,false,Gravity.START);
-   row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+ private Button nxIconButton(GuardianGlyph.Kind kind,String description,Runnable action){
+   Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
+   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
+   b.setPadding(0,0,0,0);b.setGravity(Gravity.CENTER);
+   b.setCompoundDrawables(null,glyph(kind,FG,25),null,null);
+   b.setContentDescription(description);b.setOnClickListener(v->action.run());return b;
  }
- private Button nxButton(LinearLayout parent,String title,Runnable action){
-   Button b=new Button(this);b.setAllCaps(false);b.setText(title);b.setTextColor(FG);b.setTextSize(16);
-   b.setTypeface(Typeface.DEFAULT_BOLD);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));
-   b.setCompoundDrawablesRelative(null,null,glyph(GuardianGlyph.Kind.FORWARD,FG,20),null);
-   b.setBackgroundTintList(null);b.setBackground(NxGlass.button(this,nxTheme,15));b.setOnClickListener(v->action.run());
-   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);parent.addView(b,lp);return b;
- }
- private void renderNxHome(LinearLayout l){
-   // Header and content scroll together for font scaling and smaller phones.
+ private void renderNxHeader(LinearLayout root){
    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
-   View balance=new View(this);top.addView(balance,new LinearLayout.LayoutParams(dp(48),dp(48)));
-   ImageView shield=new ImageView(this);shield.setImageResource(R.drawable.guardian_emblem);
-   shield.setColorFilter(GREEN);shield.setScaleType(ImageView.ScaleType.FIT_CENTER);shield.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-   LinearLayout.LayoutParams center=new LinearLayout.LayoutParams(0,dp(62),1);top.addView(shield,center);
-   Button settings=new Button(this);settings.setText("⚙");settings.setTextSize(23);settings.setAllCaps(false);
-   settings.setContentDescription("Configurações e aparência");settings.setTextColor(FG);settings.setPadding(0,0,0,0);
-   settings.setBackgroundTintList(null);settings.setBackground(NxGlass.button(this,nxTheme,14));settings.setOnClickListener(v->openNxSettings());
-   top.addView(settings,new LinearLayout.LayoutParams(dp(48),dp(48)));l.addView(top,new LinearLayout.LayoutParams(-1,-2));
-   label(l,"Android Guardian",26,FG,true,Gravity.CENTER);
-   LinearLayout access=glass(l);NxGlass.glow(access,GREEN,3);
-   nxHeading(access,GuardianGlyph.Kind.EYE,text("Acessibilidade","Accessibility","Accesibilidad"),"Autorizações e serviços");
-   homeStatus=label(access,"",13,SUB,false,Gravity.START);
-   nxButton(access,"Abrir painel",this::showAccessibilityCatalog);
-   nxButton(access,"Monitoramento dos serviços",()->navigate(GuardianNavigation.Screen.WATCH));
-   LinearLayout car=glass(l);NxGlass.glow(car,GREEN,3);
-   nxHeading(car,GuardianGlyph.Kind.CHART,"AutoCAR","Áudio e Volume Booster");
-   ImageView art=new ImageView(this);art.setImageResource(NxGlass.carArt(nxTheme));art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-   art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);art.setAdjustViewBounds(true);art.setMaxHeight(dp(110));
-   LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(5);car.addView(art,ap);
-   nxButton(car,"Abrir AutoCAR",this::openAutoCar);
-   renderShizukuControl(l);
+   top.setPadding(dp(8),dp(4),dp(3),dp(4));
+   top.setBackground(NxGlass.surface(this,nxTheme,true,5));
+   ImageView logo=new ImageView(this);logo.setImageDrawable(new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,GREEN));
+   logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   top.addView(logo,new LinearLayout.LayoutParams(dp(28),dp(28)));
+   TextView title=new TextView(this);title.setText("Android Guardian");title.setTextColor(FG);
+   title.setTextSize(18);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(5),0,0,0);
+   top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+   top.addView(nxIconButton(GuardianGlyph.Kind.NX_BELL,"Histórico de monitoramento",this::showHistory),new LinearLayout.LayoutParams(dp(48),dp(48)));
+   top.addView(nxIconButton(GuardianGlyph.Kind.NX_PROFILE,"Sobre o Guardian",this::showAbout),new LinearLayout.LayoutParams(dp(48),dp(48)));
+   top.addView(nxIconButton(GuardianGlyph.Kind.NX_GEAR,"Configurações e aparência",this::openNxSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));
+   root.addView(top,new LinearLayout.LayoutParams(-1,-2));
+ }
+ private Button nxFeature(LinearLayout parent,int art,int imageWidth,int imageHeight,String title,String sub,Runnable action){
+   Button b=new Button(this);b.setAllCaps(false);b.setTextSize(21);b.setTextColor(FG);
+   b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMinHeight(dp(100));
+   b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setCompoundDrawablePadding(dp(12));
+   android.text.SpannableString words=new android.text.SpannableString(title+"\n"+sub);
+   words.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
+   words.setSpan(new android.text.style.RelativeSizeSpan(.68f),title.length()+1,words.length(),0);
+   words.setSpan(new android.text.style.ForegroundColorSpan(SUB),title.length()+1,words.length(),0);
+   b.setText(words);
+   android.graphics.drawable.Drawable image=getDrawable(art);
+   image.setBounds(0,0,dp(imageWidth),dp(imageHeight));b.setCompoundDrawablesRelative(image,null,null,null);
+   b.setBackgroundTintList(null);b.setBackground(NxGlass.button(this,nxTheme,23));NxGlass.glow(b,GREEN,4);
+   b.setOnClickListener(v->action.run());
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(9);parent.addView(b,p);return b;
+ }
+ private void renderNxConnections(LinearLayout parent){
+   shizukuCard=new LinearLayout(this);shizukuCard.setOrientation(LinearLayout.VERTICAL);shizukuCard.setPadding(dp(8),dp(6),dp(8),dp(6));
+   LinearLayout.LayoutParams block=new LinearLayout.LayoutParams(-1,-2);block.topMargin=dp(10);parent.addView(shizukuCard,block);
+   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+   shizukuCard.addView(row,new LinearLayout.LayoutParams(-1,-2));
+   shizukuToggle=new Switch(this);shizukuToggle.setText("Shizuku");shizukuToggle.setTextColor(FG);shizukuToggle.setTextSize(16);
+   shizukuToggle.setTypeface(Typeface.DEFAULT_BOLD);shizukuToggle.setShowText(false);shizukuToggle.setMinHeight(dp(54));shizukuToggle.setPadding(dp(8),0,dp(8),0);
+   shizukuToggle.setTrackTintList(new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{GREEN,0xff667877}));
+   shizukuToggle.setBackground(NxGlass.surface(this,nxTheme,false,16));
+   row.addView(shizukuToggle,new LinearLayout.LayoutParams(0,-2,1));
+   shizukuToggle.setOnCheckedChangeListener((v,checked)->{if(!updatingShizukuToggle)connectShizuku();});
    if(BuildConfig.DEBUG){
-     // ADB controls remain independent from Shizuku and share its visual surface.
-     offlineToggle=new CheckBox(this);offlineToggle.setText("Modo independente · ADB");
-     offlineToggle.setTextColor(FG);offlineToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
-     offlineToggle.setMinHeight(dp(48));offlineToggle.setSaveEnabled(false);
-     shizukuCard.addView(offlineToggle,-1,-2);
-     offlineStatus=label(shizukuCard,"",13,SUB,false,Gravity.START);
-     offlineStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+     offlineToggle=new CheckBox(this);offlineToggle.setText("ADB");offlineToggle.setTextSize(16);offlineToggle.setTypeface(Typeface.DEFAULT_BOLD);
+     offlineToggle.setTextColor(FG);offlineToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));offlineToggle.setMinHeight(dp(54));offlineToggle.setSaveEnabled(false);
+     offlineToggle.setBackground(NxGlass.surface(this,nxTheme,false,16));
+     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMarginStart(dp(8));row.addView(offlineToggle,p);
      offlineToggle.setOnClickListener(v->setLocalUse(((CheckBox)v).isChecked()));
    }
-   updateMonitorUi();updateShizukuStatus();
+   shizukuBadge=label(shizukuCard,"",12,GREEN,true,Gravity.START);
+   shizukuBadge.setOnClickListener(v->shizukuInformation());shizukuBadge.setFocusable(true);
+   shizukuStatus=label(shizukuCard,"",12,SUB,false,Gravity.START);
+   if(BuildConfig.DEBUG){
+     offlineStatus=label(shizukuCard,"",12,SUB,false,Gravity.START);
+     offlineStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+   }
+   displayedShizukuState=null;updateShizukuStatus();
+ }
+ private void renderNxHome(LinearLayout l){
+   ImageView hero=new ImageView(this);hero.setImageResource(NxGlass.heroArt(nxTheme));
+   hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+   label(l,text("Central de proteção","Protection center","Centro de protección"),28,FG,true,Gravity.CENTER);
+   label(l,text("Monitoramento de acessibilidade","Accessibility monitoring","Monitoreo de accesibilidad"),16,SUB,false,Gravity.CENTER);
+   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
+   nxFeature(l,NxGlass.accessArt(nxTheme),narrow?66:81,narrow?64:79,
+       text("Acessibilidade","Accessibility","Accesibilidad"),text("Monitorar aplicativos","Monitor apps","Monitorear aplicaciones"),this::showAccessibilityCatalog);
+   homeStatus=label(l,"",12,SUB,false,Gravity.CENTER);
+   homeStatus.setMinHeight(dp(48));homeStatus.setGravity(Gravity.CENTER);homeStatus.setFocusable(true);
+   homeStatus.setBackground(NxGlass.button(this,nxTheme,12));homeStatus.setOnClickListener(v->navigate(GuardianNavigation.Screen.WATCH));
+   homeStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+   nxFeature(l,NxGlass.carArt(nxTheme),narrow?88:122,narrow?43:60,"AutoCAR 3D","Volume Booster",this::openAutoCar);
+   renderNxConnections(l);updateMonitorUi();updateShizukuStatus();
  }
  private void showAccessibilityCatalog(){
    startActivity(new Intent(this,AppCatalogActivity.class).putExtra(AppCatalogActivity.EXTRA_ACCESSIBILITY,true));
