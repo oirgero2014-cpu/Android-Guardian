@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 20
     outputs:
       apk_sha: ${{ steps.verify.outputs.sha }}
+      version: ${{ steps.verify.outputs.version }}
+      apk: ${{ steps.verify.outputs.apk }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,17 +69,23 @@ jobs:
           badging=$("$tools/aapt2" dump badging "$apk")
           version=$(sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" <<< "$badging")
           code=$(sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p" <<< "$badging")
-          test -n "$version" && test -n "$code" || exit 1
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev$ && "$code" =~ ^[0-9]+$ ]]
+          grep -F "versionCode $code; versionName '$version'" app/build.gradle
           grep -F "package: name='org.androidguardian.app.autocar$code'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           sha256sum "$apk"
+          name="Android-Guardian-${version}-Volume-Booster.apk"
+          mkdir -p verified
+          cp "$apk" "verified/$name"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "apk=$name" >> "$GITHUB_OUTPUT"
           echo "sha=$(sha256sum "$apk" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
           suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
+          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".BoosterStageTest", ".StereoGainPlanTest", ".AutoCarMediaSessionSelectorTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
               assert any(s.get("name", "").endswith(suffix) and int(s.get("tests")) > int(s.get("skipped", "0")) for s in suites)
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
@@ -87,8 +95,8 @@ jobs:
         run: rm -f app/google-services.json "$RUNNER_TEMP/guardian-trial.jks"
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-nx-0.22.32-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: guardian-${{ steps.verify.outputs.version }}-apk
+          path: verified/${{ steps.verify.outputs.apk }}
           if-no-files-found: error
   publish:
     needs: build
@@ -101,23 +109,24 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: guardian-nx-0.22.32-apk
+          name: guardian-${{ needs.build.outputs.version }}-apk
           path: verified
       - name: Publish verified NX Glass APK as experimental
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APK: ${{ needs.build.outputs.apk }}
           EXPECTED_SHA: ${{ needs.build.outputs.apk_sha }}
         run: |
           set -euo pipefail
           cd verified
-          echo "$EXPECTED_SHA  app-debug.apk" | sha256sum -c -
-          mv app-debug.apk Android-Guardian-0.22.32-dev-NX-Glass.apk
-          sha256sum Android-Guardian-0.22.32-dev-NX-Glass.apk > Android-Guardian-0.22.32-dev-NX-Glass.apk.sha256
-          tag=guardian-nx-0.22.32-dev
+          echo "$EXPECTED_SHA  $APK" | sha256sum -c -
+          sha256sum "$APK" > "$APK.sha256"
+          tag="guardian-nx-$VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite."
             exit 0
           fi
-          gh release create "$tag" Android-Guardian-0.22.32-dev-NX-Glass.apk Android-Guardian-0.22.32-dev-NX-Glass.apk.sha256 --target "$GITHUB_SHA" --title 'Android Guardian 0.22.32-dev NX Glass 2027 — teste' --notes 'Design NX preservado. AutoCAR com painéis informativos de plataformas e compatibilidade; perfil Google local opcional, sem login autenticado ou nuvem. Interface interna do AutoCAR preservada. Instalação separada autocar92; testes físicos pendentes. Não execute dois monitores simultaneamente.' --prerelease --latest=false
+          gh release create "$tag" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --title "Android Guardian $VERSION — teste" --notes 'Versão experimental do Volume Booster. Instalação separada para testes. Não execute dois monitores simultaneamente.' --prerelease --latest=false
