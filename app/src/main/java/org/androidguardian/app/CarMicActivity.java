@@ -113,7 +113,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         status=text(card,"",20,true);status.setAccessibilityLiveRegion(1);
         detail=text(card,"",15,false);detail.setTextColor(0xffc1d4d3);
         timer=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        timer.setMax(300);timer.setProgressTintList(null);timer.setProgressDrawable(new SoundTestGlass.LightBar());
+        timer.setMax(1800);timer.setProgressTintList(null);timer.setProgressDrawable(new SoundTestGlass.LightBar());
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(16));
         bar.setMargins(0,dp(10),0,dp(10));card.addView(timer,bar);
         focus=new CheckBox(this);
@@ -131,7 +131,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running){cancelTestPlayback();stopService(new Intent(this,CarMicService.class));}else startTest();});
 
-        text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
+        text(body,"Teste de som  •  30 minutos",17,true).setTextColor(GREEN);
         text(body,"Escolha uma música no player. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
         text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
         recorder=new Button(this);
