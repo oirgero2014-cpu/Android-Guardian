@@ -209,10 +209,6 @@ public final class GuardianMonitorService extends Service {
         GuardianMonitorService service = runningInstance;
         if (service != null) service.checkWatchedPermissions();
     }
-    static void onSpecialAccessSelectionChanged(){
-        // Extra permission monitoring disabled in Lite.
-    }
-    @android.annotation.SuppressLint("MissingPermission")
     private void checkWatchedPermissions() {
         if (!active || disposed) return;
         java.util.Set<String> configured = null;

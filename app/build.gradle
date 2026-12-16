@@ -1,13 +1,10 @@
 plugins { id 'com.android.application' }
 // Hosted runners generate disposable debug keys. Keep the car trial beside installed builds.
 def autoCarStandalone = providers.gradleProperty('autocarStandalone').getOrElse('false').toBoolean()
-def webId = providers.gradleProperty('GUARDIAN_GOOGLE_WEB_CLIENT_ID').orElse(providers.environmentVariable('GUARDIAN_GOOGLE_WEB_CLIENT_ID')).getOrElse('').trim()
-if (webId && !(webId ==~ /[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com/)) throw new GradleException('Expected a Google OAuth web client ID')
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
-   buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', '"' + webId + '"'
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 88; versionName '0.22.28-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 89; versionName '0.22.29-dev' }
  buildTypes {
   debug {
    applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}" : '.test0204')
@@ -17,7 +14,4 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  }
 }
 dependencies {
- implementation 'androidx.credentials:credentials:1.5.0'
- implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
- implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
  implementation 'dev.rikka.shizuku:api:13.1.5'; implementation 'dev.rikka.shizuku:provider:13.1.5'; testImplementation 'junit:junit:4.13.2' }

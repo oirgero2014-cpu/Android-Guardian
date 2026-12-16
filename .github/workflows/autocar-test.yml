@@ -50,6 +50,6 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-lite-0.22.28-apk
+          name: guardian-lite-0.22.29-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

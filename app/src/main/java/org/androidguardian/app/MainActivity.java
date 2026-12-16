@@ -36,8 +36,8 @@ public class MainActivity extends Activity {
  private int DARK=0xff08130f, GLASS=0xff142a22, BORDER=0xff355d49, FG=Color.WHITE;
  private int errorColor(){return lightUi?0xffa52132:0xfffca5a5;}
  private int attentionColor(){return lightUi?0xff855400:0xfffbbf24;}
- private boolean lightUi,violetUi,blackUi,toolsExpanded;
- private LiquidHome liquid;
+ private boolean lightUi,violetUi,blackUi;
+ private boolean glassTheme;
  private GuardianCopy.Lang language;
  private String text(String pt,String en,String es){return language.t(pt,en,es);}
  private void loadAppearance(){
@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
      prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
    }
    int themeIndex=GuardianPanel.index(style);
-   liquid=themeIndex<0?null:new LiquidHome(this,themeIndex);
+   glassTheme=themeIndex>=0;
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
    DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
    GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
@@ -58,9 +58,10 @@ public class MainActivity extends Activity {
    FG=lightUi?0xff11261c:Color.WHITE;
    SUB=lightUi?0xff40594b:style==1?0xffb9c4cc:0xffbacbc4;
    BLUE=lightUi?0xff235e9f:0xff8fc5ff;
-   if(liquid!=null){
-     DARK=liquid.base;GREEN=liquid.accent;GLASS=0xff172534;
-     BORDER=liquid.accent;SUB=0xffd4dfec;
+   if(glassTheme){
+     DARK=new int[]{0xff00170f,0xff031327,0xff100921}[themeIndex];
+     GREEN=new int[]{0xff6bffb2,0xff72dcff,0xffd4afff}[themeIndex];GLASS=0xff172534;
+     BORDER=GREEN;SUB=0xffd4dfec;
    }
    if(blackUi){
      DARK=GuardianBlack.BASE;GLASS=GuardianBlack.CARD;BORDER=GuardianBlack.EDGE;
@@ -75,9 +76,6 @@ public class MainActivity extends Activity {
  private CheckBox offlineToggle;
  private boolean testingLocal;
  private boolean localManualPending;
- private DeviceOverview overview;
- private GuardianReview protection;
- private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.PROTECTION&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
  private boolean backRegistered;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
@@ -85,7 +83,6 @@ public class MainActivity extends Activity {
  private final ExecutorService localWorker=Executors.newSingleThreadExecutor();
  private WatchSnapshot advanced;
  private boolean pending, bound, destroyed, permissionRequestPending;
- private boolean quickLoading;
  private TextView shizukuStatus,shizukuBadge;
  private LinearLayout shizukuCard;
  private Switch shizukuToggle;
@@ -178,11 +175,9 @@ public class MainActivity extends Activity {
    if(OPEN_WATCH.equals(intent.getAction())){intent.setAction(null);navigate(GuardianNavigation.Screen.WATCH);}
    if(OPEN_AUDIO.equals(intent.getAction())){intent.setAction(null);openAudioRequested=true;page=GuardianNavigation.Screen.HOME;}
  }
- @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";if(page!=GuardianNavigation.Screen.PROTECTION||protection==null)render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);handler.removeCallbacks(overviewUi);handler.postDelayed(overviewUi,3000L);if(openAudioRequested){openAudioRequested=false;openAutoCar();}}
- @Override public void onPause(){handler.removeCallbacks(monitorUi);handler.removeCallbacks(overviewUi);super.onPause();}
+ @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);if(openAudioRequested){openAudioRequested=false;openAutoCar();}}
+ @Override public void onPause(){handler.removeCallbacks(monitorUi);super.onPause();}
  @Override public void onDestroy(){
-   if(guardianAccount!=null)guardianAccount.close();
-   if(protection!=null)protection.close();
    destroyed=true;generation++;pending=false;permissionRequestPending=false;connectPermissionPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
    Shizuku.removeRequestPermissionResultListener(permissionListener);
@@ -517,9 +512,8 @@ public class MainActivity extends Activity {
  private void render(){
    if(destroyed)return;
    int previous=scroll==null?0:scroll.getScrollY();
-   if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
-   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
    if(GuardianNavigation.handlesBack(page) && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -731,8 +725,7 @@ public class MainActivity extends Activity {
  }
  private LinearLayout surface(){
    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-   boolean themedHome=false; // Lite uses the selected glass palette with two modules.
-   if(liquid!=null||blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+   if(glassTheme||blackUi)root.setBackgroundColor(DARK);else root.setBackground(violetUi?GuardianStyle.violetBackdrop():new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
        lightUi?new int[]{0xfffafffc,DARK,0xffdcece2}:DARK==0xff080b0c?new int[]{0xff1c2227,0xff151b1f,0xff12171c}:new int[]{0xff24312e,DARK,0xff111a18}));
    root.setOnApplyWindowInsetsListener((v,insets)->{
      int mask=WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout();
@@ -743,13 +736,9 @@ public class MainActivity extends Activity {
    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
    l.setPadding(dp(14),dp(2),dp(14),dp(12));scroll.addView(l,new ScrollView.LayoutParams(-1,-2));
-   if(themedHome){
-     l.setPadding(0,0,0,dp(14));
-     liquid.header(root,this::chooseAppearance,this::showGuardianNotifications,this::showGuardianAccount,this::showGuardianSettings);
-   }else header(root);
+   header(root);
    root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-   if(themedHome)liquid.footer(root,()->scroll.smoothScrollTo(0,0),this::showProtection,this::showInventory,this::showGuardianSettings);
-   else renderFooter(root);
+   renderFooter(root);
    setContentView(root);root.requestApplyInsets();
    android.view.WindowInsetsController controller=getWindow().getInsetsController();
    if(controller!=null){
@@ -866,50 +855,6 @@ public class MainActivity extends Activity {
  private void renderProtection(LinearLayout l){
    renderHome(l);
  }
- private void openDataUsage(){
-   try{startActivity(new Intent(Settings.ACTION_DATA_USAGE_SETTINGS));}
-   catch(RuntimeException e){Toast.makeText(this,"Uso de dados indisponível neste aparelho.",Toast.LENGTH_LONG).show();}
- }
- private void showSafetyGuide(){
-   GuardianSafety.Operation[] operations=GuardianSafety.Operation.values();
-   String[] labels=new String[operations.length];
-   for(int i=0;i<labels.length;i++)labels[i]=GuardianSafety.label(operations[i].level)+" · "+operations[i].title;
-   new AlertDialog.Builder(this).setTitle("Guia Guardian · orientações locais")
-       .setItems(labels,(d,n)->GuardianSafetyDialog.explain(this,operations[n])).setNegativeButton("Fechar",null).show();
- }
- private void showDeviceDiagnostics(){startActivity(new Intent(this,DeviceDiagnosticsActivity.class));}
- private void showDuplicates(){startActivity(new Intent(this,DuplicateFilesActivity.class));}
- private void showCleaner(){startActivity(new Intent(this,GuardianCleanerActivity.class));}
- private void showApkAnalysis(){startActivity(new Intent(this,GuardianApkActivity.class));}
- private void showHelp(){startActivity(new Intent(this,GuardianHelpActivity.class));}
- private void showSearch(){
-   final String[] titles={"Acessibilidade · Guardian Watch","Permissões especiais · Guardian Shield","Bateria · Guardian Battery",
-       "Aplicativos · Guardian Manager","Android Auto · Áudio","Arquivos duplicados · fotos e documentos",
-       "Guia de segurança","Forçar parada · Bateria","Limpar cache ou dados · Apps","Guardian Cleaner · limpeza e resíduos","Análise de APK · antivírus em desenvolvimento","Assistente Guardian · ajuda local","Diagnóstico do aparelho · sensores e tela","AutoCar · Guardian Audio"};
-   final Runnable[] actions={()->navigate(GuardianNavigation.Screen.WATCH),this::showShield,this::showBattery,
-       this::showInventory,this::showAudio,this::showDuplicates,this::showSafetyGuide,this::showBattery,this::showInventory,this::showCleaner,this::showApkAnalysis,this::showHelp,this::showDeviceDiagnostics,this::openAutoCar};
-   LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(16),dp(8),dp(16),dp(10));
-   EditText query=new EditText(this);query.setSingleLine(true);query.setHint(text("Pesquisar função ou aplicativo","Search feature or app","Buscar función o aplicación"));layout.addView(query);
-   ListView list=new ListView(this);layout.addView(list,new LinearLayout.LayoutParams(-1,dp(260)));
-   Button apps=new Button(this);apps.setAllCaps(false);apps.setText(text("Buscar no catálogo de aplicativos","Search installed apps","Buscar aplicaciones instaladas"));layout.addView(apps);
-   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(text("Pesquisa Guardian","Guardian search","Búsqueda Guardian")).setView(layout).setNegativeButton(text("Fechar","Close","Cerrar"),null).create();
-   java.util.ArrayList<Integer> visible=new java.util.ArrayList<>();
-   ArrayAdapter<String> matches=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>());
-   list.setAdapter(matches);
-   Runnable refresh=()->{
-     visible.clear();matches.clear();String q=query.getText().toString();
-     for(int i=0;i<titles.length;i++)if(QuickAccessModel.matches(titles[i],"",q)){visible.add(i);matches.add(titles[i]);}
-     matches.notifyDataSetChanged();
-   };
-   query.addTextChangedListener(new android.text.TextWatcher(){
-     public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-     public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
-     public void afterTextChanged(android.text.Editable e){}
-   });
-   list.setOnItemClickListener((p,v,i,id)->{int index=visible.get(i);dialog.dismiss();actions[index].run();});
-   apps.setOnClickListener(v->{String q=query.getText().toString();dialog.dismiss();startActivity(new Intent(this,AppCatalogActivity.class).putExtra(AppCatalogActivity.EXTRA_QUERY,q));});
-   refresh.run();dialog.show();
- }
  private TextView label(LinearLayout l,String text,int size,int color,boolean bold,int gravity){
    TextView t=new TextView(this);t.setText(text);t.setTextColor(color);t.setTextSize(size);
    t.setGravity(gravity);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
@@ -979,87 +924,6 @@ public class MainActivity extends Activity {
    shortcut.setOnClickListener(v->openAutoCar());
    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);parent.addView(shortcut,params);
  }
- private void renderGuardianHeader(LinearLayout parent){
-   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-   TextView heading=new TextView(this);heading.setText("Android Guardian");heading.setTextSize(19);heading.setTextColor(FG);heading.setTypeface(Typeface.DEFAULT_BOLD);
-   row.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-   guardianHeaderButton(row,"🔔","Notificações e histórico",this::showGuardianNotifications);
-   guardianHeaderButton(row,"👤","Conta e backup",this::showGuardianAccount);
-   guardianHeaderButton(row,"⚙","Configurações",this::showGuardianSettings);
-   parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
- }
- private void guardianHeaderButton(LinearLayout row,String glyph,String description,Runnable run){
-   Button b=new Button(this);b.setAllCaps(false);b.setText(glyph);b.setTextSize(22);b.setTextColor(GREEN);
-   b.setContentDescription(description);b.setPadding(0,0,0,0);b.setMinWidth(0);b.setMinimumWidth(0);
-   b.setBackground(glassBackground(false));
-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.setMargins(dp(3),0,0,0);row.addView(b,p);
-   b.setOnClickListener(v->run.run());
- }
- private void showGuardianNotifications(){
-   new AlertDialog.Builder(this).setTitle("Central de notificações")
-     .setItems(new String[]{"Histórico local de diagnósticos","Abrir Guardian Watch","Configurações de notificações do Android"},(d,n)->{
-       if(n==0)showHistory();
-       else if(n==1)navigate(GuardianNavigation.Screen.WATCH);
-       else try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
-       catch(RuntimeException e){Toast.makeText(this,"Configurações indisponíveis.",Toast.LENGTH_SHORT).show();}
-     }).setNegativeButton("Fechar",null).show();
- }
- private GuardianAccount guardianAccount;
- private GuardianAccount accountPanel(){
-   if(guardianAccount==null)guardianAccount=new GuardianAccount(this);
-   return guardianAccount;
- }
- private void showGuardianAccount(){accountPanel().show();}
- @Override protected void onActivityResult(int request,int result,Intent data){
-   super.onActivityResult(request,result,data);
-   if(request==GuardianAccount.PICK)accountPanel().result(result,data);
- }
- private void showGuardianSettings(){
-   new AlertDialog.Builder(this).setTitle("Configurações do Guardian")
-     .setItems(new String[]{"Aparência","Idioma","Notificações","Conta e backup","Orientações de segurança","Sobre o aplicativo","Informações · Android e iPhone"},(d,n)->{
-       switch(n){case 0:chooseAppearance();break;case 1:chooseLanguage();break;case 2:showGuardianNotifications();break;case 3:showGuardianAccount();break;case 4:showSafetyGuide();break;case 5:showAbout();break;case 6:diagnosticInfo();break;}
-     }).setNegativeButton("Fechar",null).show();
- }
- private android.graphics.drawable.GradientDrawable dashboardSurface(boolean primary){
-   if(blackUi)return primary?panel(0xffa5ffdc,GREEN,0xffc7ffea,16):blackPanel(false,16);
-   android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,primary?new int[]{0xff327d68,0xff164638}:new int[]{0xff344d54,0xff20383e});
-   d.setCornerRadius(dp(16));d.setStroke(dp(1),primary?0xff83e6bd:0xff628b89);return d;
- }
- private void renderApprovedDashboard(LinearLayout parent){
-   LinearLayout hero=glass(parent);
-   hero.setBackground(dashboardSurface(false));
-   View shield=new GuardianShieldView(this,violetUi,blackUi,
-       text("Pausar animação do escudo","Pause shield animation","Pausar animación del escudo"),
-       text("Retomar animação do escudo","Resume shield animation","Reanudar animación del escudo"));
-   hero.addView(shield,new LinearLayout.LayoutParams(-1,dp(blackUi?166:205)));
-   label(hero,"Central de proteção",23,Color.WHITE,true,Gravity.CENTER);
-   label(hero,"Monitoramento inteligente do dispositivo",14,0xffb4c9cc,false,Gravity.CENTER);
-   action(hero,"▶  Executar diagnóstico",true,this::showProtection).setBackground(dashboardSurface(true));
-   String[] names={"Bateria","Segurança","Acessibilidade","Limpeza","Aplicativos","Áudio"};
-   String[] subtitles={"Consumo inteligente","Verificação de riscos","Proteção dos serviços","Arquivos e resíduos","Gerenciamento","Volume e diagnóstico"};
-   GuardianGlyph.Kind[] symbols={GuardianGlyph.Kind.BATTERY,GuardianGlyph.Kind.SHIELD,
-       GuardianGlyph.Kind.EYE,GuardianGlyph.Kind.BRUSH,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.CHART};
-   String[] glyphs={"▰","⛨","☝","✧","▦","≋"};
-   Runnable[] runs={this::showBattery,this::showShield,this::showAccessibilityCatalog,this::showCleaner,this::showInventory,this::showAudio};
-   int columns=blackUi?2:3;
-   if(getResources().getConfiguration().fontScale>1.2f||getResources().getConfiguration().screenWidthDp<350)columns=2;
-   for(int i=0;i<names.length;i+=columns){
-     LinearLayout row=new LinearLayout(this);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
-     for(int j=i;j<Math.min(i+columns,names.length);j++){
-       final Runnable run=runs[j];LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(3),dp(10),dp(3),dp(10));tile.setMinimumHeight(dp(96));tile.setBackground(dashboardSurface(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(tile,lp);
-       if(blackUi){
-         tile.setBackground(new android.graphics.drawable.RippleDrawable(
-             android.content.res.ColorStateList.valueOf(0x3362f3a3),blackPanel(false,16),null));
-         ImageView symbol=new ImageView(this);
-         symbol.setImageDrawable(glyph(symbols[j],GREEN,26));
-         symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-         tile.addView(symbol,new LinearLayout.LayoutParams(dp(28),dp(28)));
-       }else label(tile,glyphs[j],27,0xff8cf5bd,true,Gravity.CENTER);
-       label(tile,names[j],14,Color.WHITE,true,Gravity.CENTER);
-       label(tile,subtitles[j],blackUi?12:11,blackUi?SUB:0xffb4c9cc,false,Gravity.CENTER);tile.setContentDescription(names[j]+", "+subtitles[j]);tile.setFocusable(true);tile.setOnClickListener(v->run.run());
-     }
-   }
- }
  private void renderHome(LinearLayout l){
    LinearLayout access=glass(l);
    label(access,"Acessibilidade",23,FG,true,Gravity.START);
@@ -1083,152 +947,6 @@ public class MainActivity extends Activity {
    }
    updateMonitorUi();
    updateShizukuStatus();
- }
- private void renderDeviceCenter(LinearLayout l){
-   action(l,text("Acesso","Access","Acceso"),false,()->navigate(GuardianNavigation.Screen.WATCH));
-   action(l,text("Pesquisa","Search","Buscar"),false,this::showSearch);
-   action(l,"Guardian IA · Orientações locais",false,this::showHelp);
-   renderShizukuControl(l);
-   if(BuildConfig.DEBUG){
-     LinearLayout offline=glass(l);
-     offlineToggle=new CheckBox(this);
-     offlineToggle.setText("Usar diagnóstico sem Shizuku");
-     offlineToggle.setTextSize(17);
-     offlineToggle.setTextColor(FG);
-     offlineToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
-     offlineToggle.setMinHeight(dp(48));
-     offlineToggle.setSaveEnabled(false);
-     offline.addView(offlineToggle,-1,-2);
-     offlineStatus=label(offline,"",13,SUB,false,Gravity.START);
-     offlineStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-     offlineToggle.setOnClickListener(v->setLocalUse(((CheckBox)v).isChecked()));
-   }
-   LinearLayout dashboard=l;
-   if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
-   LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
-   overview=new DeviceOverview(this,dashboard,language,lightUi,blackUi||DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,()->{
-     toolsExpanded=true;extras.setVisibility(View.VISIBLE);
-     extras.post(()->{if(page==GuardianNavigation.Screen.PROTECTION&&scroll!=null)scroll.smoothScrollTo(0,extras.getTop());});
-   });
-   dashboard.addView(extras,new LinearLayout.LayoutParams(-1,-2));
-   extras.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);
-   action(extras,text("Fechar ferramentas","Close tools","Cerrar herramientas"),false,()->{toolsExpanded=false;extras.setVisibility(View.GONE);});
-   l=extras;
-   module(l,"Diagnóstico do aparelho","Tela, sensores e recursos detectados","DEV",this::showDeviceDiagnostics);
-   Button car=action(l,"AutoCar · Guardian Audio   ›",false,this::openAutoCar);
-   android.graphics.drawable.Drawable autoIcon=getDrawable(R.drawable.guardian_car);
-   autoIcon.setBounds(0,0,dp(84),dp(42));
-   car.setCompoundDrawablesRelative(autoIcon,null,null,null);
-   car.setCompoundDrawablePadding(dp(8));
-   car.setBackground(glassBackground(false));
-   infoButton(l,GuardianSafety.Operation.AUDIO);
-   LinearLayout status=glass(l);
-   label(status,"Guardian Watch",22,FG,true,Gravity.START);
-   homeStatus=label(status,"",15,SUB,false,Gravity.START);
-   label(status,"Acompanhe acessibilidade e permissões especiais escolhidas. Monitor ativo não significa proteção confirmada.",14,SUB,false,Gravity.START);
-   action(status,"Abrir Watch  ›",true,()->navigate(GuardianNavigation.Screen.WATCH));
-   infoButton(status,GuardianSafety.Operation.WATCH);
-   renderQuickAccess(l);
-   label(l,"Ferramentas",20,FG,true,Gravity.START);
-   module(l,"Guardian Battery","Consumo por aplicativo, seleção e leituras de bateria","BAT",this::showBattery);
-   module(l,"Guardian Shield","Permissões especiais · diagnóstico inicial","SHD",this::showShield);
-   module(l,"Vigilância de permissões","Notificações e administradores do dispositivo","ACE",()->startActivity(new Intent(this,SpecialAccessActivity.class)));
-   module(l,"Guardian Recovery","Revisão de falhas e recuperação assistida","REC",()->{
-     filter=2;navigate(GuardianNavigation.Screen.WATCH);requestDiagnostic();
-   });
-   module(l,"Guardian Manager","Painel de aplicativos, filtros e seleção","APP",this::showInventory);
-   module(l,"Autorizações de acessibilidade","Serviços instalados · ativar e desativar","ACE",this::showAccessibilityCatalog);
-   module(l,"Diagnóstico de áudio","Android Auto · Rota e comparação de estados","AUD",this::showAudio);
-   gap(l,6);
-   module(l,"Arquivos duplicados","Comparar fotos e documentos selecionados","DUP",this::showDuplicates);
-   module(l,"Assistente Guardian","Pesquisar orientações locais sobre benefícios e riscos","GUI",this::showHelp);
-   label(l,"Em desenvolvimento",17,SUB,true,Gravity.START);
-   upcoming(l,"Motor antivírus","IA generativa","Tradução integral");
-   action(l,"Sobre o aplicativo",false,this::showAbout);
-   action(l,"Escolher painel inicial",false,this::chooseAppearance);
-   updateMonitorUi();
- }
- private void renderQuickAccess(LinearLayout l){
-   LinearLayout card=glass(l);
-   label(card,"Acessos rápidos",20,FG,true,Gravity.START);
-   java.util.List<QuickAccess.Entry> entries=QuickAccess.saved(this);
-   label(card,entries.isEmpty()?"Escolha os aplicativos que você usa com frequência.":entries.size()+" atalhos salvos neste aparelho.",14,SUB,false,Gravity.START);
-   for(int i=0;i<Math.min(entries.size(),4);i++){
-     QuickAccess.Entry entry=entries.get(i);
-     LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-     Button open=new Button(this);open.setAllCaps(false);open.setText(entry.name);
-     open.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);open.setTextColor(FG);
-     try{android.graphics.drawable.Drawable icon=getPackageManager().getApplicationIcon(entry.pkg);
-       icon.setBounds(0,0,dp(32),dp(32));open.setCompoundDrawables(icon,null,null,null);open.setCompoundDrawablePadding(dp(8));
-     }catch(PackageManager.NameNotFoundException | RuntimeException ignored){}
-     open.setOnClickListener(v->QuickAccess.launch(this,entry.pkg));
-     row.addView(open,new LinearLayout.LayoutParams(0,dp(58),1));
-     Button remove=new Button(this);remove.setText("×");remove.setContentDescription("Remover atalho de "+entry.name);
-     remove.setOnClickListener(v->{if(QuickAccess.remove(this,entry.pkg))render();else Toast.makeText(this,"Não foi possível remover.",Toast.LENGTH_SHORT).show();});
-     row.addView(remove,new LinearLayout.LayoutParams(dp(52),dp(58)));card.addView(row);
-   }
-   if(entries.size()>4)action(card,"Ver todos os atalhos",false,()->QuickAccess.showAll(this,this::selectQuickApps));
-   action(card,entries.isEmpty()?"Selecionar aplicativos":"Editar atalhos",true,this::selectQuickApps);
- }
- private void selectQuickApps(){
-   if(quickLoading)return;
-   quickLoading=true;
-   Toast.makeText(this,"Carregando aplicativos disponíveis…",Toast.LENGTH_SHORT).show();
-   worker.execute(()->{
-     java.util.List<QuickAccess.Entry> apps;
-     try{apps=QuickAccess.available(this);}catch(RuntimeException e){apps=null;}
-     final java.util.List<QuickAccess.Entry> result=apps;
-     handler.post(()->{
-       quickLoading=false;
-       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.PROTECTION)return;
-       if(result==null)Toast.makeText(this,"Não foi possível consultar os aplicativos.",Toast.LENGTH_LONG).show();
-       else QuickAccess.showSelector(this,result,()->{if(!destroyed && page==GuardianNavigation.Screen.PROTECTION)render();});
-     });
-   });
- }
- private void upcoming(LinearLayout l,String... names){
-   LinearLayout c=glass(l);
-   for(String name:names)label(c,name+"  ·  em breve",15,SUB,false,Gravity.START);
- }
- private void module(LinearLayout l,String title,String description,String shortName,Runnable run){
-   Button card=new Button(this);card.setAllCaps(false);card.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-   card.setTextSize(16);card.setTextColor(FG);card.setMinHeight(dp(78));
-   card.setPadding(dp(16),dp(12),dp(16),dp(12));
-   String heading=shortName+"   /   "+title+"  ›";
-   android.text.SpannableString titleAndDesc=new android.text.SpannableString(heading+"\n"+description);
-   titleAndDesc.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,heading.length(),0);
-   titleAndDesc.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,shortName.length(),0);
-   titleAndDesc.setSpan(new android.text.style.ForegroundColorSpan(SUB),heading.length()+1,titleAndDesc.length(),0);
-   titleAndDesc.setSpan(new android.text.style.RelativeSizeSpan(0.88f),heading.length()+1,titleAndDesc.length(),0);
-   card.setText(titleAndDesc);
-   card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3362f3a3),glassBackground(false),null));
-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(5));l.addView(card,p);
-   card.setOnClickListener(v->run.run());
-   GuardianSafety.Operation op;
-   switch(shortName){
-     case "BAT":op=GuardianSafety.Operation.BATTERY;break;
-     case "SHD":case "REC":case "ACE":op=GuardianSafety.Operation.PERMISSIONS;break;
-     case "APP":op=GuardianSafety.Operation.APPS;break;
-     case "AUD":op=GuardianSafety.Operation.AUDIO;break;
-     case "DUP":op=GuardianSafety.Operation.DUPLICATES;break;
-     case "CLN":op=GuardianSafety.Operation.CLEANER;break;
-     case "APK":op=GuardianSafety.Operation.ANTIVIRUS;break;
-     default:return;
-   }
-   infoButton(l,op);
- }
- private void infoButton(LinearLayout parent,GuardianSafety.Operation op){
-   Button info=new Button(this);info.setAllCaps(false);info.setText("ⓘ  "+GuardianSafety.label(op.level));info.setTextSize(12);
-   int riskColor=lightUi?(op.level==GuardianSafety.Level.GREEN?0xff12623e:op.level==GuardianSafety.Level.YELLOW?0xff855400:0xffa51d29):GuardianSafetyDialog.color(op.level);
-   info.setTextColor(riskColor);info.setBackground(glassBackground(false));
-   info.setContentDescription("Informações de risco: "+op.title);
-   LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(44));params.setMargins(0,0,0,dp(8));parent.addView(info,params);
-   info.setOnClickListener(v->GuardianSafetyDialog.explain(this,op));
- }
- private void showInventory(){
-   new AlertDialog.Builder(this).setTitle("Consultar aplicativos instalados?")
-     .setMessage("O Guardian Manager consulta nomes e pacotes dos aplicativos visíveis neste perfil, inclusive os de sistema quando disponíveis. O inventário é local, sem envio externo. Marque aplicativos para revisão; a seleção não altera permissões.")
-     .setNegativeButton("Cancelar",null).setPositiveButton("Consultar",(d,w)->startActivity(new Intent(this,AppCatalogActivity.class))).show();
  }
  private void showAccessibilityCatalog(){
    startActivity(new Intent(this,AppCatalogActivity.class).putExtra(AppCatalogActivity.EXTRA_ACCESSIBILITY,true));
@@ -1380,36 +1098,10 @@ public class MainActivity extends Activity {
     .setMessage("Versão "+versionName()+" • experimental\n\nSeu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show();
  }
- private void showShield(){
-   Set<String> access=readSettings();
-   Set<String> listeners=null;
-   try { listeners=ServiceComponents.parseSetting(Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners")); }
-   catch(RuntimeException ignored) {}
-   android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
-   android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
-   String text="Serviços de acessibilidade configurados: "+(access==null?"indisponível":access.size())
-       +"\nLeitores de notificações configurados: "+(listeners==null?"indisponível":listeners.size())
-       +"\n\nPermissões do próprio Guardian:"
-       +"\nNotificações: "+(nm==null?"indisponível":nm.areNotificationsEnabled()?"permitidas":"não permitidas")
-       +"\nSobreposição: "+(Settings.canDrawOverlays(this)?"permitida":"não permitida")
-       +"\nExceção à otimização de bateria: "+(power==null?"indisponível":power.isIgnoringBatteryOptimizations(getPackageName())?"sim":"não")
-       +"\n\nConsulta pontual. Não lê conteúdo de notificações, não altera permissões e não verifica funcionamento dos leitores. Sobreposição de outros apps: consulte as configurações do Android.";
-   new AlertDialog.Builder(this).setTitle("Guardian Shield — diagnóstico inicial").setMessage(text)
-       .setNegativeButton("Fechar",null).setNeutralButton("Acessibilidade",(d,w)->showAccessibilityCatalog()).setPositiveButton("Configurações",(d,w)->shieldSettings()).show();
- }
- private void shieldSettings(){
-   String[] names={"Acessibilidade","Acesso a notificações","Sobreposição de apps","Acesso de uso","Otimização de bateria"};
-   String[] actions={Settings.ACTION_ACCESSIBILITY_SETTINGS,Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-       Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Settings.ACTION_USAGE_ACCESS_SETTINGS,Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS};
-   new AlertDialog.Builder(this).setTitle("Permissões especiais — configurações do Android")
-       .setItems(names,(d,i)->{if(i==0){showAccessibilityCatalog();return;}try{startActivity(new Intent(actions[i]));}catch(RuntimeException e){Toast.makeText(this,"Tela indisponível neste aparelho.",Toast.LENGTH_LONG).show();}})
-       .setNegativeButton("Cancelar",null).show();
- }
  private String versionName(){
    try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
    catch(PackageManager.NameNotFoundException e){return "indisponível";}
  }
- private void showBattery(){startActivity(new Intent(this,BatteryAppsActivity.class));}
  private void openAccessibility(){startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
  private Button button(LinearLayout l,String text,Runnable run){
    return action(l,text,false,run);
