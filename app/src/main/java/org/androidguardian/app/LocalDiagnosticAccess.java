@@ -30,6 +30,12 @@ final class LocalDiagnosticAccess {
     static String command(Context c,boolean grant){
         return LocalDiagnosticCommand.shell(c.getPackageName(),grant);
     }
+    // The last completed attempt is distinct from the permission state.
+    static int lastReading(Context c){
+        android.content.SharedPreferences p=c.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+        if(p.getLong("last_attempt",0)<=0)return 0;
+        return p.getBoolean("last_valid",false)?1:-1;
+    }
     static String status(Context c){
         if(!supported())return "Diagnóstico local não disponível nesta edição ou perfil.";
         if(!granted(c))return "DUMP não concedida · vigilância básica disponível.";
