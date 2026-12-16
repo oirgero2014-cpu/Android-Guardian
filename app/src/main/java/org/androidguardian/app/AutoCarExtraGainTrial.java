@@ -105,8 +105,8 @@ final class AutoCarExtraGainTrial {
         if(!limited.isEmpty()){
             for(DynamicsProcessing d:limited){
                 if(stereo){
-                    d.setInputGainByChannelIndex(0,left/100f);
-                    d.setInputGainByChannelIndex(1,right/100f);
+                    d.setInputGainbyChannel(0,left/100f);
+                    d.setInputGainbyChannel(1,right/100f);
                 }else d.setInputGainAllChannelsTo(left/100f);
                 verify(d,left,right,stereo);
             }
