@@ -86,6 +86,10 @@ public final class CarMicService extends Service {
     }
 
     private AudioRecord openMic(int mask, AutoCarMicPolicy test, AudioManager audio) {
+        // Permissions may change between the user's tap and a fallback or a retry.
+        if (session != test) throw new SecurityException();
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) throw new SecurityException();
         AudioRecord r = new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
                 .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(48000).setChannelMask(mask).build()).build();
