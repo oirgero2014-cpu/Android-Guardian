@@ -1,0 +1,32 @@
+name: Publish Guardian Lite 0.22.29 experimental APK
+on:
+  push:
+    branches: [development/guardian-0.22.28-lite]
+    paths: ['.github/workflows/publish-lite-029.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: guardian-lite-0.22.29-apk
+          run-id: '49770716003'
+          github-token: ${{ github.token }}
+          path: validated-apk
+      - name: Verify exact tested APK and publish separate prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd validated-apk
+          echo 'eb73caa01d6e17e9156f6275984b5699bda56094d4d2c3963fef0398d7dceb0b  app-debug.apk' | sha256sum -c -
+          mv app-debug.apk Android-Guardian-0.22.29-dev-Lite.apk
+          sha256sum Android-Guardian-0.22.29-dev-Lite.apk > Android-Guardian-0.22.29-dev-Lite.apk.sha256
+          gh release create guardian-lite-0.22.29-dev Android-Guardian-0.22.29-dev-Lite.apk Android-Guardian-0.22.29-dev-Lite.apk.sha256 --target 6030b4e26947fdfd4337ff240a64dd751f9caec5 --title 'Android Guardian 0.22.29-dev Lite — teste' --notes 'APK experimental original do build 49770716003, 131 testes unitários aprovados, assinatura verificada. Instalação separada (autocar89). Testes físicos de áudio e acessibilidade pendentes; não desinstale a versão anterior nem execute dois monitores simultaneamente.' --prerelease --latest=false
