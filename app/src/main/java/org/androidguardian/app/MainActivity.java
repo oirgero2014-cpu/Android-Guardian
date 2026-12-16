@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
  static final String OPEN_AUDIO="org.androidguardian.app.OPEN_AUDIO";
  private GuardianNavigation.Screen page=GuardianNavigation.Screen.HOME;
  private TextView homeStatus,offlineStatus;
+ private CheckBox offlineToggle;
+ private boolean testingLocal;
  private boolean localManualPending;
  private DeviceOverview overview;
  private GuardianReview protection;
@@ -361,11 +363,44 @@ public class MainActivity extends Activity {
    shizukuToggle.setOnCheckedChangeListener((v,checked)->{if(!updatingShizukuToggle)connectShizuku();});
    displayedShizukuState=null;updateShizukuStatus();
  }
+ private void setLocalUse(boolean enable){
+   if(enable&&!LocalDiagnosticAccess.granted(this)){
+     updateMonitorUi();
+     showLocalDiagnosticAccess();
+     return;
+   }
+   if(!LocalDiagnosticAccess.setEnabled(this,enable)){
+     updateMonitorUi();
+     Toast.makeText(this,"Não foi possível salvar a escolha.",Toast.LENGTH_LONG).show();
+     return;
+   }
+   if(!enable)advanced=null;
+   GuardianMonitorService.onShizukuUsageChanged();
+   if(enable&&!testingLocal){
+     testingLocal=true;
+     localWorker.execute(()->{
+       try{LocalDiagnosticAccess.read(this);}
+       finally{handler.post(()->{
+         testingLocal=false;
+         if(!destroyed)updateMonitorUi();
+       });}
+     });
+   }
+   updateMonitorUi();
+ }
  private void updateMonitorUi(){
-   if(offlineStatus!=null){
-     String source=ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Shizuku disponível":"Shizuku indisponível ou pausado";
-     offlineStatus.setText(source+"\n"+LocalDiagnosticAccess.status(this));
-     offlineStatus.setTextColor(SUB);
+   if(offlineStatus!=null&&offlineToggle!=null){
+     boolean has=LocalDiagnosticAccess.granted(this);
+     boolean enabled=has&&LocalDiagnosticAccess.optedIn(this);
+     offlineToggle.setChecked(enabled);
+     offlineToggle.setEnabled(LocalDiagnosticAccess.supported()&&(!testingLocal||enabled));
+     String info;
+     if(!LocalDiagnosticAccess.supported())info="Disponível apenas no perfil principal desta versão de teste.";
+     else if(!has)info="Toque para configurar a permissão DUMP.";
+     else if(!enabled)info="DUMP concedida. Marque para testar a leitura local da acessibilidade.";
+     else if(testingLocal)info="Testando a leitura de acessibilidade sem Shizuku…";
+     else info=LocalDiagnosticAccess.status(this)+" Alternativa para quando o Shizuku estiver indisponível.";
+     if(!info.contentEquals(offlineStatus.getText()))offlineStatus.setText(info);
    }
    if(homeStatus!=null){
      boolean running=GuardianMonitorService.active;
@@ -484,7 +519,7 @@ public class MainActivity extends Activity {
    int previous=scroll==null?0:scroll.getScrollY();
    if(protection!=null){protection.close();protection=null;}
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
-   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+   overview=null; monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
    if(GuardianNavigation.handlesBack(page) && !backRegistered){
      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
      backRegistered=true;
@@ -1060,9 +1095,17 @@ public class MainActivity extends Activity {
    renderShizukuControl(l);
    if(BuildConfig.DEBUG){
      LinearLayout offline=glass(l);
-     label(offline,"Modo independente",19,FG,true,Gravity.START);
+     offlineToggle=new CheckBox(this);
+     offlineToggle.setText("Usar diagnóstico sem Shizuku");
+     offlineToggle.setTextSize(17);
+     offlineToggle.setTextColor(FG);
+     offlineToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+     offlineToggle.setMinHeight(dp(48));
+     offlineToggle.setSaveEnabled(false);
+     offline.addView(offlineToggle,-1,-2);
      offlineStatus=label(offline,"",13,SUB,false,Gravity.START);
-     action(offline,"Comando ADB e teste local  ›",false,this::showLocalDiagnosticAccess);
+     offlineStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+     offlineToggle.setOnClickListener(v->setLocalUse(((CheckBox)v).isChecked()));
    }
    LinearLayout dashboard=l;
    if(language!=GuardianCopy.Lang.PT&&language!=GuardianCopy.Lang.PTPT)label(l,"Navigation translation only · Safety instructions in Portuguese",12,SUB,false,Gravity.CENTER);
