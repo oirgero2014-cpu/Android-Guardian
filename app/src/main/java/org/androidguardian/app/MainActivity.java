@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
  private boolean localManualPending;
  private DeviceOverview overview;
  private GuardianReview protection;
- private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.HOME&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
+ private final Runnable overviewUi=new Runnable(){public void run(){if(!destroyed&&page==GuardianNavigation.Screen.PROTECTION&&hasWindowFocus()){if(overview!=null)overview.refresh();updateShizukuStatus();}handler.postDelayed(this,3000L);}};
  private boolean backRegistered;
  private final OnBackInvokedCallback backCallback=()->navigate(GuardianNavigation.back(page));
  private final Handler handler=new Handler(Looper.getMainLooper());
@@ -139,7 +139,7 @@ public class MainActivity extends Activity {
    generation++; pending=false; permissionRequestPending=false; bound=false; advanced=null;
    if(retryLocally&&page==GuardianNavigation.Screen.WATCH){requestLocalDiagnostic();return;}
    message=LocalDiagnosticAccess.usable(this)?"Shizuku desconectado. Alternativa local autorizada para consulta.":"Conexão Shizuku perdida. Modo básico disponível.";
-   if(page==GuardianNavigation.Screen.HOME){updateShizukuStatus();updateMonitorUi();}else if(page!=GuardianNavigation.Screen.PROTECTION)render();
+   if(page==GuardianNavigation.Screen.PROTECTION){updateShizukuStatus();updateMonitorUi();}else if(page==GuardianNavigation.Screen.WATCH)render();
  });
  private final Shizuku.OnBinderReceivedListener receivedListener=()->handler.post(()->{if(!destroyed)updateShizukuStatus();});
  private final ServiceConnection connection=new ServiceConnection(){
@@ -830,11 +830,9 @@ public class MainActivity extends Activity {
  private void renderProtection(LinearLayout l){
    label(l,"Central de proteção",23,FG,true,Gravity.START);
    protection=new GuardianReview(this,glass(l),FG,SUB,GREEN,lightUi?0xff086687:0xff61d9ff);
+   renderDeviceCenter(l);
    boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
    LinearLayout r=watchTileRow(l,narrow);
-   watchTile(r,"Limpeza","Temporários e APKs",GuardianGlyph.Kind.BRUSH,this::showCleaner,narrow);
-   watchTile(r,"Analisar APK","Assinatura e permissões",GuardianGlyph.Kind.SHIELD,this::showApkAnalysis,narrow);
-   r=watchTileRow(l,narrow);
    watchTile(r,"Bateria","Consumo por aplicativo",GuardianGlyph.Kind.BATTERY,this::showBattery,narrow);
    watchTile(r,"Uso de dados","Consultar no Android",GuardianGlyph.Kind.CHART,this::openDataUsage,narrow);
    r=watchTileRow(l,narrow);
@@ -1035,27 +1033,25 @@ public class MainActivity extends Activity {
        label(tile,subtitles[j],blackUi?12:11,blackUi?SUB:0xffb4c9cc,false,Gravity.CENTER);tile.setContentDescription(names[j]+", "+subtitles[j]);tile.setFocusable(true);tile.setOnClickListener(v->run.run());
      }
    }
-   action(parent,"Guardian AutoCar · Conectividade automotiva",false,this::openAutoCar);
-   action(parent,"Guardian IA · Orientações locais",false,this::showHelp);
  }
  private void renderHome(LinearLayout l){
    if(liquid==null){
      renderGuardianHeader(l);
      renderApprovedDashboard(l);
+     autoCarShortcut(l);
    }else{
      GuardianShieldView shield=new GuardianShieldView(this,liquid.index==2,false,
          text("Pausar animação do escudo","Pause shield animation","Pausar animación del escudo"),
          text("Retomar animação do escudo","Resume shield animation","Reanudar animación del escudo"));
      liquid.dashboard(l,shield,this::showProtection,new Runnable[]{this::showBattery,this::showShield,
          this::showAccessibilityCatalog,this::showCleaner,this::showInventory,this::showAudio},this::openAutoCar);
-     LinearLayout tools=new LinearLayout(this);tools.setOrientation(LinearLayout.VERTICAL);
-     tools.setPadding(dp(14),dp(8),dp(14),0);l.addView(tools,-1,-2);
-     action(tools,text("Acesso","Access","Acceso"),false,()->navigate(GuardianNavigation.Screen.WATCH));
-     action(tools,text("Pesquisa","Search","Buscar"),false,this::showSearch);
-     action(tools,"Guardian IA · Orientações locais",false,this::showHelp);
    }
+ }
+ private void renderDeviceCenter(LinearLayout l){
+   action(l,text("Acesso","Access","Acceso"),false,()->navigate(GuardianNavigation.Screen.WATCH));
+   action(l,text("Pesquisa","Search","Buscar"),false,this::showSearch);
+   action(l,"Guardian IA · Orientações locais",false,this::showHelp);
    renderShizukuControl(l);
-   if(liquid==null)autoCarShortcut(l);
    if(BuildConfig.DEBUG){
      LinearLayout offline=glass(l);
      label(offline,"Modo independente",19,FG,true,Gravity.START);
@@ -1067,7 +1063,7 @@ public class MainActivity extends Activity {
    LinearLayout extras=new LinearLayout(this);extras.setOrientation(LinearLayout.VERTICAL);
    overview=new DeviceOverview(this,dashboard,language,lightUi,blackUi||DARK==0xff080b0c,FG,SUB,GREEN,BORDER,()->BatteryDashboard.show(this),this::showCleaner,this::showApkAnalysis,()->{
      toolsExpanded=true;extras.setVisibility(View.VISIBLE);
-     extras.post(()->{if(page==GuardianNavigation.Screen.HOME&&scroll!=null)scroll.smoothScrollTo(0,extras.getTop());});
+     extras.post(()->{if(page==GuardianNavigation.Screen.PROTECTION&&scroll!=null)scroll.smoothScrollTo(0,extras.getTop());});
    });
    dashboard.addView(extras,new LinearLayout.LayoutParams(-1,-2));
    extras.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);
@@ -1139,9 +1135,9 @@ public class MainActivity extends Activity {
      final java.util.List<QuickAccess.Entry> result=apps;
      handler.post(()->{
        quickLoading=false;
-       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.HOME)return;
+       if(destroyed || isFinishing() || page!=GuardianNavigation.Screen.PROTECTION)return;
        if(result==null)Toast.makeText(this,"Não foi possível consultar os aplicativos.",Toast.LENGTH_LONG).show();
-       else QuickAccess.showSelector(this,result,()->{if(!destroyed && page==GuardianNavigation.Screen.HOME)render();});
+       else QuickAccess.showSelector(this,result,()->{if(!destroyed && page==GuardianNavigation.Screen.PROTECTION)render();});
      });
    });
  }
