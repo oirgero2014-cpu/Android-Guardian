@@ -14,6 +14,7 @@ import android.service.media.MediaBrowserService;
 import android.view.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** Only connects on a button press. Never starts playback on opening a shortcut. */
 @SuppressWarnings("deprecation")
@@ -25,11 +26,13 @@ final class AutoCarTransport {
     private MediaController controller;
     private int generation;
     private AutoCarPlayer target;
+    private BooleanSupplier permitted;
 
     AutoCarTransport(Context context){this.context=context;}
 
     void close(){
         generation++;
+        permitted=null;
         main.removeCallbacksAndMessages(null);
         disconnect();
         target=null;
@@ -42,12 +45,18 @@ final class AutoCarTransport {
     }
 
     void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status){
+        send(player,cmd,label,status,null);
+    }
+
+    void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status, BooleanSupplier guard){
         if(target==player && controller!=null && browser!=null && browser.isConnected()){
             main.removeCallbacksAndMessages(null);
+            permitted=guard;
             dispatch(cmd,label,status);
             return;
         }
         close();
+        permitted=guard;
         target=player;
         status.show("Conectando ao "+player.label+"…");
         List<ComponentName> services=new ArrayList<>();
@@ -99,7 +108,15 @@ final class AutoCarTransport {
         }catch(RuntimeException e){main.removeCallbacks(next);next.run();}
     }
 
+    private boolean canDispatch(Status status){
+        if(permitted==null || permitted.getAsBoolean())return true;
+        close();
+        status.show("Pedido automático cancelado. Use Tocar se necessário.");
+        return false;
+    }
+
     private void dispatch(AutoCarMediaKeys.Command cmd,String label,Status status){
+        if(!canDispatch(status))return;
         try{
             MediaController.TransportControls t=controller.getTransportControls();
             switch(cmd){
@@ -126,6 +143,7 @@ final class AutoCarTransport {
     }
 
     private void fallback(AutoCarMediaKeys.Command cmd,String label,Status status){
+        if(!canDispatch(status))return;
         try{
             Intent key=new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(target.pkg);
             for(ResolveInfo r:context.getPackageManager().queryBroadcastReceivers(key,0)){

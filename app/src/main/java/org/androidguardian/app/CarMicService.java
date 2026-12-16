@@ -6,156 +6,214 @@ import android.media.*;
 import android.os.*;
 import java.util.Arrays;
 
+/** Explicit, visible microphone test. Music and its audio focus belong to the player. */
 public final class CarMicService extends Service {
-    static volatile boolean running;
+    static volatile boolean running, usingFocus, waiting;
     static volatile int secondsLeft;
-    static volatile String state="Pronto para testar o som do carro";
-    private final Handler main=new Handler(Looper.getMainLooper());
-    private volatile boolean active;
-    private static final String CHANNEL="guardian_mic_test";
-    private static final long LIMIT=300000L;
-    private long end;
-    static volatile boolean usingFocus;
     static volatile long readyTicket;
-    private long ticket;
-    private AudioFocusRequest request;
-    private volatile String focusStatus="";
-    private void requestFocus(){
-        AudioAttributes attrs=new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
-        request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(attrs).setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener(change->{
-                if(request==null)return;
-                if(change<0){
-                    ticket=0;
-                    releaseFocus();
-                    focusStatus="Foco cedido";
-                }else focusStatus=change==AudioManager.AUDIOFOCUS_GAIN?"Foco concedido":"Foco suspenso";
-            },main).build();
-        int result=getSystemService(AudioManager.class).requestAudioFocus(request);
-        if(result!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
-            request=null;focusStatus="Foco negado";return;
+    static volatile String state = "Pronto para testar o som do carro";
+
+    private static final String CHANNEL = "guardian_mic_test";
+    private static final String COMPLETE = "Tempo de teste concluído.";
+    private static final String BLOCKED = "Teste parado por chamada, microfone bloqueado ou permissão indisponível.";
+    private static final String TIMEOUT = "O Android manteve o microfone silenciado por 30 s. Teste encerrado.";
+    private static final String READ_FAILED = "Leitura do microfone interrompida.";
+    private static final long CHECK_MS = 250;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile AutoCarMicPolicy session;
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public int onStartCommand(Intent i, int flags, int id) {
+        if (i == null || "stop".equals(i.getAction())) {
+            finishTest("Teste encerrado.");
+            return START_NOT_STICKY;
         }
-        focusStatus="Testando foco";
-        main.postDelayed(()->{
-            if(!active||request==null)return;
-            releaseFocus();
-            focusStatus="Foco devolvido ao player";
-            main.postDelayed(()->{if(active)readyTicket=ticket;},350);
-        },250);
-    }
-    private void releaseFocus(){
-        AudioFocusRequest old=request;
-        request=null;
-        if(old!=null)try{getSystemService(AudioManager.class).abandonAudioFocusRequest(old);}
-        catch(RuntimeException ignored){ticket=0;}
-    }
-    @Override public IBinder onBind(Intent i){return null;}
-    @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i==null||"stop".equals(i.getAction())){
-            finishTest("Teste encerrado.");return START_NOT_STICKY;
-        }
-        if(active)return START_NOT_STICKY;
-        try{
-            NotificationManager nm=getSystemService(NotificationManager.class);
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Teste de microfone",NotificationManager.IMPORTANCE_LOW));
-            if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==0){
-                finishTest("Ative as notificações do teste.");return START_NOT_STICKY;
+        if (session != null) return START_NOT_STICKY;
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Teste de microfone", NotificationManager.IMPORTANCE_LOW));
+            if (!notificationsEnabled(nm)) {
+                finishTest("Ative as notificações do teste.");
+                return START_NOT_STICKY;
             }
-            PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,CarMicService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
-            PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CarMicActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
-            startForeground(12022,new Notification.Builder(this,CHANNEL)
-                .setSmallIcon(R.drawable.guardian_audio_tile).setOngoing(true)
-                .setContentTitle("Guardian Audio · Teste de microfone")
-                .setContentText("Descartando áudio sem salvar. Até 5 minutos.")
-                .setContentIntent(open).addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Desligar",stop).build()).build());
-            usingFocus=i.getBooleanExtra("focus",false);
-            readyTicket=0;ticket=i.getLongExtra("ticket",0L);focusStatus="Preparando áudio";
-            active=true;secondsLeft=300;running=true;state="Iniciando microfone…";
-            end=SystemClock.elapsedRealtime()+LIMIT;
-            main.postDelayed(()->finishTest("Tempo de teste concluído."),LIMIT);
-            new Thread(this::capture,"GuardianMicTest").start();
-        }catch(RuntimeException e){finishTest("Não foi possível iniciar o serviço de microfone.");}
+            AudioManager audio = getSystemService(AudioManager.class);
+            if (!allowed(audio)) {
+                finishTest(BLOCKED);
+                return START_NOT_STICKY;
+            }
+            PendingIntent stop = PendingIntent.getService(this, 1,
+                    new Intent(this, CarMicService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent open = PendingIntent.getActivity(this, 2,
+                    new Intent(this, CarMicActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE);
+            startForeground(12022, new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(R.drawable.guardian_audio_tile).setOngoing(true)
+                    .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                    .setContentTitle("Guardian Audio · Teste de microfone")
+                    .setContentText("Áudio descartado sem salvar. Até 30 minutos.")
+                    .setContentIntent(open)
+                    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Desligar", stop).build())
+                    .build());
+
+            AutoCarMicPolicy test = new AutoCarMicPolicy(SystemClock.elapsedRealtime());
+            session = test;
+            usingFocus = i.getBooleanExtra("focus", false);
+            // Signal the button once, independently of samples or temporary input silencing.
+            // Never take transient focus away from music, or replay on a recovery.
+            readyTicket = usingFocus ? i.getLongExtra("ticket", 0L) : 0L;
+            secondsLeft = AutoCarMicPolicy.DURATION_SECONDS;
+            waiting = false;
+            running = true;
+            state = "Iniciando microfone…";
+            main.postDelayed(() -> {
+                if (session == test) finishTest(COMPLETE);
+            }, AutoCarMicPolicy.DURATION_SECONDS * 1000L);
+            new Thread(() -> capture(test, audio, nm), "GuardianMicTest").start();
+        } catch (RuntimeException e) {
+            finishTest("Não foi possível iniciar o serviço de microfone.");
+        }
         return START_NOT_STICKY;
     }
-    private AudioRecord openMic(int mask){
-        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException();
-        AudioRecord r=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
-            .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(48000).setChannelMask(mask).build()).build();
-        try{
-            r.startRecording();
-            if(r.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
-            return r;
-        }catch(RuntimeException e){r.release();throw e;}
+
+    private boolean notificationsEnabled(NotificationManager nm) {
+        NotificationChannel channel = nm.getNotificationChannel(CHANNEL);
+        return nm.areNotificationsEnabled() && channel != null && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
-    private void capture(){
-        AudioRecord r=null;
-        short[] buffer=new short[1920];
-        String reason="Tempo de teste concluído.";
-        try{
-            AudioManager am=getSystemService(AudioManager.class);
-            if(!active)return;
-            if(am.isMicrophoneMute()||am.getMode()!=AudioManager.MODE_NORMAL){
-                reason="Microfone indisponível ou chamada em andamento.";return;
-            }
-            try{r=openMic(AudioFormat.CHANNEL_IN_STEREO);}
-            catch(RuntimeException e){if(!active)return;r=openMic(AudioFormat.CHANNEL_IN_MONO);}
-            String format="48 kHz · "+(r.getChannelCount()==2?"estéreo":"mono");
-            long check=SystemClock.elapsedRealtime()+1000;
-            boolean signal=false, first=true;
-            while(active && SystemClock.elapsedRealtime()<end){
-                int n=r.read(buffer,0,buffer.length,AudioRecord.READ_NON_BLOCKING);
-                for(int j=0;j<n&&!signal;j++)signal=buffer[j]!=0;
-                Arrays.fill(buffer,(short)0);
-                if(n<0){reason="Leitura do microfone interrompida.";break;}
-                if(n>0&&first&&usingFocus){
-                    first=false;
-                    AudioRecordingConfiguration initial=r.getActiveRecordingConfiguration();
-                    if(initial!=null&&initial.isClientSilenced()){
-                        reason="O Android silenciou o microfone do Guardian.";break;
-                    }
-                    main.post(()->{
-                        if(!active)return;
-                        try{
-                            if(am.isMicrophoneMute()||am.getMode()!=AudioManager.MODE_NORMAL)return;
-                            requestFocus();
-                        }catch(RuntimeException failure){focusStatus="Foco indisponível";}
-                    });
-                }
-                long now=SystemClock.elapsedRealtime();
-                if(now>=check){
-                    if(am.isMicrophoneMute()||am.getMode()!=AudioManager.MODE_NORMAL){
-                        reason="Teste interrompido por chamada ou microfone bloqueado.";break;
-                    }
-                    AudioRecordingConfiguration cfg=r.getActiveRecordingConfiguration();
-                    if(cfg!=null&&cfg.isClientSilenced()){
-                        reason="O Android silenciou o microfone do Guardian.";break;
-                    }
-                    String msg=(usingFocus?focusStatus+" · ":"")+(signal?"Sinal no microfone":"Sem sinal no microfone")+" · "+format+" · "+((end-now+999)/1000)+" s restantes";
-                    main.post(()->{if(active){secondsLeft=(int)((end-now+999)/1000);state=msg;}});
-                    signal=false;check=now+1000;
-                }
-                if(n==0)SystemClock.sleep(10);
-            }
-        }catch(RuntimeException e){reason="Falha na captura. Verifique o acesso ao microfone.";}
-        finally{
-            Arrays.fill(buffer,(short)0);
-            if(r!=null)r.release();
-            String result=reason;
-            main.post(()->{if(active)finishTest(result);});
+
+    private boolean allowed(AudioManager audio) {
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                && audio.getMode() == AudioManager.MODE_NORMAL && !audio.isMicrophoneMute();
+    }
+
+    private AudioRecord openMic(int mask, AutoCarMicPolicy test, AudioManager audio) {
+        // Permissions may change between the user's tap and a fallback or a retry.
+        if (session != test) throw new SecurityException();
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) throw new SecurityException();
+        AudioRecord r = new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(48000).setChannelMask(mask).build()).build();
+        try {
+            if (session != test || !allowed(audio) || test.remainingSeconds(SystemClock.elapsedRealtime()) == 0)
+                throw new SecurityException();
+            r.startRecording();
+            if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
+            return r;
+        } catch (RuntimeException e) {
+            r.release();
+            throw e;
         }
     }
-    private void finishTest(String message){
-        active=false;running=false;readyTicket=0;ticket=0;state=message;
-        releaseFocus();
-        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+
+    private static Boolean silenced(AudioRecord recorder) {
+        AudioRecordingConfiguration cfg = recorder.getActiveRecordingConfiguration();
+        return cfg == null ? null : cfg.isClientSilenced();
     }
-    @Override public void onDestroy(){
-        releaseFocus();
+
+    private void capture(AutoCarMicPolicy test, AudioManager audio, NotificationManager nm) {
+        AudioRecord recorder = null;
+        short[] buffer = new short[1920];
+        String reason = COMPLETE;
+        try {
+            if (session != test) return;
+            try {
+                recorder = openMic(AudioFormat.CHANNEL_IN_STEREO, test, audio);
+            } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException unsupported) {
+                if (session != test) return;
+                recorder = openMic(AudioFormat.CHANNEL_IN_MONO, test, audio);
+            }
+            long nextCheck = 0, nextReport = 0;
+            boolean held = false, signal = false;
+            while (session == test) {
+                long now = SystemClock.elapsedRealtime();
+                if (test.remainingSeconds(now) == 0) break;
+                if (now >= nextCheck) {
+                    boolean permitted = allowed(audio);
+                    AutoCarMicPolicy.State result = test.check(now, permitted, permitted ? silenced(recorder) : null);
+                    if (result == AutoCarMicPolicy.State.BLOCKED) { reason = BLOCKED; break; }
+                    if (result == AutoCarMicPolicy.State.TIMED_OUT) { reason = TIMEOUT; break; }
+                    if (result == AutoCarMicPolicy.State.FINISHED) break;
+                    boolean wait = result == AutoCarMicPolicy.State.WAITING;
+                    if (wait != held) {
+                        held = wait;
+                        signal = false;
+                        nextReport = 0;
+                    }
+                    if (now >= nextReport) {
+                        if (!notificationsEnabled(nm)) { reason = "Teste encerrado. Notificações desativadas."; break; }
+                        int left = test.remainingSeconds(now);
+                        String format = recorder.getChannelCount() == 2 ? "estéreo" : "mono";
+                        String activity = wait ? "Android silenciou a entrada. Aguardando liberação por até 30 s"
+                                : (signal ? "Sinal no microfone" : "Microfone ativo") + " · 48 kHz · " + format;
+                        String message = activity + " · " + left + " s restantes";
+                        main.post(() -> {
+                            if (session != test) return;
+                            waiting = wait;
+                            secondsLeft = left;
+                            state = message;
+                        });
+                        nextReport = now + 1000;
+                        signal = false;
+                    }
+                    nextCheck = now + CHECK_MS;
+                }
+
+                // Keep the same input while Android supplies silence. Never fight another client.
+                int n = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
+                if (!held) {
+                    for (int j = 0; j < n && !signal; j++) signal = buffer[j] != 0;
+                }
+                Arrays.fill(buffer, (short) 0);
+                if (n == 0) SystemClock.sleep(10);
+                if (n >= 0) continue;
+                if (n != AudioRecord.ERROR_DEAD_OBJECT || held || session != test) { reason = READ_FAILED; break; }
+                Boolean current;
+                try { current = silenced(recorder); }
+                catch (RuntimeException unavailable) { reason = READ_FAILED; break; }
+                if (!test.retryDeadRecorder(SystemClock.elapsedRealtime(), allowed(audio), current)) {
+                    reason = READ_FAILED;
+                    break;
+                }
+                recorder.release();
+                recorder = null;
+                SystemClock.sleep(250);
+                if (session != test || test.remainingSeconds(SystemClock.elapsedRealtime()) == 0) break;
+                if (!allowed(audio) || !notificationsEnabled(nm)) { reason = BLOCKED; break; }
+                recorder = openMic(AudioFormat.CHANNEL_IN_MONO, test, audio);
+                nextCheck = nextReport = 0;
+                signal = false;
+            }
+        } catch (SecurityException blocked) {
+            reason = BLOCKED;
+        } catch (RuntimeException e) {
+            reason = "Falha na captura. Verifique o acesso ao microfone.";
+        } finally {
+            Arrays.fill(buffer, (short) 0);
+            if (recorder != null) {
+                try { recorder.release(); } catch (RuntimeException ignored) { }
+            }
+            String result = reason;
+            main.post(() -> { if (session == test) finishTest(result); });
+        }
+    }
+
+    private void clearSession(String message) {
+        session = null;
         main.removeCallbacksAndMessages(null);
-        if(active){active=false;running=false;readyTicket=0;ticket=0;state="Teste encerrado.";}
+        running = waiting = usingFocus = false;
+        readyTicket = 0;
+        secondsLeft = 0;
+        state = message;
+    }
+
+    private void finishTest(String message) {
+        clearSession(message);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    @Override public void onDestroy() {
+        if (session != null) clearSession("Teste encerrado.");
         super.onDestroy();
     }
 }

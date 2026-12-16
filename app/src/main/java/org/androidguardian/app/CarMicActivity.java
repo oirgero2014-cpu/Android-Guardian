@@ -113,7 +113,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         status=text(card,"",20,true);status.setAccessibilityLiveRegion(1);
         detail=text(card,"",15,false);detail.setTextColor(0xffc1d4d3);
         timer=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        timer.setMax(300);timer.setProgressTintList(null);timer.setProgressDrawable(new SoundTestGlass.LightBar());
+        timer.setMax(AutoCarMicPolicy.DURATION_SECONDS);timer.setProgressTintList(null);timer.setProgressDrawable(new SoundTestGlass.LightBar());
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(16));
         bar.setMargins(0,dp(10),0,dp(10));card.addView(timer,bar);
         focus=new CheckBox(this);
@@ -122,7 +122,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         focus.setButtonTintList(null);focus.setButtonDrawable(MusicGlass.check(focus));
         focus.setPaddingRelative(dp(5),0,0,0);
         focus.setMinHeight(dp(48));card.addView(focus,-2,-2);
-        text(card,"Marque para tentar retomar a música ao ligar o teste, sem abrir o Gravador.",14,false);
+        text(card,"Ao marcar, o AutoCar pede para tocar uma vez se a música estiver parada. O player controla o foco.",14,false);
         toggle=new Button(this);toggle.setAllCaps(false);toggle.setTextSize(17);toggle.setMinHeight(dp(58));
         toggle.setPadding(dp(20),dp(12),dp(20),dp(12));
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.guardian_power,0,0,0);
@@ -131,9 +131,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         toggle.setTypeface(Typeface.DEFAULT_BOLD);card.addView(toggle,-1,-2);
         toggle.setOnClickListener(v->{if(CarMicService.running){cancelTestPlayback();stopService(new Intent(this,CarMicService.class));}else startTest();});
 
-        text(body,"Teste de som  •  5 minutos",17,true).setTextColor(GREEN);
+        text(body,"Teste de som  •  30 minutos",17,true).setTextColor(GREEN);
         text(body,"Escolha uma música no player. O teste ativa o microfone e descarta o áudio sem salvar ou enviar. Confira o som no carro.",15,false);
-        text(body,"Continua em segundo plano e pode interferir em mensagens de voz. Desligue aqui ou na notificação antes de desconectar.",14,false);
+        text(body,"O teste continua em segundo plano e pode interferir em mensagens de voz. Se o Android silenciar a entrada, aguarda até 30 s. Desligue aqui ou na notificação.",14,false);
         recorder=new Button(this);
         recorder.setAllCaps(false);recorder.setText("Abrir Gravador do POCO  ›");
         recorder.setMinHeight(dp(54));recorder.setTextColor(GREEN);
@@ -282,6 +282,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         systemMedia.setMinHeight(dp(48));
         systemMedia.setChecked(lastOpenedPlayer==null || getPreferences(MODE_PRIVATE).getBoolean("systemMedia",false));
         systemMedia.setOnCheckedChangeListener((v,on)->{
+            cancelTestPlayback();
             transport.close();
             getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
             mediaStatus.setText(on?"O Android escolhe o player.":lastOpenedPlayer==null?"Escolha um aplicativo acima.":"Controle direto • "+lastOpenedPlayer.label);
@@ -578,6 +579,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         playerStatus.setText(lastOpenedPlayer==null?"Toque em um ícone e escolha o que deseja ouvir.":(systemMedia!=null&&systemMedia.isChecked()?"Modo Android • último app aberto: ":"Controle direto • ")+lastOpenedPlayer.label);
     }
     private void openPlayer(AutoCarPlayer player){
+        cancelTestPlayback();
         Intent intent=playerIntent(player);
         if(intent==null){refreshPlayerShortcuts();playerStatus.setText(player.label+" indisponível neste perfil.");return;}
         try{
@@ -602,7 +604,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void sendMedia(AutoCarMediaKeys.Command command,String label){
         if(!systemMedia.isChecked()){
             if(lastOpenedPlayer==null){mediaStatus.setText("Escolha um aplicativo acima.");return;}
-            transport.send(lastOpenedPlayer,command,label,mediaStatus::setText);
+            transport.send(lastOpenedPlayer,command,label,mediaStatus::setText,
+                    autoConnecting ? this::canResumeMusic : null);
             return;
         }
         AudioManager audio=getSystemService(AudioManager.class);
@@ -617,22 +620,32 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         if(autoConnecting)transport.close();
         autoConnecting=false;
     }
+    private boolean canResumeMusic(){
+        try{
+            AudioManager am=getSystemService(AudioManager.class);
+            if(!resumed||!CarMicService.running||am==null||isFinishing()||isDestroyed())return false;
+            return autoPlay.canSend(CarMicService.readyTicket,android.os.SystemClock.elapsedRealtime(),
+                    am.getMode()==AudioManager.MODE_NORMAL&&!am.isMicrophoneMute(),am.isMusicActive());
+        }catch(RuntimeException unavailable){return false;}
+    }
     private void checkTestPlayback(){
         if(autoConnecting&&!CarMicService.running)cancelTestPlayback();
         if(!autoPlay.take(CarMicService.readyTicket,android.os.SystemClock.elapsedRealtime()))return;
-        AudioManager am=getSystemService(AudioManager.class);
-        if(!resumed||!CarMicService.running||am==null)return;
-        try{
-            if(am.getMode()!=AudioManager.MODE_NORMAL||am.isMicrophoneMute()||am.isMusicActive())return;
-            autoConnecting=true;
-            sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
-        }catch(RuntimeException ignored){mediaStatus.setText("Não foi possível retomar. Toque em Tocar.");}
+        if(!canResumeMusic()){autoPlay.cancel();return;}
+        autoConnecting=true;
+        try{sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");}
+        catch(RuntimeException failure){
+            cancelTestPlayback();
+            mediaStatus.setText("Não foi possível retomar. Toque em Tocar.");
+        }
     }
     private void showState(String message){
         last=CarMicService.state; boolean on=CarMicService.running;
         detail.setText(message!=null?message:(!on&&"Pronto para testar o som do carro".equals(last)
             ?"Toque em Ligar teste de som para iniciar.":last));
         timer.setProgress(on?CarMicService.secondsLeft:0);
+        String headline=on?(CarMicService.waiting?"Aguardando microfone":"Teste em andamento"):"Microfone desligado";
+        if(!headline.contentEquals(status.getText()))status.setText(headline);
         if(displayed!=null&&displayed==on)return;
         displayed=on;
         if(on)focus.setChecked(CarMicService.usingFocus);
@@ -642,7 +655,6 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
 
 
         status.setTextColor(on?GREEN:WHITE);
-        status.setText(on?"Teste em andamento":"Microfone desligado");
         toggle.setText(on?"Desligar teste":"Ligar teste de som");
         SoundTestGlass.power(toggle,on);
     }
