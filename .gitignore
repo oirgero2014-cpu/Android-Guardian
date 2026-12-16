@@ -1,0 +1,7 @@
+.gradle/
+**/build/
+app/google-services.json
+*.jks
+*.keystore
+.env
+__pycache__/

@@ -26,6 +26,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Prepare authorized Google configuration and stable trial signing
+        shell: bash
+        env:
+          FIREBASE_JSON_B64: ${{ secrets.GUARDIAN_FIREBASE_CONFIG_B64 }}
+          KEYSTORE_B64: ${{ secrets.GUARDIAN_KEYSTORE_B64 }}
+          STOREPASS: ${{ secrets.GUARDIAN_STOREPASS }}
+          KEYPASS: ${{ secrets.GUARDIAN_KEYPASS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$FIREBASE_JSON_B64" && -z "$KEYSTORE_B64" ]]; then
+            echo 'No authorized cloud config yet; local-only build.'
+            exit 0
+          fi
+          test -n "$FIREBASE_JSON_B64" && test -n "$KEYSTORE_B64" && test -n "$STOREPASS" && test -n "$KEYPASS" || { echo 'Incomplete cloud/signing configuration.'; exit 1; }
+          umask 077
+          printf '%s' "$FIREBASE_JSON_B64" | base64 -d > app/google-services.json
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/guardian-trial.jks"
+          python3 - <<'PY2'
+          import json
+          cfg=json.load(open('app/google-services.json'))
+          matches=[c for c in cfg.get('client',[]) if c.get('client_info',{}).get('android_client_info',{}).get('package_name')=='org.androidguardian.app.autocar92']
+          assert matches, 'Firebase configuration is for a different Android package'
+          assert any(o.get('client_type')==3 and o.get('client_id') for c in matches for o in c.get('oauth_client',[])), 'Google web OAuth client missing'
+          PY2
+          echo "GUARDIAN_SIGNING_FILE=$RUNNER_TEMP/guardian-trial.jks" >> "$GITHUB_ENV"
+          echo "GUARDIAN_STOREPASS=$STOREPASS" >> "$GITHUB_ENV"
+          echo "GUARDIAN_KEYPASS=$KEYPASS" >> "$GITHUB_ENV"
       - name: Test AI proxy contract (mocked)
         run: cd backend && python3 -m unittest -v
       - name: Test, assemble and lint the standalone AutoCar build
@@ -55,6 +82,9 @@ jobs:
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
           PY
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f app/google-services.json "$RUNNER_TEMP/guardian-trial.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: guardian-nx-0.22.32-apk

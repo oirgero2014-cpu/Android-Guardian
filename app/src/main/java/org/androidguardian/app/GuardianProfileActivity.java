@@ -14,15 +14,17 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.*;
 
-/** Optional local Google account selection. Never authenticates or reads tokens. */
+/** Optional profile with Google sign-in when the authorized Firebase project is configured. */
 public final class GuardianProfileActivity extends Activity {
     private static final int PICK_GOOGLE=4823;
     private SharedPreferences prefs;
+    private GuardianGoogleAuth googleAuth;
     private int theme;
     private int dp(int n){return NxGlass.dp(this,n);}
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         prefs=getSharedPreferences("guardian_profile_local",MODE_PRIVATE);
+        googleAuth=new GuardianGoogleAuth(this);
         theme=GuardianPanel.index(getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",GuardianPanel.FIRST));
         if(theme<0)theme=0;
         render();
@@ -56,19 +58,38 @@ public final class GuardianProfileActivity extends Activity {
         card.addView(icon,new LinearLayout.LayoutParams(dp(46),dp(46)));
         text(card,"Minha conta Guardian",24,true,Color.WHITE);
         String email=prefs.getString("email","");
-        text(card,email.isEmpty()?"Nenhuma conta selecionada":"Perfil local: "+email,17,true,GuardianPanel.accent(theme));
-        text(card,"Escolha uma conta do Google já disponível no Android para identificar seu perfil no Guardian. O perfil é opcional.",15,false,0xffd4dfec);
-        Button google=action(card,email.isEmpty()?"Escolher conta Google":"Trocar conta Google",this::chooseGoogle);
-        android.graphics.drawable.Drawable logo=getDrawable(R.drawable.universal_google);
-        logo.setBounds(0,0,dp(28),dp(28));google.setCompoundDrawablesRelative(logo,null,null,null);google.setCompoundDrawablePadding(dp(10));
-        if(!email.isEmpty())action(card,"Desvincular perfil local",()->new AlertDialog.Builder(this)
-            .setTitle("Desvincular perfil?")
-            .setMessage("Remove somente a seleção local do Guardian. A conta Google permanece no Android e os ajustes do Guardian não são apagados.")
-            .setNegativeButton("Cancelar",null)
-            .setPositiveButton("Desvincular",(d,n)->{prefs.edit().remove("email").apply();render();}).show());
-        text(card,"Login autenticado e backup na nuvem: ainda indisponíveis. O Guardian não pede senhas, não consulta tokens, não envia o e-mail e não sincroniza configurações.",14,false,0xffd4dfec);
+        com.google.firebase.auth.FirebaseUser account=googleAuth.user();
+        if(account!=null){
+            String name=account.getEmail()==null?"Conta Google":account.getEmail();
+            text(card,"Sessão Google: "+name,17,true,GuardianPanel.accent(theme));
+            text(card,"Identidade autenticada no serviço de contas. Nenhum backup ou sincronização de configurações está ativo.",15,false,0xffd4dfec);
+            Button logout=action(card,"Sair da conta Google",()->googleAuth.signOut((ok,msg)->{Toast.makeText(this,msg,Toast.LENGTH_LONG).show();render();}));
+            logout.setEnabled(!googleAuth.busy());
+        }else if(googleAuth.configured()){
+            text(card,"Entre com o Google para identificar seu perfil. O login é opcional e não concede permissões no Android.",15,false,0xffd4dfec);
+            Button google=action(card,"Entrar com o Google",()->{googleAuth.signIn((ok,msg)->{
+                Toast.makeText(this,msg,Toast.LENGTH_LONG).show();if(ok)prefs.edit().remove("email").apply();render();
+            });render();});
+            google.setEnabled(!googleAuth.busy());addGoogleIcon(google);
+        }else{
+            text(card,email.isEmpty()?"Nenhuma conta selecionada":"Perfil local: "+email,17,true,GuardianPanel.accent(theme));
+            text(card,"A autenticação online ainda não foi configurada neste build. Você pode selecionar um perfil local, sem login na nuvem.",15,false,0xffd4dfec);
+            Button google=action(card,email.isEmpty()?"Escolher conta Google local":"Trocar conta Google local",this::chooseGoogle);
+            addGoogleIcon(google);
+            if(!email.isEmpty())action(card,"Desvincular perfil local",()->new AlertDialog.Builder(this)
+                .setTitle("Desvincular perfil?")
+                .setMessage("Remove somente a seleção local do Guardian. A conta Google permanece no Android e os ajustes do Guardian não são apagados.")
+                .setNegativeButton("Cancelar",null)
+                .setPositiveButton("Desvincular",(d,n)->{prefs.edit().remove("email").apply();render();}).show());
+        }
+        text(card,"O Guardian nunca solicita sua senha. Login não envia logs, áudio ou dados de acessibilidade para a IA. Backup na nuvem não disponível.",14,false,0xffd4dfec);
         setContentView(scroll);scroll.requestApplyInsets();
     }
+    private void addGoogleIcon(Button google){
+        android.graphics.drawable.Drawable logo=getDrawable(R.drawable.universal_google);
+        logo.setBounds(0,0,dp(28),dp(28));google.setCompoundDrawablesRelative(logo,null,null,null);google.setCompoundDrawablePadding(dp(10));
+    }
+    @Override protected void onDestroy(){if(googleAuth!=null)googleAuth.close();super.onDestroy();}
     private void chooseGoogle(){
         try{
             Intent picker=AccountManager.newChooseAccountIntent(null,null,new String[]{"com.google"},null,null,null,null);
