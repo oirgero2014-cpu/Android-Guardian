@@ -179,6 +179,7 @@ public class MainActivity extends Activity {
  @Override public void onResume(){super.onResume();GuardianMonitorService.onActivityResumed();advanced=null;if(!pending)message=ShizukuUsage.enabled(this)?"Modo básico — consulta atualizada.":"Shizuku pausado no Guardian.";if(page!=GuardianNavigation.Screen.PROTECTION||protection==null)render();handler.removeCallbacks(monitorUi);handler.post(monitorUi);handler.removeCallbacks(overviewUi);handler.postDelayed(overviewUi,3000L);if(openAudioRequested){openAudioRequested=false;showAudio();}}
  @Override public void onPause(){handler.removeCallbacks(monitorUi);handler.removeCallbacks(overviewUi);super.onPause();}
  @Override public void onDestroy(){
+   if(guardianAccount!=null)guardianAccount.close();
    if(protection!=null)protection.close();
    destroyed=true;generation++;pending=false;permissionRequestPending=false;connectPermissionPending=false;handler.removeCallbacksAndMessages(null);
    if(backRegistered)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
@@ -983,10 +984,15 @@ public class MainActivity extends Activity {
        catch(RuntimeException e){Toast.makeText(this,"Configurações indisponíveis.",Toast.LENGTH_SHORT).show();}
      }).setNegativeButton("Fechar",null).show();
  }
- private void showGuardianAccount(){
-   new AlertDialog.Builder(this).setTitle("Conta e backup")
-     .setMessage("Modo local ativo. A entrada com Google e a restauração na nuvem ainda não estão disponíveis. Nenhuma credencial é solicitada e nenhum dado é enviado por este painel.")
-     .setPositiveButton("Fechar",null).show();
+ private GuardianAccount guardianAccount;
+ private GuardianAccount accountPanel(){
+   if(guardianAccount==null)guardianAccount=new GuardianAccount(this);
+   return guardianAccount;
+ }
+ private void showGuardianAccount(){accountPanel().show();}
+ @Override protected void onActivityResult(int request,int result,Intent data){
+   super.onActivityResult(request,result,data);
+   if(request==GuardianAccount.PICK)accountPanel().result(result,data);
  }
  private void showGuardianSettings(){
    new AlertDialog.Builder(this).setTitle("Configurações do Guardian")
