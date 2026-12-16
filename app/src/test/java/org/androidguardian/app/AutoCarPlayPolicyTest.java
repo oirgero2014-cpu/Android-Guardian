@@ -1,30 +1,25 @@
 package org.androidguardian.app;
-
 import org.junit.Test;
 import static org.junit.Assert.*;
-import static org.androidguardian.app.AutoCarMediaKeys.Command.*;
-import static org.androidguardian.app.AutoCarPlayPolicy.Action.*;
 
 public class AutoCarPlayPolicyTest {
-    @Test public void onlyPlayWithConsentCanStartCapture(){
-        assertEquals(ASK,AutoCarPlayPolicy.action(PLAY,null,false,false));
-        assertEquals(MUSIC,AutoCarPlayPolicy.action(PLAY,false,false,false));
-        assertEquals(ASSIST,AutoCarPlayPolicy.action(PLAY,true,false,false));
-        assertEquals(MUSIC,AutoCarPlayPolicy.action(PLAY,true,true,true));
-        for(AutoCarMediaKeys.Command c:AutoCarMediaKeys.Command.values()){
-            if(c==PLAY)continue;
-            assertEquals(MUSIC,AutoCarPlayPolicy.action(c,true,false,false));
-            assertEquals(MUSIC,AutoCarPlayPolicy.action(c,null,false,false));
-        }
+    @Test public void requiresCheckedButtonAndMatchingReadyService(){
+        AutoCarPlayPolicy p=new AutoCarPlayPolicy();
+        assertEquals(0,p.arm(false,100));
+        assertFalse(p.take(0,300));
+        long old=p.arm(true,500);
+        long current=p.arm(true,700);
+        assertFalse(p.take(old,800));
+        assertFalse(p.take(0,900));
+        assertTrue(p.take(current,1200));
+        assertFalse(p.take(current,1500));
     }
-    @Test public void pauseDoesNotCancelManualMicTest(){
-        assertEquals(STOP_ASSIST,AutoCarPlayPolicy.action(PAUSE,true,true,true));
-        assertEquals(MUSIC,AutoCarPlayPolicy.action(PAUSE,true,true,false));
-        assertEquals(MUSIC,AutoCarPlayPolicy.action(NEXT,true,true,true));
-    }
-    @Test public void stopAfterIdleGraceOnlyForAssistedPlayback(){
-        assertFalse(AutoCarPlayPolicy.idle(false,20000,0));
-        assertFalse(AutoCarPlayPolicy.idle(true,10999,1000));
-        assertTrue(AutoCarPlayPolicy.idle(true,11000,1000));
+    @Test public void cancelOrLateMicNeverRestartsMusic(){
+        AutoCarPlayPolicy p=new AutoCarPlayPolicy();
+        long id=p.arm(true,100);
+        p.cancel();
+        assertFalse(p.take(id,900));
+        id=p.arm(true,1000);
+        assertFalse(p.take(id,6000));
     }
 }

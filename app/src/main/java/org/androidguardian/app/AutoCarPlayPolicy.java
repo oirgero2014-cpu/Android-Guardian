@@ -1,15 +1,18 @@
 package org.androidguardian.app;
 
-/** Joining the optional microphone test requires both a Play gesture and consent. */
+/** One short-lived join between the green button and its own microphone service. */
 final class AutoCarPlayPolicy {
-    enum Action { MUSIC, ASK, ASSIST, STOP_ASSIST }
-    static Action action(AutoCarMediaKeys.Command cmd, Boolean consent, boolean running, boolean assisted){
-        if(cmd==AutoCarMediaKeys.Command.PAUSE && assisted)return Action.STOP_ASSIST;
-        if(cmd!=AutoCarMediaKeys.Command.PLAY || running)return Action.MUSIC;
-        if(consent==null)return Action.ASK;
-        return consent?Action.ASSIST:Action.MUSIC;
+    private static final java.util.concurrent.atomic.AtomicLong sequence=new java.util.concurrent.atomic.AtomicLong();
+    private long pending,deadline;
+    long arm(boolean checked,long now){
+        pending=checked?sequence.incrementAndGet():0L;
+        deadline=now+5000;
+        return pending;
     }
-    static boolean idle(boolean assisted,long now,long lastMusic){
-        return assisted && now-lastMusic>=10000L;
+    void cancel(){pending=0;}
+    boolean take(long ready,long now){
+        if(now>=deadline)cancel();
+        if(pending==0||pending!=ready)return false;
+        cancel();return true;
     }
 }

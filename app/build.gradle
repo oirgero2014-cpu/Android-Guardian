@@ -5,7 +5,7 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
    buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', '"' + webId + '"'
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 85; versionName '0.22.25-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 86; versionName '0.22.26-dev' }
  buildTypes {
   debug {
    applicationIdSuffix '.test0204'
