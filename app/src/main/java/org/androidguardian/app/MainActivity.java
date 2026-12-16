@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
      style=GuardianPanel.upgrade(style);
      prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
    }
+   if(page==GuardianNavigation.Screen.WATCH)style=GuardianPanel.preference(NxWatchStyle.theme(prefs.getInt("watch_appearance",-1),style));
    int themeIndex=GuardianPanel.index(style);
    glassTheme=themeIndex>=0;nxTheme=themeIndex;
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
@@ -486,10 +487,13 @@ public class MainActivity extends Activity {
  private void showHistory(){
    android.content.SharedPreferences prefs=getSharedPreferences("guardian_history",MODE_PRIVATE);
    String entries=prefs.getString("entries","");
-   new AlertDialog.Builder(this).setTitle("Histórico local")
-     .setMessage(entries.isEmpty()?"Nenhum diagnóstico avançado registrado.":entries)
-     .setNeutralButton("Limpar",(d,w)->prefs.edit().remove("entries").apply())
-     .setPositiveButton("Fechar",null).show();
+   NxDialog dialog=new NxDialog(this,glassTheme?nxTheme:0,"Histórico local",GuardianGlyph.Kind.HISTORY,null);
+   if(entries.isEmpty())dialog.emptyHistory("Nenhum diagnóstico avançado registrado.");
+   else dialog.text(dialog.content,entries,15,false,Gravity.START).setTextIsSelectable(true);
+   dialog.footer("Limpar",entries.isEmpty()?null:()->new AlertDialog.Builder(this).setTitle("Limpar histórico local?")
+      .setMessage("Apaga somente os registros locais do Guardian.").setNegativeButton("Cancelar",null)
+      .setPositiveButton("Limpar",(d,w)->{prefs.edit().remove("entries").apply();dialog.dismiss();showHistory();}).show());
+   dialog.show();
  }
  private String key(AccessibilityServiceInfo s){
    ServiceInfo i=s.getResolveInfo().serviceInfo;
@@ -512,6 +516,7 @@ public class MainActivity extends Activity {
  }
  private void render(){
    if(destroyed)return;
+   loadAppearance();
    int previous=scroll==null?0:scroll.getScrollY();
    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
    monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
@@ -524,15 +529,15 @@ public class MainActivity extends Activity {
    LinearLayout l=surface();
    if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
-   if(!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
+   if(!glassTheme&&!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
    label(l,"Guardian Watch",23,FG,true,Gravity.START);
    LinearLayout hero=glass(l);
-   int cyan=lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
+   int cyan=glassTheme?NxWatchStyle.cyan(nxTheme):lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
    GradientDrawable rim=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{GREEN,cyan});
    rim.setCornerRadius(dp(21));
    GradientDrawable inner=panel(lightUi?0xffedf9f3:violetUi?0xff34254b:0xff173739,lightUi?0xffe0f3f5:violetUi?0xff171a35:0xff182433,0,19);
    android.graphics.drawable.LayerDrawable frame=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{rim,inner});
-   frame.setLayerInset(1,dp(2),dp(2),dp(2),dp(2));hero.setBackground(frame);
+   frame.setLayerInset(1,dp(2),dp(2),dp(2),dp(2));hero.setBackground(glassTheme?NxWatchStyle.surface(this,nxTheme,false,23):frame);
    hero.setPadding(dp(12),dp(12),dp(12),dp(12));
    boolean apiKnown=false;
    AccessibilityManager m=getSystemService(AccessibilityManager.class);
@@ -556,7 +561,7 @@ public class MainActivity extends Activity {
    boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER);top.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
    hero.addView(top,new LinearLayout.LayoutParams(-1,-2));
-   radar=new WatchRadar(this,GREEN,cyan,SUB);
+   radar=new WatchRadar(this,GREEN,cyan,SUB,nxTheme);
    top.addView(radar,narrow?new LinearLayout.LayoutParams(dp(152),dp(152)):new LinearLayout.LayoutParams(0,dp(156),.46f));
    LinearLayout stats=new LinearLayout(this);stats.setOrientation(LinearLayout.VERTICAL);stats.setPadding(dp(6),0,0,0);
    top.addView(stats,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,.54f));
@@ -564,7 +569,7 @@ public class MainActivity extends Activity {
    watchMetric(stats,"Habilitados",configured==null?"—":String.valueOf(configured.size()),GREEN);
    watchMetric(stats,"Reportados pela API",apiKnown?String.valueOf(api.size()):"—",cyan);
    watchMetric(stats,"Vigiados",String.valueOf(watched.size()),SUB);
-   LinearLayout strip=new LinearLayout(this);strip.setGravity(Gravity.CENTER_VERTICAL);strip.setPadding(dp(10),dp(7),dp(10),dp(7));strip.setBackground(panel(lightUi?0xfff6fffa:0x333c6272,lightUi?0xfff0f8ff:0x33435a73,BORDER,13));
+   LinearLayout strip=new LinearLayout(this);strip.setGravity(Gravity.CENTER_VERTICAL);strip.setPadding(dp(10),dp(7),dp(10),dp(7));strip.setBackground(glassTheme?NxWatchStyle.surface(this,nxTheme,false,14):panel(lightUi?0xfff6fffa:0x333c6272,lightUi?0xfff0f8ff:0x33435a73,BORDER,13));
    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(10);hero.addView(strip,sp);
    LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);strip.addView(words,new LinearLayout.LayoutParams(0,-2,1));
    label(words,"Monitoramento em segundo plano",14,FG,true,Gravity.START);
@@ -604,7 +609,7 @@ public class MainActivity extends Activity {
    ArrayAdapter<String> filters=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
      new String[]{"Todos","Habilitados","Falhas registradas","Desabilitados","Estado desconhecido","Serviços vigiados"});
    filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   spinner.setAdapter(filters);l.addView(spinner);spinner.setSelection(filter,false);
+   spinner.setAdapter(filters);if(glassTheme){spinner.setBackground(NxWatchStyle.surface(this,nxTheme,false,16));spinner.setPadding(dp(12),0,dp(12),0);spinner.setMinHeight(dp(48));}l.addView(spinner);spinner.setSelection(filter,false);
    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
      @Override public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int position,long id){
        if(filter!=position){filter=position;render();}
@@ -656,7 +661,8 @@ public class MainActivity extends Activity {
      CheckBox watch=new CheckBox(this);
      watch.setText("Vigiar autorização deste serviço");
      watch.setTextColor(FG);
-     watch.setChecked(selected);
+     if(glassTheme)watch.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+     watch.setMinHeight(dp(48));watch.setChecked(selected);
      watch.setEnabled(selected || enabledKnown);
      card.addView(watch);
      watch.setOnCheckedChangeListener((v,checked)->{
@@ -697,7 +703,7 @@ public class MainActivity extends Activity {
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(6);parent.addView(row,p);return row;
  }
  private Button watchTile(LinearLayout row,String title,String description,GuardianGlyph.Kind kind,Runnable run,boolean narrow){
-   Button b=new Button(this);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(14);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+   Button b=new Button(this);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(14);b.setGravity(glassTheme?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
    b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(102));b.setPadding(dp(10),dp(10),dp(10),dp(10));
    android.text.SpannableString content=new android.text.SpannableString(title+"\n"+description);
    content.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
@@ -752,7 +758,7 @@ public class MainActivity extends Activity {
    return panel(active?0xff14392e:GuardianBlack.TOP,active?0xff071c17:GuardianBlack.CARD,active?GREEN:BORDER,radius);
  }
  private GradientDrawable glassBackground(boolean selected){
-   if(glassTheme)return NxGlass.surface(this,nxTheme,selected,22);
+   if(glassTheme)return page==GuardianNavigation.Screen.WATCH?NxWatchStyle.surface(this,nxTheme,selected,22):NxGlass.surface(this,nxTheme,selected,22);
    if(blackUi)return blackPanel(selected,20);
    if(violetUi)return GuardianStyle.violetGlass(this,selected);
    int start=lightUi?(selected?0xffc7e9d5:0xfaffffff):selected?0xf22d5b46:0xe6294740;
@@ -764,7 +770,7 @@ public class MainActivity extends Activity {
    GuardianGlyph d=new GuardianGlyph(kind,color);d.setBounds(0,0,dp(size),dp(size));return d;
  }
  private GradientDrawable dockGlass(boolean active,int radius){
-   if(glassTheme)return NxGlass.surface(this,nxTheme,active,radius);
+   if(glassTheme)return page==GuardianNavigation.Screen.WATCH?NxWatchStyle.surface(this,nxTheme,active,radius):NxGlass.surface(this,nxTheme,active,radius);
    if(blackUi)return blackPanel(active,radius);
    if(violetUi)return GuardianStyle.violetGlass(this,active);
    int first=lightUi?(active?0xffbbead6:0xfff8fffb):active?0xff285e4e:0xff3a4548;
@@ -790,11 +796,11 @@ public class MainActivity extends Activity {
    String[] titles={text("Início","Home","Inicio"),text("Acessibilidade","Accessibility","Accesibilidad"),"AutoCAR"};
    GuardianGlyph.Kind[] icons={GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.LOCK,GuardianGlyph.Kind.CHART};
    Runnable[] actions={()->navigate(GuardianNavigation.Screen.HOME),()->navigate(GuardianNavigation.Screen.WATCH),this::openAutoCar};
-   if(glassTheme){titles=new String[]{text("Início","Home","Inicio"),"Apps",text("Ajustes","Settings","Ajustes")};icons=new GuardianGlyph.Kind[]{GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.NX_GEAR};actions=new Runnable[]{()->navigate(GuardianNavigation.Screen.HOME),this::showAccessibilityCatalog,this::openNxSettings};}
+   if(glassTheme&&page!=GuardianNavigation.Screen.WATCH){titles=new String[]{text("Início","Home","Inicio"),"Apps",text("Ajustes","Settings","Ajustes")};icons=new GuardianGlyph.Kind[]{GuardianGlyph.Kind.HOME,GuardianGlyph.Kind.APPS,GuardianGlyph.Kind.NX_GEAR};actions=new Runnable[]{()->navigate(GuardianNavigation.Screen.HOME),this::showAccessibilityCatalog,this::openNxSettings};}
    int fontWidth=Math.round(54*getResources().getConfiguration().fontScale);
    boolean compact=getResources().getConfiguration().screenWidthDp<fontWidth*3+28;
    for(int i=0;i<titles.length;i++){
-     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||!glassTheme&&i==1&&page==GuardianNavigation.Screen.WATCH;
+     boolean active=i==0&&page==GuardianNavigation.Screen.HOME||i==1&&page==GuardianNavigation.Screen.WATCH;
      Button b=navButton(titles[i],icons[i],active,actions[i]);
      row.addView(b,compact?new LinearLayout.LayoutParams(dp(Math.max(54,fontWidth)),-2):new LinearLayout.LayoutParams(0,-2,1));
    }
@@ -823,7 +829,7 @@ public class MainActivity extends Activity {
    controls.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
    Button globe=headerButton(text("Idioma","Language","Idioma"),GuardianGlyph.Kind.GLOBE,this::chooseLanguage);
    controls.addView(globe,new LinearLayout.LayoutParams(-2,-2));
-   Button theme=headerButton(text("Tema","Theme","Tema"),GuardianGlyph.Kind.MOON,this::chooseAppearance);
+   Button theme=headerButton(text("Tema","Theme","Tema"),GuardianGlyph.Kind.MOON,page==GuardianNavigation.Screen.WATCH?this::chooseWatchAppearance:this::chooseAppearance);
    LinearLayout.LayoutParams themeParams=new LinearLayout.LayoutParams(-2,-2);themeParams.setMarginStart(dp(6));controls.addView(theme,themeParams);
    l.addView(row,new LinearLayout.LayoutParams(-1,-2));
    if(stackHeader){controls.setPadding(dp(12),0,dp(12),dp(6));l.addView(controls,new LinearLayout.LayoutParams(-1,-2));}
@@ -837,6 +843,17 @@ public class MainActivity extends Activity {
          getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putString("language",values[n].name()).apply();
          language=values[n];d.dismiss();render();
        }).setNegativeButton(text("Cancelar","Cancel","Cancelar"),null).show();
+ }
+ private void chooseWatchAppearance(){
+   int selected=nxTheme;
+   NxDialog dialog=new NxDialog(this,selected,"Temas Guardian Watch",GuardianGlyph.Kind.MOON,"Somente o painel de acessibilidade");
+   for(int i=0;i<GuardianPanel.NAMES.length;i++){
+     final int theme=i;
+     dialog.item(GuardianPanel.NAMES[i]+(i==selected?"  ✓":""),GuardianGlyph.Kind.MOON,()->{
+       getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putInt("watch_appearance",theme).apply();render();
+     });
+   }
+   dialog.footer(null,null);dialog.show();
  }
  private void chooseAppearance(){
    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
@@ -953,12 +970,17 @@ public class MainActivity extends Activity {
    updateMonitorUi();
    updateShizukuStatus();
  }
+ private void openGuardianProfile(){startActivity(new Intent(this,GuardianProfileActivity.class));}
  private void openNxSettings(){
-   new AlertDialog.Builder(this).setTitle("Android Guardian · NX Glass")
-      .setItems(new String[]{"Aparência · 3 painéis NX","Idioma","Sobre o Guardian"},(d,i)->{
-        if(i==0)chooseAppearance();else if(i==1)chooseLanguage();else showAbout();
-      }).setNegativeButton("Fechar",null).show();
+   NxDialog dialog=new NxDialog(this,glassTheme?nxTheme:0,"Android Guardian",GuardianGlyph.Kind.NX_GEAR,"NX Glass");
+   dialog.item("Aparência · 3 painéis NX",GuardianGlyph.Kind.MOON,this::chooseAppearance);
+   dialog.item("Idioma",GuardianGlyph.Kind.GLOBE,this::chooseLanguage);
+   dialog.item("Minha conta Guardian",GuardianGlyph.Kind.NX_PROFILE,this::openGuardianProfile);
+   dialog.item("Assistente Guardian",GuardianGlyph.Kind.INFO,this::openAssistant);
+   dialog.item("Sobre o Guardian",GuardianGlyph.Kind.INFO,this::showAbout);
+   dialog.footer(null,null);dialog.show();
  }
+ private void openAssistant(){startActivity(new Intent(this,GuardianAssistantActivity.class));}
  private Button nxIconButton(GuardianGlyph.Kind kind,String description,Runnable action){
    Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
    b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);
@@ -977,7 +999,7 @@ public class MainActivity extends Activity {
    title.setTextSize(18);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(5),0,0,0);
    top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
    top.addView(nxIconButton(GuardianGlyph.Kind.NX_BELL,"Histórico de monitoramento",this::showHistory),new LinearLayout.LayoutParams(dp(48),dp(48)));
-   top.addView(nxIconButton(GuardianGlyph.Kind.NX_PROFILE,"Sobre o Guardian",this::showAbout),new LinearLayout.LayoutParams(dp(48),dp(48)));
+   top.addView(nxIconButton(GuardianGlyph.Kind.NX_PROFILE,"Minha conta Guardian",this::openGuardianProfile),new LinearLayout.LayoutParams(dp(48),dp(48)));
    top.addView(nxIconButton(GuardianGlyph.Kind.NX_GEAR,"Configurações e aparência",this::openNxSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));
    root.addView(top,new LinearLayout.LayoutParams(-1,-2));
  }
@@ -1187,6 +1209,7 @@ public class MainActivity extends Activity {
  private void showAbout(){
    new AlertDialog.Builder(this).setTitle("Android Guardian")
     .setNeutralButton("Android e iPhone",(d,w)->diagnosticInfo())
+    .setNegativeButton("Minha conta",(d,w)->openGuardianProfile())
     .setMessage("Versão "+versionName()+" • experimental\n\nSeu Android. Sua liberdade. Sua proteção.\n\nIdealizado por Rogério dos Santos.\n\nUm projeto inspirado por Deus e desenvolvido com a colaboração da inteligência artificial do ChatGPT, com o propósito de ajudar pessoas.\n\nDe Nova Almeida, Serra – Espírito Santo, para o mundo!\n\nTudo posso naquele que me fortalece. — Filipenses 4:13\n\nPara honra e glória de Deus!")
     .setPositiveButton("Fechar",null).show();
  }

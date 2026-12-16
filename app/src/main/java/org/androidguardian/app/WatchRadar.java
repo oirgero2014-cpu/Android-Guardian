@@ -8,13 +8,13 @@ import android.animation.ValueAnimator;
 /** Animated foreground indicator, not an extra polling loop. */
 final class WatchRadar extends View {
     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final int mint,cyan,muted;
+    private final int mint,cyan,muted,theme;
     private final GuardianGlyph shield;
     private boolean running;
     private final ValueAnimator sweep=ValueAnimator.ofFloat(0,360);
     private float angle;
-    WatchRadar(Context ctx,int mint,int cyan,int muted){
-        super(ctx);this.mint=mint;this.cyan=cyan;this.muted=muted;
+    WatchRadar(Context ctx,int mint,int cyan,int muted,int theme){
+        super(ctx);this.mint=mint;this.cyan=cyan;this.muted=muted;this.theme=theme;
         shield=new GuardianGlyph(GuardianGlyph.Kind.SHIELD,mint);shield.setBounds(69,36,91,58);
         sweep.setDuration(5200);sweep.setRepeatCount(ValueAnimator.INFINITE);
         sweep.setInterpolator(new android.view.animation.LinearInterpolator());
@@ -37,6 +37,11 @@ final class WatchRadar extends View {
         for(int r=24;r<=72;r+=16)c.drawCircle(80,80,r,pen);
         for(int i=0;i<72;i++){c.drawLine(80,17,80,i%9==0?30:20,pen);c.rotate(5,80,80);}
         pen.setStrokeWidth(2);pen.setColor(mint);c.drawCircle(80,80,65,pen);
+        if(theme>=0){
+            pen.setStrokeWidth(theme==1?8:3);pen.setShader(new SweepGradient(80,80,new int[]{mint,cyan,theme==1?0xffe8f3ff:mint,cyan,mint},null));
+            c.drawCircle(80,80,76,pen);pen.setShader(null);
+            pen.setColor(cyan);pen.setStrokeWidth(1);c.drawCircle(80,80,70,pen);
+        }
         c.save();c.rotate(angle,80,80);
         for(int i=0;i<4;i++){
             pen.setColor(i%2==0?cyan:mint);pen.setStrokeWidth(4);

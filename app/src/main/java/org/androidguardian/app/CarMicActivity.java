@@ -104,6 +104,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addAutoCarThemePicker(body,scroll);
         addAudioTools(body);
         addUniversalPanel(body);
+        addCarCompatibility(body);
         card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.CENTER);
         card.setPadding(dp(16),dp(5),dp(16),dp(16));
         MusicGlass.apply(card,MusicGlass.Part.PANEL);
@@ -229,23 +230,51 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         universal.topMargin=dp(10);parent.addView(panel,universal);
         text(panel,"GUARDIAN UNIVERSAL",20,true).setGravity(Gravity.CENTER);
         text(panel,"Uma identidade. Duas plataformas.",13,false).setGravity(Gravity.CENTER);
-        LinearLayout choices=new LinearLayout(this);panel.addView(choices,-1,-2);
-        Button androidButton=new Button(this),ios=new Button(this);
-        androidButton.setAllCaps(false);ios.setAllCaps(false);
-        androidButton.setText("Android\nAndroid Auto");ios.setText("iPhone\niOS · CarPlay");
-        androidButton.setTextColor(GREEN);ios.setTextColor(0xffc8ddff);
-        AudioGlass.key(androidButton,AudioGlass.MINT,14);androidButton.setSelected(true);
-        AudioGlass.key(ios,AudioGlass.SILVER,14);ios.setContentDescription("iPhone e CarPlay • informações sobre disponibilidade");
-        androidButton.setMinHeight(dp(68));ios.setMinHeight(dp(68));
-        choices.addView(androidButton,new LinearLayout.LayoutParams(0,-2,1));
-        choices.addView(ios,new LinearLayout.LayoutParams(0,-2,1));
-        TextView info=text(panel,"Android selecionado · recursos disponíveis neste aparelho.",13,false);info.setGravity(Gravity.CENTER);
-        androidButton.setOnClickListener(v->{info.setText("Android selecionado · recursos disponíveis neste aparelho.");});
-        ios.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
-            .setTitle("iOS Guardian · projeto futuro")
-            .setMessage("A versão para iPhone e Apple CarPlay ainda não está disponível. Este aplicativo é para Android. A versão iOS exigirá desenvolvimento próprio e aprovação da Apple.")
-            .setPositiveButton("Entendi",null).show());
+        text(panel,"Android disponível · iOS planejado",13,false).setGravity(Gravity.CENTER);
+        LinearLayout choices=new LinearLayout(this);
+        boolean narrow=getResources().getConfiguration().screenWidthDp<330||getResources().getConfiguration().fontScale>1.3f;
+        choices.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);panel.addView(choices,-1,-2);
+        universalChoice(choices,R.drawable.universal_android,"Android","Android Auto","Selecionado ✓",true,narrow,
+            ()->Toast.makeText(this,GuardianUniversalInfo.ANDROID_STATUS,Toast.LENGTH_SHORT).show());
+        universalChoice(choices,R.drawable.universal_iphone,"iPhone","iOS · Apple CarPlay","Indisponível · Saiba mais",false,narrow,
+            ()->new android.app.AlertDialog.Builder(this).setTitle("iOS Guardian · projeto futuro")
+                .setMessage("A versão para iPhone e Apple CarPlay ainda não está disponível. Este APK é para Android. Uma versão iOS exige desenvolvimento próprio e, para CarPlay, aprovação da Apple. Shizuku e ADB são recursos do Android.")
+                .setPositiveButton("Entendi",null).show());
+        text(panel,GuardianUniversalInfo.ANDROID_STATUS,13,false).setGravity(Gravity.CENTER);
         text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
+    }
+
+    private void universalChoice(LinearLayout parent,int art,String title,String sub,String status,boolean android,boolean narrow,Runnable action){
+        LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setPadding(dp(8),dp(8),dp(8),dp(8));
+        AudioGlass.card(tile,android?AudioGlass.MINT:AudioGlass.SILVER);
+        LinearLayout.LayoutParams p=narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+        p.setMargins(dp(3),dp(6),dp(3),dp(6));parent.addView(tile,p);
+        ImageView picture=new ImageView(this);picture.setImageResource(art);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tile.addView(picture,-1,dp(140));
+        text(tile,title,19,true).setGravity(Gravity.CENTER);
+        text(tile,sub,13,false).setGravity(Gravity.CENTER);
+        dashboardButton(tile,status,android?AudioGlass.MINT:AudioGlass.SILVER,action);
+    }
+    private void addCarCompatibility(LinearLayout parent){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(12),dp(12),dp(12),dp(12));
+        AudioGlass.card(panel,AudioGlass.SILVER);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(10);parent.addView(panel,p);
+        text(panel,"Compatibilidade automotiva",19,true);
+        int[] images={R.drawable.universal_auto,R.drawable.universal_headunit,R.drawable.universal_bluetooth};
+        boolean narrow=getResources().getConfiguration().screenWidthDp<330||getResources().getConfiguration().fontScale>1.3f;
+        for(int i=0;i<images.length;i++){
+            LinearLayout row=new LinearLayout(this);row.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0,dp(10),0,dp(10));panel.addView(row,-1,-2);
+            ImageView picture=new ImageView(this);picture.setImageResource(images[i]);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(picture,new LinearLayout.LayoutParams(narrow?-1:dp(100),dp(84)));
+            LinearLayout desc=new LinearLayout(this);desc.setOrientation(LinearLayout.VERTICAL);desc.setPadding(dp(10),0,0,0);
+            row.addView(desc,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+            text(desc,GuardianUniversalInfo.CAR_TITLES[i],16,true);
+            text(desc,GuardianUniversalInfo.CAR_DETAILS[i],14,false);
+            if(i<images.length-1){View line=new View(this);line.setBackgroundColor(0xff45545b);panel.addView(line,-1,dp(1));}
+        }
+        text(panel,"Confirme a compatibilidade com o veículo parado e em volume baixo.",12,false);
     }
 
     /** Playback controls are independent of the microphone test. */

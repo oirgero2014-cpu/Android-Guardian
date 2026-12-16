@@ -26,6 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Test AI proxy contract (mocked)
+        run: cd backend && python3 -m unittest -v
       - name: Test, assemble and lint the standalone AutoCar build
         run: gradle -PautocarStandalone=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify package, label, tests and APK signature
@@ -48,19 +50,19 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".GuardianPanelTest"):
+          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
               assert any(s.get("name", "").endswith(suffix) and int(s.get("tests")) > int(s.get("skipped", "0")) for s in suites)
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-nx-0.22.31-apk
+          name: guardian-nx-0.22.32-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/development/guardian-0.22.28-lite'
+    if: false # Hold publication until AI server is configured and verified.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -69,7 +71,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: guardian-nx-0.22.31-apk
+          name: guardian-nx-0.22.32-apk
           path: verified
       - name: Publish verified NX Glass APK as experimental
         shell: bash
@@ -81,11 +83,11 @@ jobs:
           set -euo pipefail
           cd verified
           echo "$EXPECTED_SHA  app-debug.apk" | sha256sum -c -
-          mv app-debug.apk Android-Guardian-0.22.31-dev-NX-Glass.apk
-          sha256sum Android-Guardian-0.22.31-dev-NX-Glass.apk > Android-Guardian-0.22.31-dev-NX-Glass.apk.sha256
-          tag=guardian-nx-0.22.31-dev
+          mv app-debug.apk Android-Guardian-0.22.32-dev-NX-Glass.apk
+          sha256sum Android-Guardian-0.22.32-dev-NX-Glass.apk > Android-Guardian-0.22.32-dev-NX-Glass.apk.sha256
+          tag=guardian-nx-0.22.32-dev
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite."
             exit 0
           fi
-          gh release create "$tag" Android-Guardian-0.22.31-dev-NX-Glass.apk Android-Guardian-0.22.31-dev-NX-Glass.apk.sha256 --target "$GITHUB_SHA" --title 'Android Guardian 0.22.31-dev NX Glass 2027 — teste' --notes 'Esmeralda NX, Titanium Blue NX, Aurora NX com escudo 3D e cabeçalho aprovado. Interface interna do AutoCAR preservada. Instalação separada autocar91; testes físicos pendentes. Não execute dois monitores simultaneamente.' --prerelease --latest=false
+          gh release create "$tag" Android-Guardian-0.22.32-dev-NX-Glass.apk Android-Guardian-0.22.32-dev-NX-Glass.apk.sha256 --target "$GITHUB_SHA" --title 'Android Guardian 0.22.32-dev NX Glass 2027 — teste' --notes 'Design NX preservado. AutoCAR com painéis informativos de plataformas e compatibilidade; perfil Google local opcional, sem login autenticado ou nuvem. Interface interna do AutoCAR preservada. Instalação separada autocar92; testes físicos pendentes. Não execute dois monitores simultaneamente.' --prerelease --latest=false
