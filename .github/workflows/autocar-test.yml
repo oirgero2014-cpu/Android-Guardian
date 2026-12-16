@@ -1,7 +1,7 @@
-name: AutoCar experimental APK
+name: Guardian Lite experimental APK
 on:
   push:
-    branches: [fix/autocar-audio-continuity]
+    branches: [development/guardian-0.22.28-lite]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,13 +43,13 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest"):
+          for suffix in (".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest"):
               assert any(s.get("name", "").endswith(suffix) and int(s.get("tests")) > int(s.get("skipped", "0")) for s in suites)
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: autocar-experimental-apk
+          name: guardian-lite-0.22.28-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

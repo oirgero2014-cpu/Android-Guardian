@@ -57,7 +57,10 @@ public final class AppCatalogActivity extends Activity {
     private void theme(){
         int appearance=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",0);
         light=appearance==2;violet=appearance==3;
-        if(violet){GREEN=0xffc5a4ff;SUB=0xffd1c6e7;DARK=0xff100c21;BORDER=0xff594779;CARD=0xff211735;ACTIVE=0xff392657;}
+        if(GuardianPanel.index(appearance)==0){DARK=0xff00170f;CARD=0xff153b30;ACTIVE=0xff205744;BORDER=0xff479b80;GREEN=0xff6bffb2;}
+        else if(GuardianPanel.index(appearance)==1){DARK=0xff031327;CARD=0xff18334c;ACTIVE=0xff244e70;BORDER=0xff4c90b9;GREEN=0xff72dcff;}
+        else if(GuardianPanel.index(appearance)==2){DARK=0xff100921;CARD=0xff30234c;ACTIVE=0xff473165;BORDER=0xff8c6bb9;GREEN=0xffd4afff;}
+        else if(violet){GREEN=0xffc5a4ff;SUB=0xffd1c6e7;DARK=0xff100c21;BORDER=0xff594779;CARD=0xff211735;ACTIVE=0xff392657;}
         else if(light){GREEN=0xff07683d;SUB=0xff40594b;DARK=0xffeaf4ef;BORDER=0xffa2c7b1;CARD=0xfff9fffb;ACTIVE=0xffd7f1e2;FG=0xff11261c;}
         else if(appearance==1){DARK=0xff080b0c;BORDER=0xff465556;CARD=0xff1d2425;ACTIVE=0xff303c3d;}
     }
@@ -77,7 +80,8 @@ public final class AppCatalogActivity extends Activity {
     private BaseAdapter adapter;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable panel(int fill,int border,int radius){
-        GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));
+        GradientDrawable d=new GradientDrawable();
+        if(!light && radius>0){int highlight=android.graphics.Color.rgb(Math.min(255,Color.red(fill)+22),Math.min(255,Color.green(fill)+22),Math.min(255,Color.blue(fill)+22));d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{highlight,fill});}else d.setColor(fill);d.setCornerRadius(dp(radius));
         if(border!=0)d.setStroke(dp(1),border);return d;
     }
     private TextView text(String value,int size,int color,boolean bold){
@@ -97,8 +101,8 @@ public final class AppCatalogActivity extends Activity {
         theme();
         if(light)setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
-        cache=new CacheBatchController(this);
-        accessibility=getIntent().getBooleanExtra(EXTRA_ACCESSIBILITY,false);
+        // No cache controller is created in Lite.
+        accessibility=true; // Lite: authorization catalog only.
         if(!accessibility)op=GuardianAppOperation.from(getIntent().getStringExtra("operation"));
         if(saved!=null){
             category=Math.max(0,Math.min(accessibility?2:3,saved.getInt("category",0)));
@@ -143,7 +147,7 @@ public final class AppCatalogActivity extends Activity {
             clear.setOnClickListener(v->{model.clear();refresh();});
         }
         subset=new CheckBox(this);subset.setText(accessibility?"Somente aplicativos com serviço":"Somente marcados");subset.setTextColor(FG);subset.setTextSize(14);
-        if(saved!=null)subset.setChecked(saved.getBoolean("subset",false));
+        subset.setChecked(saved==null||saved.getBoolean("subset",true));
         if(accessibility||selecting())line(root,subset,4);
         if(!accessibility)model.setMarkedOnly(subset.isChecked());
         subset.setOnCheckedChangeListener((v,checked)->{if(!accessibility)model.setMarkedOnly(checked);refresh();});
@@ -245,7 +249,7 @@ public final class AppCatalogActivity extends Activity {
             tabs[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x3362f3a3),panel(i==category?ACTIVE:CARD,i==category?GREEN:BORDER,14),null));
         }
         String status=data==null?"Consultando aplicativos…":visible.size()+" de "+(users+systems)+" aplicativos visíveis";
-        if(data!=null && accessibility)status+=" · "+serviceApps+" com serviço, "+enabledApps+" autorizados\nToque no interruptor para confirmar no Android.";
+        if(data!=null && accessibility)status+=" · "+serviceApps+" com serviço, "+enabledApps+" autorizados\nInterruptor: autorização no Android. Marcação: vigilância do serviço.";
         if(data!=null && selecting())status+=" · "+model.markedCount()+" marcados";
         if(data!=null && !data.inventoryKnown)status+="\nInventário parcial ou indisponível.";
         if(data!=null && accessibility && !data.accessibilityKnown)status+="\nConsulta de serviços indisponível ou parcial.";
@@ -320,6 +324,21 @@ public final class AppCatalogActivity extends Activity {
                     View divider=new View(AppCatalogActivity.this);divider.setBackgroundColor(BORDER);
                     LinearLayout.LayoutParams sep=new LinearLayout.LayoutParams(-1,dp(1));sep.topMargin=dp(8);body.addView(divider,sep);
                     line(body,row,3);
+                    CheckBox watch=new CheckBox(AppCatalogActivity.this);
+                    boolean watched=PermissionSelection.read(AppCatalogActivity.this).contains(service.component);
+                    watch.setText("Vigiar este serviço");watch.setTextColor(FG);
+                    watch.setButtonTintList(ColorStateList.valueOf(GREEN));
+                    watch.setMinHeight(dp(48));watch.setChecked(watched);
+                    watch.setEnabled(watched||service.state==AccessibilityAuthorizationModel.State.ENABLED);
+                    watch.setOnCheckedChangeListener((v,checked)->{
+                        if(PermissionSelection.set(AppCatalogActivity.this,service.component,checked)){
+                            GuardianMonitorService.onPermissionSelectionChanged();
+                        }else{
+                            Toast.makeText(AppCatalogActivity.this,"Não foi possível salvar a seleção.",Toast.LENGTH_LONG).show();
+                            refresh();
+                        }
+                    });
+                    line(body,watch,0);
                 }
             }
         }

@@ -84,7 +84,11 @@ final class AutoCarExtraGainTrial {
     boolean valid(AudioManager audio){
         if(!active()||!allowed(audio))return false;
         for(DynamicsProcessing d:limited)verify(d,confirmedGain);
-        for(Engine e:engines)if(!e.effect.hasControl()||!e.effect.getEnabled())return false;
+        for(Engine e:engines){
+            if(!e.effect.hasControl()||!e.effect.getEnabled())return false;
+            float read=e.effect.getTargetGain();
+            if(!Float.isFinite(read)||Math.abs(read-confirmedGain)>1f)return false;
+        }
         return true;
     }
     int adjust(AudioManager audio,int step){
@@ -106,6 +110,7 @@ final class AutoCarExtraGainTrial {
                 throw new IllegalStateException("Gain not accepted");
             highest=Math.max(highest,Math.round(read));
         }
+        confirmedGain=target;
         if(!valid(audio))throw new IllegalStateException("Trial interrupted");
         return highest;
     }
@@ -124,3 +129,4 @@ final class AutoCarExtraGainTrial {
         engines.clear();global=false;
     }
 }
+

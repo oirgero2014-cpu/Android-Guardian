@@ -11,6 +11,9 @@ final class AutoCarExtraGainPolicy {
         int target=AutoCarEqPolicy.clamp(requested,0,MAX_STEP);
         return Math.min(target,AutoCarEqPolicy.clamp(current,0,MAX_STEP)+2);
     }
+    static boolean captureCompatible(boolean running, boolean usingFocus){
+        return !running || !usingFocus;
+    }
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){
         return !fixed&&AutoCarVolumePolicy.valid(min,max,current);
@@ -23,3 +26,4 @@ final class AutoCarExtraGainPolicy {
         return Math.min(cap,(int)Math.round(2000*Math.log10(1+fraction)));
     }
 }
+

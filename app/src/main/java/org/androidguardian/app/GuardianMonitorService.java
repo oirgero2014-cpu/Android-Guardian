@@ -21,7 +21,7 @@ import rikka.shizuku.Shizuku;
 
 /** User-authorized, read-only monitoring. No wake lock or permission writes. */
 public final class GuardianMonitorService extends Service {
-    private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts", SPECIAL_ALERTS = "guardian_special_alerts";
+    private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
     static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
     static final String STOP = "org.androidguardian.app.STOP_WATCH";
     private static final int ONGOING_ID = 301, ALERT_ID = 302, PERMISSION_ALERT_ID = 304;
@@ -35,7 +35,6 @@ public final class GuardianMonitorService extends Service {
     private boolean localPending;
     private final MonitorState state = new MonitorState();
     private final PermissionWatch permissionWatch = new PermissionWatch();
-    private final java.util.EnumMap<SpecialAccessType,PermissionWatch> specialWatch = new java.util.EnumMap<>(SpecialAccessType.class);
     private boolean permissionObserverRegistered;
     private final Runnable permissionTick = this::checkWatchedPermissions;
     private final android.database.ContentObserver permissionObserver =
@@ -108,8 +107,6 @@ public final class GuardianMonitorService extends Service {
         notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(ONGOING, "Guardian Watch", NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel(ALERTS, "Falhas de acessibilidade", NotificationManager.IMPORTANCE_DEFAULT));
-        notifications.createNotificationChannel(new NotificationChannel(SPECIAL_ALERTS, "Vigilância de permissões especiais", NotificationManager.IMPORTANCE_DEFAULT));
-        for(SpecialAccessType type:SpecialAccessType.values())specialWatch.put(type,new PermissionWatch());
         Shizuku.addBinderDeadListener(dead);
         Shizuku.addBinderReceivedListener(received);
     }
@@ -170,10 +167,6 @@ public final class GuardianMonitorService extends Service {
                 false, permissionObserver);
             permissionObserverRegistered = true;
         } catch (RuntimeException ignored) { /* Periodic reads still available. */ }
-        try{
-            getContentResolver().registerContentObserver(android.provider.Settings.Secure.getUriFor(SpecialAccessData.NOTIFICATION_SETTING),false,permissionObserver);
-            permissionObserverRegistered=true;
-        }catch(RuntimeException ignored){ /* Periodic selected-access reads are still available. */ }
         persistReport(false); sample(false);
         return START_NOT_STICKY;
     }
@@ -217,39 +210,11 @@ public final class GuardianMonitorService extends Service {
         if (service != null) service.checkWatchedPermissions();
     }
     static void onSpecialAccessSelectionChanged(){
-        GuardianMonitorService service=runningInstance;
-        if(service!=null)service.checkSpecialAccesses();
+        // Extra permission monitoring disabled in Lite.
     }
     @android.annotation.SuppressLint("MissingPermission")
-    private void checkSpecialAccesses(){
-        if(!active||disposed)return;
-        for(SpecialAccessType type:SpecialAccessType.values()){
-            java.util.Set<String> selected=SpecialAccessData.selected(this,type);
-            PermissionWatch watch=specialWatch.get(type);
-            if(selected.isEmpty()){
-                watch.accept(selected,java.util.Collections.emptySet());notifications.cancel(type.notificationId);continue;
-            }
-            PermissionWatch.Result result=watch.accept(selected,SpecialAccessData.read(this,type));
-            if(!result.known)continue;
-            if(!result.newlyMissing.isEmpty()){
-                String details=android.text.TextUtils.join("\n",result.newlyMissing);
-                DiagnosticHistory.event(this,type.title+" — acesso vigiado não encontrado: "+android.text.TextUtils.join(", ",result.newlyMissing));
-                if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED){
-                    PendingIntent review=PendingIntent.getActivity(this,type.notificationId,new Intent(this,SpecialAccessActivity.class)
-                        .putExtra(SpecialAccessActivity.EXTRA_TYPE,type.key),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-                    notifications.notify(type.notificationId,new Notification.Builder(this,SPECIAL_ALERTS)
-                        .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(type.title+": revise o acesso")
-                        .setContentText(result.newlyMissing.size()+" acesso(s) selecionado(s) ausente(s) na consulta")
-                        .setStyle(new Notification.BigTextStyle().bigText(details+"\nConfira se a alteração foi intencional. Motivo não determinado."))
-                        .setContentIntent(review).setAutoCancel(true).build());
-                }
-            }else if(result.missing.isEmpty())notifications.cancel(type.notificationId);
-            if(!result.restored.isEmpty())DiagnosticHistory.event(this,type.title+" — acesso novamente presente: "+android.text.TextUtils.join(", ",result.restored));
-        }
-    }
     private void checkWatchedPermissions() {
         if (!active || disposed) return;
-        checkSpecialAccesses();
         java.util.Set<String> configured = null;
         try {
             configured = ServiceComponents.parseSetting(android.provider.Settings.Secure.getString(
@@ -465,3 +430,4 @@ public final class GuardianMonitorService extends Service {
     }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
+
