@@ -26,7 +26,7 @@ import java.util.Locale;
 public class AutoCarEqualizerActivity extends Activity {
     private static final int GREEN=0xff62f3a3, WHITE=0xfff7fffa, LIGHT=0xffb8ccc2;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private AutoCarCabin cabin;
+    AutoCarCabin cabin;
     private Equalizer eq;
     private Equalizer.Settings originalEq;
     private BassBoost bass;

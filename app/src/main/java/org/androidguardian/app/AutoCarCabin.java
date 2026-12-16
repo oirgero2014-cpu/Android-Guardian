@@ -24,6 +24,32 @@ final class AutoCarCabin extends LinearLayout {
     private Button mute;
     private int mode;
     private boolean narrow;
+    private TextView description, gainInfo;
+    private Button booster;
+    private boolean boosting;
+    private int gain;
+    private java.util.function.IntConsumer changeGain;
+
+    void bindBooster(Runnable toggle, java.util.function.IntConsumer adjust){
+        changeGain=adjust;
+        booster.setVisibility(VISIBLE);
+        booster.setOnClickListener(v->toggle.run());
+    }
+    void showBooster(boolean active, int step, boolean available, CharSequence status){
+        if(changeGain==null)return;
+        boolean switching=active!=boosting;
+        boosting=active;
+        gain=active?step:0;
+        booster.setEnabled(available||active);
+        booster.setText(active?"Desligar Booster":"Ativar Volume Booster");
+        gainInfo.setText(status);
+        gainInfo.setVisibility(active||!available||status.length()>0?VISIBLE:GONE);
+        if(switching){
+            description.setText(active?"Booster ligado • Todos os controles ajustam o mesmo ganho. Não há ajuste físico por porta.":"Simulação visual • Os ajustes não alteram o som da central.");
+            build(mode);
+        }else if(active)render();
+    }
+    private int displayed(int i){return boosting?gain:levels.shown(i);}
 
     AutoCarCabin(Context c){
         super(c);
@@ -34,7 +60,8 @@ final class AutoCarCabin extends LinearLayout {
         levels.muted=prefs.getBoolean("muted",false);
         setPadding(dp(5),dp(8),dp(5),dp(8));
         label(this,"AutoCar 3D",22,0xff64f9b0).setGravity(Gravity.START);
-        label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade).setGravity(Gravity.START);
+        description=label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade);
+        description.setGravity(Gravity.START);
         LinearLayout selector=row(this);
         for(int i=0;i<3;i++){
             final int index=i;
@@ -45,6 +72,10 @@ final class AutoCarCabin extends LinearLayout {
             });
             tabs[i].setContentDescription("Painel "+(i+1)+" • "+styles[i]);
         }
+        booster=button(row(this),"Ativar Volume Booster",v->{});
+        booster.setVisibility(GONE);
+        gainInfo=label(this,"",13,0xffffd18a);
+        gainInfo.setVisibility(GONE);
         content=column();
         addView(content,-1,-2);
         build(prefs.getInt("layout",0));
@@ -92,7 +123,7 @@ final class AutoCarCabin extends LinearLayout {
         LinearLayout host=content;
         if(mode==0){
             LinearLayout header=row(content);
-            label(header,"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+            label(header,boosting?"Ganho conjunto":"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
             sync(header,-1);
             if(narrow){
                 HorizontalScrollView scroller=new HorizontalScrollView(getContext());
@@ -119,6 +150,11 @@ final class AutoCarCabin extends LinearLayout {
             channel(line,pair*2+1);
         }
         LinearLayout actions=row(content);
+        if(boosting){
+            mute=null;
+            style(button(actions,"Zerar ganho extra",v->changeGain.accept(0)),true);
+            render();return;
+        }
         mute=button(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
         style(button(actions,"Equilibrar",v->{levels.balance();update();}),true);
         button(actions,"Restaurar",v->{
@@ -127,6 +163,7 @@ final class AutoCarCabin extends LinearLayout {
         render();
     }
     private void sync(LinearLayout header,int pair){
+        if(boosting)return;
         CheckBox b=new CheckBox(getContext());
         b.setText("Sincronizar");b.setTextSize(12);b.setTextColor(0xffdcf6ff);
         b.setButtonTintList(ColorStateList.valueOf(0xff7eeaff));b.setMinHeight(dp(48));
@@ -179,7 +216,7 @@ final class AutoCarCabin extends LinearLayout {
         line.addView(frame,side?new LayoutParams(dp(50),length):new LayoutParams(0,length,1));
         SeekBar bar=sliders[index]=new SeekBar(getContext());
         bar.setRotation(-90);bar.setMax(100);bar.setKeyProgressIncrement(5);
-        bar.setContentDescription(PAIRS[index/2]+" • "+NAMES[index]);
+        bar.setContentDescription(boosting?"Ganho conjunto • "+NAMES[index]:PAIRS[index/2]+" • "+NAMES[index]);
         bar.setProgressTintList(ColorStateList.valueOf(0xff49cbff));
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff06131d));
         GradientDrawable metal=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -190,7 +227,7 @@ final class AutoCarCabin extends LinearLayout {
         if(mode==2){
             LinearLayout steps=column();line.addView(steps,dp(48),length);
             for(int delta:new int[]{5,-5}){
-                Button b=button(steps,delta>0?"+":"−",v->set(index,levels.shown(index)+delta));
+                Button b=button(steps,delta>0?"+":"−",v->set(index,displayed(index)+delta));
                 b.setLayoutParams(new LayoutParams(-1,0,1));b.setTextSize(18);
                 b.setContentDescription((delta>0?"Aumentar ":"Diminuir ")+NAMES[index]+" em cinco pontos");
             }
@@ -205,16 +242,17 @@ final class AutoCarCabin extends LinearLayout {
         });
     }
     private void set(int index,int value){
+        if(boosting){changeGain.accept(Math.max(0,Math.min(100,value)));return;}
         levels.set(index,value,linked[index/2]);render();
         if(!sliders[index].isPressed())save();
     }
     private void render(){
         for(int i=0;i<6;i++){
-            int value=levels.shown(i);
+            int value=displayed(i);
             sliders[i].setProgress(value);
             numbers[i].setText(value+"%");sliders[i].setStateDescription(value+"%");
         }
-        mute.setText(levels.muted?"Reativar":"Silenciar");diagram.invalidate();
+        if(mute!=null)mute.setText(levels.muted?"Reativar":"Silenciar");diagram.invalidate();
     }
     private void update(){render();save();}
     void save(){
@@ -256,7 +294,7 @@ final class AutoCarCabin extends LinearLayout {
             long time=android.os.SystemClock.uptimeMillis();
             for(int i=0;i<6;i++){
                 boolean left=i%2==0;
-                int center=left?74:586,n=levels.shown(i);
+                int center=left?74:586,n=displayed(i);
                 float power=n/100f;
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(mode==0?0xff192228:mode==1?0xff284650:0xff2b414e);

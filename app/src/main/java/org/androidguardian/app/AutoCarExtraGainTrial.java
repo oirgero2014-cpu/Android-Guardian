@@ -18,7 +18,7 @@ final class AutoCarExtraGainTrial {
     boolean active(){return !engines.isEmpty();}
     String modeLabel(){return global?"Amplificador global experimental":"Amplificador de música por sessão";}
     static boolean allowed(AudioManager audio){
-        return audio!=null&&audio.getMode()==AudioManager.MODE_NORMAL
+        return audio!=null&&audio.isMusicActive()&&audio.getMode()==AudioManager.MODE_NORMAL
             &&AutoCarExtraGainPolicy.allowed(audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),
                 audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),audio.getStreamVolume(AudioManager.STREAM_MUSIC),audio.isVolumeFixed());
     }

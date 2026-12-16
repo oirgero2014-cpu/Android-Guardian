@@ -89,6 +89,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         back.setTextColor(0xff91d7ff);
         addEqualizer(body,state);
         addVolumeControls(body);
+        if(cabin!=null){
+            cabin.bindBooster(()->extraToggle.performClick(),step->setExtraGainProgress(step,false));
+            refreshExtraEligibility();
+        }
         addMediaControls(body);
         addSoundOptions(body);
         addAutoCarThemePicker(body,scroll);
@@ -334,11 +338,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                     refreshExtraEligibility();return;
                 }
             }catch(RuntimeException e){extraStatus.setText("Não foi possível verificar o volume da rota.");return;}
-            CheckBox accept=new CheckBox(this);accept.setText("Entendo os riscos e desejo testar o ganho extra.");
+            CheckBox accept=new CheckBox(this);accept.setText("Entendo os riscos para a audição e os alto-falantes. Assumo a responsabilidade pelo volume escolhido e quero ativar o Booster.");
             accept.setPadding(dp(20),dp(8),dp(20),dp(8));
             android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
-                .setTitle("Ganho adicional experimental")
-                .setMessage("Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0%, com teto experimental de +3 dB. Quando o Shizuku está autorizado, o Guardian consulta apenas as sessões de mídia dos players conhecidos para ligar o amplificador. Sem sessão identificada, tenta o mecanismo global experimental. A rota pode ignorar o efeito; o som real não é medido. Não altera as proteções do Android.")
+                .setTitle("Volume Booster · ganho conjunto")
+                .setMessage("Os seis controles ficam sincronizados com o Volume extra. O reforço é comum a todos os alto-falantes. Volume elevado pode prejudicar a audição, distorcer o som e afetar alto-falantes. Teste com o carro parado, em volume baixo e sem fones; reduza se houver distorção. O ganho começa em 0%, com teto experimental de +3 dB. Quando o Shizuku está autorizado, o Guardian consulta apenas as sessões de mídia dos players conhecidos para ligar o amplificador. Sem sessão identificada, tenta o mecanismo global experimental. A rota pode ignorar o efeito; o som real não é medido. Não altera as proteções do Android.")
                 .setView(accept).setNegativeButton("Cancelar",null).setPositiveButton("Ativar",(d,w)->startExtraGain()).create();
             dialog.setOnShowListener(d->{Button positive=dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
                 positive.setEnabled(false);accept.setOnCheckedChangeListener((b,checked)->positive.setEnabled(checked));});
@@ -366,6 +370,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             if(audio!=null){
                 int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
                 if(CarMicService.running)title="Encerre o teste de microfone antes de ativar.";
+                else if(!audio.isMusicActive())title="Inicie a música para ativar o Booster.";
                 else if(audio.isVolumeFixed())title="O Android fixou o volume nesta rota.";
                 else if(audio.getMode()!=AudioManager.MODE_NORMAL)title="Aguarde o fim do modo de comunicação.";
                 else if(AutoCarVolumePolicy.valid(min,max,current)){
@@ -379,6 +384,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         extraEligibility.setText(title);
         extraEligibility.setTextColor(eligible&&!highVolume?GREEN:0xffffd18a);
         extraToggle.setEnabled(!gainPending&&(eligible||extraGain.active()));
+        if(cabin!=null)cabin.showBooster(extraGain.active(),extraSlider.getProgress(),extraToggle.isEnabled(),
+            gainPending||extraGain.active()||eligible?extraStatus.getText():title);
     }
     private void refreshExtraGainControls(){
         if(extraSlider==null||extraDown==null||extraUp==null)return;
@@ -440,9 +447,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         try{
             if(CarMicService.running||isFinishing()||isDestroyed())throw new IllegalStateException();
             extraGain.start(getSystemService(AudioManager.class),sessions);
-            extraSlider.setProgress(0);refreshExtraGainControls();
+            extraSlider.setProgress(0);
             extraToggle.setText("Desligar ganho extra");
             extraStatus.setText(extraGain.modeLabel()+" · ganho 0% · saída não medida");
+            refreshExtraGainControls();
             extraSlider.confirmAdjustment();
         }catch(RuntimeException e){stopExtraGain("Amplificador indisponível nesta sessão/rota. Inicie a música e confira o Shizuku.");}
     }
@@ -459,7 +467,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         draggingExtra=false;
         if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(0);refreshExtraGainControls();}
         if(extraToggle!=null)extraToggle.setText("Ativar ganho extra");
-        if(extraStatus!=null)extraStatus.setText(message+" · ganho extra 0%");
+        if(extraStatus!=null){extraStatus.setText(message+" · ganho extra 0%");refreshExtraEligibility();}
     }
     private Button volumeButton(LinearLayout parent,String symbol,String description,int accent,Runnable action){
         Button button=new Button(this);button.setText(symbol);button.setTextSize(21);button.setTextColor(WHITE);
