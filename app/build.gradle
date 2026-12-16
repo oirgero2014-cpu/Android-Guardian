@@ -8,7 +8,7 @@ def autoCarStandalone = providers.gradleProperty('autocarStandalone').getOrElse(
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 92; versionName '0.22.32-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 93; versionName '0.22.33-dev' }
  signingConfigs {
   if (stableSigning) {
    guardianTrial {

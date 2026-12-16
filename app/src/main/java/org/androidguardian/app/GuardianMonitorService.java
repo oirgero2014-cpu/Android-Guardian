@@ -24,8 +24,8 @@ public final class GuardianMonitorService extends Service {
     private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
     static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
     static final String STOP = "org.androidguardian.app.STOP_WATCH";
-    private static final int ONGOING_ID = 301, ALERT_ID = 302, PERMISSION_ALERT_ID = 304;
-    private static final long TIMEOUT = 15_000L;
+    private static final int ONGOING_ID = 301, ALERT_ID = 302, PERMISSION_ALERT_ID = 304, PRESENCE_ALERT_ID = 305;
+    private static final long TIMEOUT = 15_000L, PERMISSION_INTERVAL = 15_000L;
     static volatile boolean active;
     static volatile long lastSuccessfulReading = -1L;
     static volatile String summary = "Monitoramento parado.";
@@ -35,14 +35,22 @@ public final class GuardianMonitorService extends Service {
     private boolean localPending;
     private final MonitorState state = new MonitorState();
     private final PermissionWatch permissionWatch = new PermissionWatch();
+    private final ServicePresenceWatch presenceWatch = new ServicePresenceWatch();
     private boolean permissionObserverRegistered;
     private final Runnable permissionTick = this::checkWatchedPermissions;
+    // This is intentionally independent of the diagnostic executor, timeouts and retry backoff.
+    private final Runnable permissionPulse = new Runnable() {
+        @Override public void run() {
+            if (!active || disposed) return;
+            checkWatchedPermissions();
+            if (active && !disposed) handler.postDelayed(this, PERMISSION_INTERVAL);
+        }
+    };
     private final android.database.ContentObserver permissionObserver =
         new android.database.ContentObserver(handler) {
             @Override public void onChange(boolean selfChange) {
                 if (!active || disposed) return;
-                handler.removeCallbacks(permissionTick);
-                handler.postDelayed(permissionTick, 2000L);
+                if (!handler.hasCallbacks(permissionTick)) handler.postDelayed(permissionTick, 250L);
             }
         };
     private final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
@@ -114,20 +122,26 @@ public final class GuardianMonitorService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (STOP.equals(action)) {
             MonitorPreferences.setEnabled(this, false);
+            MonitorPreferences.setSessionRequested(this, false);
+            notifications.cancel(PERMISSION_ALERT_ID);
+            notifications.cancel(PRESENCE_ALERT_ID);
+            notifications.cancel(ALERT_ID);
             MonitorPreferences.recordStart(this, "Monitor parado pelo usuário.");
             if (active) stopReason = "solicitado pelo usuário";
             stopSelf(); return START_NOT_STICKY;
         }
         boolean boot = BOOT.equals(action);
-        if ((!boot && !START.equals(action)) || (boot && !MonitorPreferences.enabled(this))) {
+        boolean restarted = intent == null && MonitorPreferences.sessionRequested(this);
+        if ((!boot && !START.equals(action) && !restarted) || (boot && !MonitorPreferences.enabled(this))) {
             if (!active) stopSelf();
             return START_NOT_STICKY;
         }
         if (active) {
             if (boot) MonitorPreferences.recordBoot(this, "Inicialização recebida: monitor já ativo.");
-            return START_NOT_STICKY;
+            return MonitorPreferences.sessionRequested(this) ? START_STICKY : START_NOT_STICKY;
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED || !notifications.areNotificationsEnabled()) {
+            MonitorPreferences.setSessionRequested(this, false);
             summary = "Monitoramento não iniciado: permita notificações.";
             MonitorPreferences.recordStart(this, summary);
             if (boot) GuardianBootReceiver.reportFailure(this, summary);
@@ -138,6 +152,7 @@ public final class GuardianMonitorService extends Service {
                 startForeground(ONGOING_ID, ongoing("Iniciando consulta…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ONGOING_ID, ongoing("Iniciando consulta…"));
         } catch (RuntimeException e) {
+            MonitorPreferences.setSessionRequested(this, false);
             summary = "Android não permitiu iniciar o monitoramento.";
             MonitorPreferences.recordStart(this, summary);
             if (boot) GuardianBootReceiver.reportFailure(this, summary);
@@ -149,10 +164,12 @@ public final class GuardianMonitorService extends Service {
         wakeTrace = new WakeTrace(android.os.SystemClock.elapsedRealtime(), android.os.SystemClock.uptimeMillis());
         sessionStarted = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
         active = true;
+        boolean canResumeSession = MonitorPreferences.setSessionRequested(this, true);
         basicMode = false;
         basicReadings = 0;
         runningInstance = this;
-        MonitorPreferences.recordStart(this, boot ? "Serviço iniciado após reinicialização." : "Serviço iniciado pelo usuário.");
+        MonitorPreferences.recordStart(this, boot ? "Serviço iniciado após reinicialização."
+            : restarted ? "O Android retomou a sessão de monitoramento interrompida." : "Serviço iniciado pelo usuário.");
         if (boot) MonitorPreferences.recordBoot(this, "Monitor retomado após inicialização; aguardando consulta.");
         notifications.cancel(GuardianBootReceiver.STATUS_ID);
         try {
@@ -166,9 +183,14 @@ public final class GuardianMonitorService extends Service {
                 android.provider.Settings.Secure.getUriFor(android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
                 false, permissionObserver);
             permissionObserverRegistered = true;
+            getContentResolver().registerContentObserver(
+                android.provider.Settings.Secure.getUriFor(android.provider.Settings.Secure.ACCESSIBILITY_ENABLED),
+                false, permissionObserver);
         } catch (RuntimeException ignored) { /* Periodic reads still available. */ }
         persistReport(false); sample(false);
-        return START_NOT_STICKY;
+        handler.removeCallbacks(permissionPulse);
+        handler.postDelayed(permissionPulse, PERMISSION_INTERVAL);
+        return canResumeSession ? START_STICKY : START_NOT_STICKY;
     }
     private Notification ongoing(String message) {
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, GuardianMonitorService.class)
@@ -198,6 +220,7 @@ public final class GuardianMonitorService extends Service {
     }
     private void catchUpIfDue(boolean screen) {
         if (!active || disposed || wakeTrace == null) return;
+        checkWatchedPermissions();
         boolean due = wakeTrace.event(screen, connection != null || retry.readPending() || localPending, lastAttempt, lastSuccessfulReading,
             android.os.SystemClock.elapsedRealtime(), retry.delayMillis());
         persistReport(false);
@@ -209,32 +232,100 @@ public final class GuardianMonitorService extends Service {
         GuardianMonitorService service = runningInstance;
         if (service != null) service.checkWatchedPermissions();
     }
+    private PendingIntent openAccessibilitySettings() {
+        return PendingIntent.getActivity(this, 4,
+            new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
     private void checkWatchedPermissions() {
         if (!active || disposed) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            || !notifications.areNotificationsEnabled()) {
+            stopReason = "notificações desativadas";
+            MonitorPreferences.setSessionRequested(this, false);
+            summary = "Monitoramento interrompido: notificações desativadas.";
+            handler.removeCallbacks(permissionPulse);
+            stopSelf();
+            return;
+        }
         java.util.Set<String> configured = null;
+        Boolean masterEnabled = null;
         try {
             configured = ServiceComponents.parseSetting(android.provider.Settings.Secure.getString(
                 getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES));
+            int master = android.provider.Settings.Secure.getInt(getContentResolver(),
+                android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, -1);
+            if (master == 0 || master == 1) masterEnabled = master == 1;
         } catch (RuntimeException ignored) { }
-        PermissionWatch.Result result = permissionWatch.accept(PermissionSelection.read(this), configured);
-        if (!result.known) return;
-        if (!result.newlyMissing.isEmpty()) {
-            String details = android.text.TextUtils.join(", ", result.newlyMissing);
-            DiagnosticHistory.event(this, "Permissão vigiada ausente: " + details);
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+        java.util.Set<String> selected = PermissionSelection.read(this);
+        PermissionWatch.Result result = permissionWatch.accept(selected, configured, masterEnabled);
+        if (result.known) {
+            if (!result.newlyMissing.isEmpty()) {
+                DiagnosticHistory.event(this, "Acessibilidade vigiada indisponível: "
+                    + android.text.TextUtils.join(", ", result.newlyMissing));
+            }
+            if (!result.restored.isEmpty()) {
+                DiagnosticHistory.event(this, "Configuração de acessibilidade vigiada voltou a estar habilitada: "
+                    + android.text.TextUtils.join(", ", result.restored));
+            }
+            if (result.missing.isEmpty()) {
+                notifications.cancel(PERMISSION_ALERT_ID);
+            } else if ((!result.newlyMissing.isEmpty() || !result.restored.isEmpty())
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                String reason = Boolean.FALSE.equals(masterEnabled)
+                    ? "A chave geral de acessibilidade está desativada."
+                    : "Serviço não consta na configuração habilitada.";
                 notifications.notify(PERMISSION_ALERT_ID, new Notification.Builder(this, ALERTS)
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setContentTitle("Acessibilidade: serviço vigiado desabilitado")
-                    .setContentText(result.missing.size() + " serviço(s) não constam na lista habilitada. Revise se a alteração foi intencional.")
+                    .setContentTitle("Acessibilidade: serviço vigiado indisponível")
+                    .setContentText(reason + " Revise se a alteração foi intencional.")
                     .setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", result.missing)
-                        + "\nRevise no Guardian. O motivo não foi determinado."))
-                    .setContentIntent(openApp()).setAutoCancel(true).build());
+                        + "\n" + reason + " Revise se a alteração foi intencional."))
+                    .setContentIntent(openApp()).setAutoCancel(true)
+                    .addAction(new Notification.Action.Builder(null, "Revisar no Android", openAccessibilitySettings()).build())
+                    .build());
             }
-        } else if (result.missing.isEmpty()) {
-            notifications.cancel(PERMISSION_ALERT_ID);
         }
-        if (!result.restored.isEmpty()) {
-            DiagnosticHistory.event(this, "Permissão vigiada novamente na lista: " + android.text.TextUtils.join(", ", result.restored));
+        checkServicePresence(selected, Boolean.FALSE.equals(masterEnabled)
+            ? java.util.Collections.emptySet() : configured);
+    }
+    private void checkServicePresence(java.util.Set<String> selected, java.util.Set<String> configured) {
+        java.util.Set<String> reported = null;
+        try {
+            android.view.accessibility.AccessibilityManager manager =
+                getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (manager != null) {
+                java.util.List<android.accessibilityservice.AccessibilityServiceInfo> list =
+                    manager.getEnabledAccessibilityServiceList(
+                        android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                if (list != null) {
+                    reported = new java.util.LinkedHashSet<>();
+                    for (android.accessibilityservice.AccessibilityServiceInfo info : list) {
+                        android.content.pm.ResolveInfo r = info.getResolveInfo();
+                        if (r == null || r.serviceInfo == null) continue;
+                        String component = ServiceComponents.normalize(r.serviceInfo.packageName + "/" + r.serviceInfo.name);
+                        if (component != null) reported.add(component);
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) { reported = null; }
+        ServicePresenceWatch.Result presence = presenceWatch.accept(selected, configured, reported,
+            android.os.SystemClock.elapsedRealtime());
+        if (!presence.newlyMissing.isEmpty()) DiagnosticHistory.event(this,
+            "Serviço vigiado deixou de ser reportado pela API: " + android.text.TextUtils.join(", ", presence.newlyMissing));
+        if (!presence.reappeared.isEmpty()) DiagnosticHistory.event(this,
+            "Serviço vigiado voltou a ser reportado: " + android.text.TextUtils.join(", ", presence.reappeared));
+        if (presence.missing.isEmpty()) notifications.cancel(PRESENCE_ALERT_ID);
+        else if (presence.changed && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            notifications.notify(PRESENCE_ALERT_ID, new Notification.Builder(this, ALERTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Acessibilidade: possível interrupção")
+                .setContentText("Serviço ainda autorizado, mas não reportado pela API.")
+                .setStyle(new Notification.BigTextStyle().bigText(android.text.TextUtils.join("\n", presence.missing)
+                    + "\nA ausência na API não confirma falha. Revise o funcionamento do serviço e, se desejar, abra as configurações."))
+                .setContentIntent(openApp()).setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(null, "Revisar no Android", openAccessibilitySettings()).build())
+                .build());
         }
     }
     private void sample(boolean triggered) {
@@ -245,6 +336,7 @@ public final class GuardianMonitorService extends Service {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             || !notifications.areNotificationsEnabled()) {
             stopReason = "notificações desativadas";
+            MonitorPreferences.setSessionRequested(this, false);
             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
         }
         checkWatchedPermissions();

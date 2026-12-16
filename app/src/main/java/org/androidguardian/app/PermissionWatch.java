@@ -9,6 +9,12 @@ final class PermissionWatch {
     private final Set<String> previousMissing = new LinkedHashSet<>();
 
     Result accept(Set<String> selected, Set<String> enabled) {
+        return accept(selected, enabled, null);
+    }
+
+    // The global accessibility switch can be off even while the configured list is retained.
+    Result accept(Set<String> selected, Set<String> enabled, Boolean masterEnabled) {
+        if (Boolean.FALSE.equals(masterEnabled)) enabled = Collections.emptySet();
         Set<String> watched = selected == null ? Collections.emptySet() : selected;
         previousMissing.retainAll(watched);
         if (enabled == null) return new Result(false, previousMissing, Collections.emptySet(), Collections.emptySet());

@@ -21,6 +21,13 @@ final class MonitorPreferences {
         android.util.Log.i("GuardianMonitorService", "Autorização de retomada: " + enabled + ", gravação: " + saved);
         return saved;
     }
+    // Separate from the opt-in boot preference. Only the OS may restart a live session.
+    static boolean sessionRequested(Context context) {
+        return prefs(context).getBoolean("sessionRequested", false);
+    }
+    static boolean setSessionRequested(Context context, boolean requested) {
+        return prefs(context).edit().putBoolean("sessionRequested", requested).commit();
+    }
     private static void record(Context context, String key, String tag, String status) {
         android.util.Log.i(tag, status);
         String time = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date());
