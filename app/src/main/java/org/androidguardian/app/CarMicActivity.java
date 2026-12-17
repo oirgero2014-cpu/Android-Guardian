@@ -291,14 +291,14 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         recorderCard.addView(backgroundMic,-1,-2);
         micStatus=text(recorderCard,"Gravador desativado",13,true);
         micStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        text(recorderCard,"Marque para abrir o gravador. Após confirmar a captura, coloque-o em segundo plano manualmente. Não salva nem envia áudio.",12,false);
+        text(recorderCard,"Marque para abrir o gravador e toque em Play. Depois você pode colocá-lo em segundo plano. Não salva nem envia áudio.",12,false);
         viewRecorder=new Button(this);viewRecorder.setAllCaps(false);viewRecorder.setText("Abrir gravador");
         viewRecorder.setTextColor(WHITE);viewRecorder.setMinHeight(dp(48));MusicGlass.apply(viewRecorder,MusicGlass.Part.KEY);
-        viewRecorder.setOnClickListener(v->openRecorder(false));recorderCard.addView(viewRecorder,-1,-2);
+        viewRecorder.setOnClickListener(v->openRecorder());recorderCard.addView(viewRecorder,-1,-2);
         backgroundMic.setOnCheckedChangeListener((button,checked)->{
             if(updatingMic)return;
             micUiMessage=null;
-            if(checked)openRecorder(true);
+            if(checked)openRecorder();
             else {
                 stoppingMic=CarMicService.running;
                 stopService(new Intent(this,CarMicService.class));
@@ -835,7 +835,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         boolean waiting=CarMicService.running;
         String advice=waiting?
             "O gravador está aguardando a liberação do microfone pelo Android. Abra-o e confirme a captura antes de colocar em segundo plano.":
-            "Para testar o som no carro, marque a opção “Ativar gravador em segundo plano”. Na tela do gravador, toque em Colocar em segundo plano e depois em Tocar.";
+            "Para testar o som no carro, marque a opção “Ativar gravador em segundo plano”. Na tela do gravador, toque em Play e depois em Colocar em segundo plano.";
         micNotice.text(micNotice.content,advice,16,false,Gravity.START);
         micNotice.text(micNotice.content,"O gravador não salva áudio. A reprodução e a saída Bluetooth dependem do Android e da central.",13,false,Gravity.START);
         micNotice.item("Entendi",GuardianGlyph.Kind.CHECK,()->{
@@ -845,12 +845,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             ()->sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar"));
         micNotice.show();
     }
-    private void openRecorder(boolean start){
+    private void openRecorder(){
         if(!resumed||openingRecorder||isFinishing()||isDestroyed())return;
         openingRecorder=true;
         try{
             startActivity(new Intent(this,CarRecorderActivity.class)
-                .putExtra(CarRecorderActivity.EXTRA_USER_START,start));
+                .putExtra(CarRecorderActivity.EXTRA_PLAYER,lastOpenedPlayer==null?null:lastOpenedPlayer.pkg)
+                .putExtra(CarRecorderActivity.EXTRA_SYSTEM_MEDIA,systemMedia==null||systemMedia.isChecked()||lastOpenedPlayer==null));
         }catch(RuntimeException error){
             openingRecorder=false;micUiMessage="Não foi possível abrir o gravador.";
         }

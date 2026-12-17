@@ -27,12 +27,14 @@ final class AutoCarTransport {
     private int generation;
     private AutoCarPlayer target;
     private BooleanSupplier permitted;
+    private Runnable dispatchFinished;
 
     AutoCarTransport(Context context){this.context=context;}
 
     void close(){
         generation++;
         permitted=null;
+        dispatchFinished=null;
         main.removeCallbacksAndMessages(null);
         disconnect();
         target=null;
@@ -49,14 +51,23 @@ final class AutoCarTransport {
     }
 
     void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status, BooleanSupplier guard){
+        send(player,cmd,label,status,guard,null);
+    }
+
+    // Optional notification after the attempt has actually been sent or rejected.
+    // This lets the recorder offer its manual background action only after dispatch.
+    void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status,
+              BooleanSupplier guard, Runnable finished){
         if(target==player && controller!=null && browser!=null && browser.isConnected()){
             main.removeCallbacksAndMessages(null);
             permitted=guard;
+            dispatchFinished=finished;
             dispatch(cmd,label,status);
             return;
         }
         close();
         permitted=guard;
+        dispatchFinished=finished;
         target=player;
         status.show("Conectando ao "+player.label+"…");
         List<ComponentName> services=new ArrayList<>();
@@ -108,9 +119,13 @@ final class AutoCarTransport {
         }catch(RuntimeException e){main.removeCallbacks(next);next.run();}
     }
 
+    private void completeDispatch(){
+        Runnable finished=dispatchFinished;dispatchFinished=null;
+        if(finished!=null)finished.run();
+    }
     private boolean canDispatch(Status status){
         if(permitted==null || permitted.getAsBoolean())return true;
-        close();
+        completeDispatch();close();
         status.show("Pedido automático cancelado. Use Tocar se necessário.");
         return false;
     }
@@ -137,9 +152,9 @@ final class AutoCarTransport {
                 }catch(RuntimeException e){status.show("Não foi possível confirmar a reprodução.");}
             },1800);
         }catch(RuntimeException e){
-            close();
+            completeDispatch();close();
             status.show("Comando recusado. Tente o modo Android.");
-        }
+        }finally{completeDispatch();}
     }
 
     private void fallback(AutoCarMediaKeys.Command cmd,String label,Status status){
@@ -156,7 +171,10 @@ final class AutoCarTransport {
                 status.show(target.label+" • "+label+" enviado sem confirmação. Se necessário, use o modo Android.");
                 return;
             }
-        }catch(RuntimeException ignored){}
+        }catch(RuntimeException ignored){
+            // No verified direct command.
+        }finally{completeDispatch();}
         status.show(target.label+" não liberou controle direto. Ative o modo Android e tente novamente.");
     }
 }
+

@@ -12,6 +12,21 @@ public class RecorderPresentationPolicyTest {
         assertFalse(RecorderPresentationPolicy.mayStart(true,true,true,true,false));
         assertFalse(RecorderPresentationPolicy.mayStart(true,true,true,false,true));
     }
+    @Test public void playRequiresAnExplicitPressAndConfirmedVisibleCapture(){
+        assertTrue(RecorderPresentationPolicy.maySendPlay(true,true,true,true,true));
+        assertFalse(RecorderPresentationPolicy.maySendPlay(false,true,true,true,true));
+        assertFalse(RecorderPresentationPolicy.maySendPlay(true,false,true,true,true));
+        assertFalse(RecorderPresentationPolicy.maySendPlay(true,true,false,true,true));
+        assertFalse(RecorderPresentationPolicy.maySendPlay(true,true,true,false,true));
+        assertFalse(RecorderPresentationPolicy.maySendPlay(true,true,true,true,false));
+    }
+    @Test public void onlyRecognizedBondedCarsCanStopTheSessionOnDisconnect(){
+        assertTrue(RecorderPresentationPolicy.isBondedCar(true,false,"Car BT"));
+        assertTrue(RecorderPresentationPolicy.isBondedCar(true,true,null));
+        assertFalse(RecorderPresentationPolicy.isBondedCar(false,true,"Car BT"));
+        assertFalse(RecorderPresentationPolicy.isBondedCar(true,false,"Living room speaker"));
+        assertFalse(RecorderPresentationPolicy.isBondedCar(true,false,"Headphones"));
+    }
     @Test public void minimizingRequiresConfirmedCapture(){
         assertTrue(RecorderPresentationPolicy.mayMinimize(true,true));
         assertFalse(RecorderPresentationPolicy.mayMinimize(true,false));

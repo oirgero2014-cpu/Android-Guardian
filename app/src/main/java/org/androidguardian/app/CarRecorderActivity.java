@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -24,16 +25,20 @@ import android.widget.TextView;
  * The existing notification-backed microphone service discards all captured samples.
  */
 public final class CarRecorderActivity extends Activity {
-    static final String EXTRA_USER_START="org.androidguardian.app.USER_START_RECORDER";
+    static final String EXTRA_PLAYER="org.androidguardian.app.RECORDER_PLAYER";
+    static final String EXTRA_SYSTEM_MEDIA="org.androidguardian.app.RECORDER_SYSTEM_MEDIA";
     private static final int REQUEST_PERMISSIONS=82;
     private static final int WHITE=0xfff4faff,SUB=0xffb9c9d7;
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private boolean resumed,requested,permissionPending,ownsStart,keepRunning,closing;
+    private boolean resumed,requested,permissionPending,ownsStart,keepRunning,closing,playPending,playConnecting;
+    private AutoCarPlayer player;
+    private boolean useSystemMedia;
+    private final AutoCarTransport transport=new AutoCarTransport(this);
     private long startUntil;
     private String previousState,localMessage;
     private int theme,accent;
-    private TextView status,music,clock;
-    private Button enable,minimize;
+    private TextView status,music,clock,playStatus;
+    private Button play,minimize;
     private final Runnable poll=new Runnable(){
         @Override public void run(){
             refresh();
@@ -44,9 +49,12 @@ public final class CarRecorderActivity extends Activity {
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        boolean explicit=getIntent().getBooleanExtra(EXTRA_USER_START,false);
-        requested=state==null?explicit&&!CarMicService.running:state.getBoolean("requested");
-        ownsStart=state==null?requested:state.getBoolean("ownsStart");
+        // Opening the screen alone never starts the microphone or sends music commands.
+        requested=state!=null&&state.getBoolean("requested");
+        playPending=state!=null&&state.getBoolean("playPending");
+        ownsStart=state!=null&&state.getBoolean("ownsStart");
+        player=AutoCarPlayer.forPackage(getIntent().getStringExtra(EXTRA_PLAYER));
+        useSystemMedia=getIntent().getBooleanExtra(EXTRA_SYSTEM_MEDIA,true)||player==null;
         keepRunning=state==null?CarMicService.running:state.getBoolean("keepRunning");
         permissionPending=state!=null&&state.getBoolean("permissionPending");
         startUntil=state==null?0:state.getLong("startUntil");
@@ -96,23 +104,50 @@ public final class CarRecorderActivity extends Activity {
         clock=label(panel,"00:00:00",40,accent,true);
         clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));
         clock.setFontFeatureSettings("tnum");
-        status=label(panel,"Preparando gravador…",19,WHITE,true);
+        status=label(panel,"Toque em Play para iniciar",19,WHITE,true);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         music=label(panel,"",13,SUB,false);
-        label(panel,"Quando o gravador estiver ativo, toque em Colocar em segundo plano. Depois, volte ao painel e toque a música.",15,WHITE,false);
+        label(panel,useSystemMedia?"Player do Android":player.label,13,SUB,true);
+        playStatus=label(panel,"",13,SUB,false);
+        playStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         label(panel,"O relógio mostra apenas o tempo da sessão. O microfone é usado com sua autorização; os dados são descartados imediatamente, sem criar arquivos ou enviar áudio.",13,SUB,false);
-        enable=button(panel,"Ativar gravador",()->{
-            requested=true;ownsStart=true;keepRunning=false;localMessage=null;maybeStart();refresh();
-        });
+        play=button(panel,"▶  Play",this::requestPlay);
+        label(panel,"O Play inicia a sessão e, quando o microfone estiver liberado, envia Tocar ao player. Depois você pode minimizar.",13,WHITE,false);
         minimize=button(panel,"Colocar em segundo plano",()->{
-            if(!RecorderPresentationPolicy.mayMinimize(CarMicService.running,CarMicService.ready)){refresh();return;}
+            if(playPending||playConnecting||!RecorderPresentationPolicy.mayMinimize(CarMicService.running,CarMicService.ready)){refresh();return;}
             keepRunning=true;closing=true;finish();
         });
-        button(panel,"Desligar e voltar",()->{
-            requested=false;keepRunning=false;ownsStart=false;closing=true;
+        button(panel,"Desligar gravador e voltar",()->{
+            requested=false;playPending=false;keepRunning=false;ownsStart=false;closing=true;
             stopService(new Intent(this,CarMicService.class));finish();
         });
         setContentView(scroll);refresh();
+    }
+    private void requestPlay(){
+        if(!resumed||closing||playPending||playConnecting)return;
+        playPending=true;
+        playStatus.setText("Aguardando liberação da captura para enviar Play…");
+        if(!CarMicService.running){
+            requested=true;ownsStart=true;keepRunning=false;localMessage=null;
+            maybeStart();
+        }
+        refresh();
+    }
+    private void dispatchPlay(){
+        playPending=false;
+        if(!useSystemMedia&&player!=null){
+            playConnecting=true;
+            transport.send(player,AutoCarMediaKeys.Command.PLAY,"Tocar",playStatus::setText,
+                ()->resumed&&!closing&&hasWindowFocus()&&CarMicService.running&&CarMicService.ready,
+                ()->{playConnecting=false;if(resumed&&!closing)refresh();});
+            return;
+        }
+        AudioManager audio=getSystemService(AudioManager.class);
+        if(audio==null){playStatus.setText("Controles de mídia indisponíveis.");return;}
+        try{
+            AutoCarMediaKeys.send(AutoCarMediaKeys.Command.PLAY,(action,key)->audio.dispatchMediaKeyEvent(new KeyEvent(action,key)));
+            playStatus.setText("Play enviado ao Android. A saída do carro depende da rota escolhida pelo sistema.");
+        }catch(RuntimeException error){playStatus.setText("O Android não aceitou o comando de mídia.");}
     }
     private boolean allowed(){
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
@@ -154,12 +189,17 @@ public final class CarRecorderActivity extends Activity {
             startUntil=0;localMessage="Não foi possível confirmar a ativação. Tente novamente.";
         }
         boolean starting=requested||permissionPending||startUntil>0;
+        if(playPending&&RecorderPresentationPolicy.maySendPlay(true,resumed,hasWindowFocus(),running,ready))dispatchPlay();
+        else if(playPending&&!running&&!starting){
+            playPending=false;playStatus.setText("Captura não confirmada. Toque em Play para tentar novamente.");
+        }
         String line=running?CarMicService.state:starting?"Aguardando ativação…":localMessage!=null?localMessage:CarMicService.state;
         if(!line.contentEquals(status.getText()))status.setText(line);
         status.setTextColor(ready?accent:WHITE);
-        minimize.setEnabled(RecorderPresentationPolicy.mayMinimize(running,ready));
+        minimize.setEnabled(!playPending&&!playConnecting&&RecorderPresentationPolicy.mayMinimize(running,ready));
         minimize.setAlpha(minimize.isEnabled()?1f:.55f);
-        enable.setVisibility(!running&&!starting?View.VISIBLE:View.GONE);
+        play.setEnabled(!playPending&&!playConnecting&&!starting);
+        play.setAlpha(play.isEnabled()?1f:.55f);
         String media="Não foi possível consultar a reprodução.";
         try{
             AudioManager audio=getSystemService(AudioManager.class);
@@ -179,13 +219,22 @@ public final class CarRecorderActivity extends Activity {
         super.onResume();resumed=true;maybeStart();ui.removeCallbacks(poll);poll.run();
     }
     @Override public void onWindowFocusChanged(boolean focused){
-        super.onWindowFocusChanged(focused);if(focused)maybeStart();
+        super.onWindowFocusChanged(focused);if(focused){maybeStart();refresh();}
     }
     @Override protected void onPause(){
-        resumed=false;ui.removeCallbacks(poll);cancelOwnedSessionIfFinishing();super.onPause();
+        resumed=false;ui.removeCallbacks(poll);
+        if(playConnecting){
+            transport.close();playConnecting=false;playStatus.setText("Pedido interrompido. Toque em Play novamente.");
+        }else transport.close();
+        if(!permissionPending&&!isChangingConfigurations()&&!closing&&playPending){
+            playPending=false;requested=false;
+            playStatus.setText("Pedido cancelado ao sair da tela. Use Play para tentar novamente.");
+        }
+        cancelOwnedSessionIfFinishing();super.onPause();
     }
     @Override protected void onSaveInstanceState(Bundle out){
         out.putBoolean("requested",requested);out.putBoolean("permissionPending",permissionPending);
+        out.putBoolean("playPending",playPending);
         out.putBoolean("ownsStart",ownsStart);out.putBoolean("keepRunning",keepRunning);
         out.putLong("startUntil",startUntil);out.putString("previousState",previousState);
         out.putString("localMessage",localMessage);super.onSaveInstanceState(out);
@@ -198,6 +247,6 @@ public final class CarRecorderActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
-        ui.removeCallbacks(poll);cancelOwnedSessionIfFinishing();super.onDestroy();
+        ui.removeCallbacks(poll);transport.close();cancelOwnedSessionIfFinishing();super.onDestroy();
     }
 }

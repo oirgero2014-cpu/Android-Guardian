@@ -1,6 +1,11 @@
 package org.androidguardian.app;
 
 import android.app.*;
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
@@ -27,6 +32,55 @@ public final class CarMicService extends Service {
     private static final long CHECK_MS = 250;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile AutoCarMicPolicy session;
+    private boolean carReceiverRegistered;
+    private BluetoothDevice pendingCarDisconnect;
+    private final Runnable carDisconnectStop=()->{
+        if(session!=null&&pendingCarDisconnect!=null)
+            finishCapture("Carro desconectado · gravador desativado");
+    };
+    // Observe only the authorized Bluetooth events while this user-started session is running.
+    private final BroadcastReceiver carLinkReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(session==null||checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)return;
+            BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice.class);
+            if(device==null)return;
+            // Ignore a separate LE link dropping while classic car audio remains connected.
+            if(intent.getIntExtra("android.bluetooth.device.extra.TRANSPORT",BluetoothDevice.TRANSPORT_AUTO)==BluetoothDevice.TRANSPORT_LE)return;
+            String action=intent.getAction();
+            if(BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)&&device.equals(pendingCarDisconnect)){
+                main.removeCallbacks(carDisconnectStop);pendingCarDisconnect=null;return;
+            }
+            if(BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)&&isBondedCar(device)){
+                pendingCarDisconnect=device;
+                main.removeCallbacks(carDisconnectStop);
+                main.postDelayed(carDisconnectStop,3000);
+            }
+        }
+    };
+    @android.annotation.SuppressLint("MissingPermission")
+    private boolean isBondedCar(BluetoothDevice device){
+        try{
+            if(device.getBondState()!=BluetoothDevice.BOND_BONDED)return false;
+            BluetoothClass kind=device.getBluetoothClass();
+            boolean carClass=kind!=null&&kind.getDeviceClass()==BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO;
+            return RecorderPresentationPolicy.isBondedCar(true,carClass,carClass?null:device.getName());
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private void watchCarDisconnect(){
+        if(checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)return;
+        IntentFilter filter=new IntentFilter();
+        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        try{registerReceiver(carLinkReceiver,filter,Context.RECEIVER_EXPORTED);carReceiverRegistered=true;}
+        catch(RuntimeException unavailable){carReceiverRegistered=false;}
+    }
+    private void stopWatchingCar(){
+        main.removeCallbacks(carDisconnectStop);pendingCarDisconnect=null;
+        if(carReceiverRegistered){
+            carReceiverRegistered=false;
+            try{unregisterReceiver(carLinkReceiver);}catch(RuntimeException ignored){}
+        }
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -75,6 +129,7 @@ public final class CarMicService extends Service {
             sessionStartedElapsedMs = SystemClock.elapsedRealtime();
             running = true;
             state = "Iniciando gravador…";
+            watchCarDisconnect();
             new Thread(() -> capture(capture, audio, nm), "GuardianBackgroundMic").start();
         } catch (RuntimeException e) {
             finishCapture("Não foi possível iniciar o gravador em segundo plano.");
@@ -190,6 +245,7 @@ public final class CarMicService extends Service {
     }
     private void clearSession(String message) {
         session = null;
+        stopWatchingCar();
         main.removeCallbacksAndMessages(null);
         running = ready = waiting = usingFocus = false;
         sessionStartedElapsedMs = -1;

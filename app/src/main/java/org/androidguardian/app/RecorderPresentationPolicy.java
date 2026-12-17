@@ -5,6 +5,12 @@ final class RecorderPresentationPolicy {
     static boolean mayStart(boolean requested,boolean resumed,boolean focused,boolean permissionPending,boolean running){
         return requested&&resumed&&focused&&!permissionPending&&!running;
     }
+    static boolean maySendPlay(boolean explicitlyRequested,boolean resumed,boolean focused,boolean active,boolean ready){
+        return explicitlyRequested&&resumed&&focused&&active&&ready;
+    }
+    static boolean isBondedCar(boolean bonded,boolean carClass,String name){
+        return bonded&&(carClass||(name!=null&&BluetoothPanelStyle.looksLikeCar(name)));
+    }
     static boolean mayMinimize(boolean running,boolean ready){
         return running&&ready;
     }
