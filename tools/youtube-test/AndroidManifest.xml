@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.androidguardian.fixture">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <application android:label="Guardian test player">
+        <activity android:name=".Player" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".Player$Playback" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    </application>
+</manifest>

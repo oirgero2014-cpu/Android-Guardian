@@ -19,7 +19,12 @@ import java.util.function.BooleanSupplier;
 /** Only connects on a button press. Never starts playback on opening a shortcut. */
 @SuppressWarnings("deprecation")
 final class AutoCarTransport {
-    interface Status { void show(String text); }
+    interface Status {
+        void show(String text);
+        default void chooseYouTubeControl(){
+            show("Abra o controle de música do AutoCar para configurar o YouTube ou usar o modo Android.");
+        }
+    }
     private final Context context;
     private final Handler main=new Handler(Looper.getMainLooper());
     private MediaBrowser browser;
@@ -58,7 +63,7 @@ final class AutoCarTransport {
     // This lets the recorder offer its manual background action only after dispatch.
     void send(AutoCarPlayer player, AutoCarMediaKeys.Command cmd, String label, Status status,
               BooleanSupplier guard, Runnable finished){
-        if(target==player && controller!=null && browser!=null && browser.isConnected()){
+        if(player!=AutoCarPlayer.YOUTUBE && target==player && controller!=null && browser!=null && browser.isConnected()){
             main.removeCallbacksAndMessages(null);
             permitted=guard;
             dispatchFinished=finished;
@@ -69,6 +74,14 @@ final class AutoCarTransport {
         permitted=guard;
         dispatchFinished=finished;
         target=player;
+        if(player==AutoCarPlayer.YOUTUBE){
+            // The user can switch video, app or account between any two taps.
+            controller=MediaSessionAccess.youtube(context);
+            if(controller!=null){
+                dispatch(cmd,label,status);
+                return;
+            }
+        }
         status.show("Conectando ao "+player.label+"…");
         List<ComponentName> services=new ArrayList<>();
         try{
@@ -133,12 +146,25 @@ final class AutoCarTransport {
     private void dispatch(AutoCarMediaKeys.Command cmd,String label,Status status){
         if(!canDispatch(status))return;
         try{
+            if(target==AutoCarPlayer.YOUTUBE && cmd==AutoCarMediaKeys.Command.PLAY){
+                PlaybackState before=controller.getPlaybackState();
+                if(before!=null&&!YouTubePlayback.needsPlay(before.getState())){
+                    status.show(YouTubePlayback.feedback(before.getState()));
+                    if(before.getState()!=PlaybackState.STATE_PLAYING)checkYouTube(status,0);
+                    return;
+                }
+            }
             MediaController.TransportControls t=controller.getTransportControls();
             switch(cmd){
                 case PLAY: t.play();break;
                 case PAUSE: t.pause();break;
                 case NEXT: t.skipToNext();break;
                 case PREVIOUS: t.skipToPrevious();break;
+            }
+            if(target==AutoCarPlayer.YOUTUBE && cmd==AutoCarMediaKeys.Command.PLAY){
+                status.show("YouTube • Verificando reprodução…");
+                checkYouTube(status,0);
+                return;
             }
             status.show(target.label+" • "+label+" enviado");
             if(cmd==AutoCarMediaKeys.Command.PLAY)main.postDelayed(()->{
@@ -157,8 +183,40 @@ final class AutoCarTransport {
         }finally{completeDispatch();}
     }
 
+    // Only read the state of the same session. Never replay, toggle, or route to another app on a delay.
+    private void checkYouTube(Status status,int attempt){
+        MediaController selected=controller;
+        int ticket=generation;
+        main.postDelayed(()->{
+            if(ticket!=generation || selected!=controller || target!=AutoCarPlayer.YOUTUBE)return;
+            try{
+                PlaybackState playback=selected.getPlaybackState();
+                int state=playback==null?PlaybackState.STATE_NONE:playback.getState();
+                if(state!=PlaybackState.STATE_PLAYING && attempt<2){
+                    if(!YouTubePlayback.needsPlay(state))status.show(YouTubePlayback.feedback(state));
+                    checkYouTube(status,attempt+1);
+                    return;
+                }
+                status.show(YouTubePlayback.feedback(state));
+            }catch(RuntimeException gone){status.show("Sessão encerrada. Abra o vídeo no YouTube.");}
+        },attempt==0?450:1100);
+    }
+
     private void fallback(AutoCarMediaKeys.Command cmd,String label,Status status){
         if(!canDispatch(status))return;
+        // An exported receiver does not mean YouTube accepts a direct media broadcast.
+        if(target==AutoCarPlayer.YOUTUBE){
+            boolean enabled=MediaSessionAccess.enabled(context);
+            completeDispatch();
+            if(enabled){
+                status.show("Sem sessão do YouTube. Inicie o vídeo no aplicativo e confira a reprodução em segundo plano.");
+            }else if(cmd==AutoCarMediaKeys.Command.PLAY){
+                status.chooseYouTubeControl();
+            }else{
+                status.show("Toque em Tocar para configurar o YouTube ou marque Modo Android.");
+            }
+            return;
+        }
         try{
             Intent key=new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(target.pkg);
             for(ResolveInfo r:context.getPackageManager().queryBroadcastReceivers(key,0)){

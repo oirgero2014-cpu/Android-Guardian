@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -85,7 +85,7 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          for suffix in (".AutoCarContinuityTest", ".BluetoothPanelStyleTest", ".RecorderPresentationPolicyTest", ".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".LiteGainTest", ".BoosterStageTest", ".BoosterActivationTest", ".StereoGainPlanTest", ".AutoCarMediaSessionSelectorTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
+          for suffix in (".AutoCarContinuityTest", ".BluetoothPanelStyleTest", ".RecorderPresentationPolicyTest", ".AutoCarMicPolicyTest", ".AutoCarPlayPolicyTest", ".YouTubePlaybackTest", ".LiteGainTest", ".BoosterStageTest", ".BoosterActivationTest", ".StereoGainPlanTest", ".AutoCarMediaSessionSelectorTest", ".GuardianPanelTest", ".GuardianUniversalInfoTest", ".GuardianAssistantPolicyTest"):
               assert any(s.get("name", "").endswith(suffix) and int(s.get("tests")) > int(s.get("skipped", "0")) for s in suites)
           for key in ("tests", "skipped", "failures", "errors"):
               print(key, sum(int(s.get(key, "0")) for s in suites))
@@ -167,6 +167,94 @@ jobs:
         with:
           path: bluetooth-*.png
           name: bluetooth-emulator-views
+          if-no-files-found: ignore
+          retention-days: 2
+  youtube-device:
+    if: github.ref == 'refs/heads/development/guardian-0.22.42-youtube'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: guardian-${{ needs.build.outputs.version }}-apk
+          path: verified
+      - name: Verify the APK under test
+        env:
+          APK: ${{ needs.build.outputs.apk }}
+          SHA: ${{ needs.build.outputs.apk_sha }}
+        run: echo "$SHA  verified/$APK" | sha256sum -c -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build isolated offline audio fixture and test-only copy
+        run: |
+          set -euo pipefail
+          (cd tools/youtube-test && bash fixture.sh)
+          # The release APK stays under verified/. No testing hooks in the user artifact.
+          mkdir -p "$RUNNER_TEMP/fixture-checkout"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/fixture-checkout"
+          cd "$RUNNER_TEMP/fixture-checkout"
+          sed -i 's/"com.google.android.youtube"/"org.androidguardian.fixture"/' app/src/main/java/org/androidguardian/app/AutoCarPlayer.java
+          gradle -PautocarStandalone=true :app:assembleDebug --no-daemon
+      - name: Prepare Android 16 emulator
+        run: |
+          set -euo pipefail
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager --install "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 600 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | avdmanager create avd --force -n car -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/car.avd"
+          test -f "$ANDROID_AVD_HOME/car.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/car.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/car.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -w car
+      - name: Launch emulator and exercise the signed build
+        run: |
+          set -euo pipefail
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          trap 'adb emu kill >/dev/null || true' EXIT
+          sleep 4
+          tail -20 "$RUNNER_TEMP/emu.log"
+          timeout 80 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..90}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm density 200
+          adb shell wm size 750x3700
+          adb install verified/*.apk
+          adb install "$RUNNER_TEMP/player-dex/player.apk"
+          cd tools/youtube-test
+          python3 -u playback.py release
+          adb uninstall org.androidguardian.app.autocar102r2
+          adb install "$RUNNER_TEMP/fixture-checkout/app/build/outputs/apk/debug/app-debug.apk"
+          python3 -u playback.py fixture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          path: tools/youtube-test/*.png
+          name: youtube-emulator-views
           if-no-files-found: ignore
           retention-days: 2
   publish:

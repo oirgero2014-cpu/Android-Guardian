@@ -849,7 +849,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             lastOpenedPlayer=player;
             getPreferences(MODE_PRIVATE).edit().putString("transportPlayer",player.pkg).putBoolean("systemMedia",false).apply();
             systemMedia.setChecked(false);
-            mediaStatus.setText("Toque em Tocar para iniciar ou retomar a fila do "+player.label+".");
+            mediaStatus.setText(player==AutoCarPlayer.YOUTUBE
+                ?"Inicie um vídeo no YouTube. Volte e toque em Tocar para retomar."
+                :"Toque em Tocar para iniciar ou retomar a fila do "+player.label+".");
             refreshPlayerShortcuts();
         }
         catch(RuntimeException e){refreshPlayerShortcuts();playerStatus.setText("Não foi possível abrir "+player.label+".");}
@@ -886,15 +888,59 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             sendMedia(command,label);
         });
     }
+    private android.app.AlertDialog youtubeChoice;
+    private boolean returningFromMediaSettings;
+    private final AutoCarTransport.Status transportStatus=new AutoCarTransport.Status(){
+        @Override public void show(String message){mediaStatus.setText(message);}
+        @Override public void chooseYouTubeControl(){offerYouTubeControl();}
+    };
+    private void offerYouTubeControl(){
+        if(!visibleForPlay()||lastOpenedPlayer!=AutoCarPlayer.YOUTUBE||systemMedia.isChecked())return;
+        if(youtubeChoice!=null&&youtubeChoice.isShowing())return;
+        mediaStatus.setText("Escolha como controlar a reprodução do YouTube.");
+        long session=CarMicService.sessionStartedElapsedMs;
+        boolean withMic=CarMicService.running;
+        youtubeChoice=new android.app.AlertDialog.Builder(this)
+            .setTitle("Tocar no YouTube")
+            .setMessage("Usar Android ativa o modo Android e envia Tocar ao player atual, que pode ser outro app. Não pede permissão.\n\n"
+                +"Controle direto procura só a sessão do YouTube. O Android exige acesso às notificações para isso. "
+                +"O Guardian não lê nem salva mensagens. Se autorizar, volte e toque em Tocar.")
+            .setPositiveButton("Usar Android",(dialog,which)->{
+                if(!resumed||isFinishing()||isDestroyed()||lastOpenedPlayer!=AutoCarPlayer.YOUTUBE)return;
+                if(withMic&&(stoppingMic||!CarMicService.running||!CarMicService.ready
+                        ||session!=CarMicService.sessionStartedElapsedMs)){
+                    mediaStatus.setText("Sessão do gravador alterada. Toque em Tocar novamente.");return;
+                }
+                systemMedia.setChecked(true);
+                sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
+            })
+            .setNeutralButton("Controle direto",(dialog,which)->openMediaSettings())
+            .setNegativeButton("Cancelar",null).create();
+        youtubeChoice.show();
+    }
+    private void openMediaSettings(){
+        if(!resumed||isFinishing()||isDestroyed())return;
+        Intent detail=new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                MediaSessionAccess.component(this).flattenToString());
+        for(Intent intent:new Intent[]{detail,new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)}){
+            try{
+                startActivity(intent);
+                returningFromMediaSettings=true;
+                return;
+            }catch(RuntimeException unavailable){ /* Try the general settings list. */ }
+        }
+        mediaStatus.setText("Acesso indisponível neste aparelho. Você pode usar o modo Android.");
+    }
     private void sendMedia(AutoCarMediaKeys.Command command,String label){
         if(!systemMedia.isChecked()){
             if(lastOpenedPlayer==null){mediaStatus.setText("Escolha um aplicativo acima.");return;}
             if(command==AutoCarMediaKeys.Command.PLAY&&CarMicService.running){
                 long started=CarMicService.sessionStartedElapsedMs;
-                transport.send(lastOpenedPlayer,command,label,mediaStatus::setText,
+                transport.send(lastOpenedPlayer,command,label,transportStatus,
                     ()->visibleForPlay()&&!stoppingMic&&CarMicService.running&&CarMicService.ready
                         &&CarMicService.sessionStartedElapsedMs==started);
-            }else transport.send(lastOpenedPlayer,command,label,mediaStatus::setText);
+            }else transport.send(lastOpenedPlayer,command,label,transportStatus);
             return;
         }
         AudioManager audio=getSystemService(AudioManager.class);
@@ -1030,6 +1076,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     @Override protected void onResume(){
         super.onResume();resumed=true;openingRecorder=false;refreshMicUi();
+        if(returningFromMediaSettings){
+            returningFromMediaSettings=false;
+            mediaStatus.setText(MediaSessionAccess.enabled(this)
+                ?"Controle direto disponível. Toque em Tocar para retomar o YouTube."
+                :"Controle direto sem autorização. Você pode usar o modo Android.");
+        }
         refreshPlayerShortcuts();refreshVolume();ui.removeCallbacks(refresh);refresh.run();
     }
     @Override protected void onSaveInstanceState(Bundle out){
@@ -1040,6 +1092,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     @Override protected void onPause(){
         resumed=false;
+        if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
         if(!permissionPending)cancelPendingPlay();
         if(isFinishing()&&CarMicService.sessionTicket!=0)stopMic();
         transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();
