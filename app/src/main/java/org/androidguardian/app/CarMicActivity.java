@@ -461,8 +461,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             .setMessage(selection+"\n\nReduza o volume normal antes de testar, sem fones e com o carro parado. "
                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Se estiver pausada, toque em Tocar aqui em até 30 segundos. "
                 +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. Zerar remove o ganho.\n\n"
-                +"Com Shizuku autorizado, o Guardian procura a sessão do player selecionado. Sem uma sessão identificada, "
-                +"o efeito global pode afetar outros sons. O Android pode recusar o efeito.")
+                +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                +"Sem o gravador, o efeito global pode afetar outros sons. O Android pode recusar o efeito.")
             .setView(accept).setNegativeButton("Cancelar",null)
             .setPositiveButton("Ativar",(d,w)->{if(accept.isChecked())startExtraGain(step);}).create();
         boostConfirmation=dialog;
@@ -593,6 +593,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             if(audio!=null){
                 int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
                 if(!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus))title="Encerre o teste com foco antes de ativar.";
+                else if(CarMicService.running&&!CarMicService.ready)title="Aguarde o microfone ficar pronto.";
                 else if(audio.isVolumeFixed())title="O Android fixou o volume nesta rota.";
                 else if(audio.getMode()!=AudioManager.MODE_NORMAL)title="Aguarde o fim do modo de comunicação.";
                 else if(AutoCarVolumePolicy.valid(min,max,current)){
@@ -720,6 +721,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         refreshExtraGainControls();
         pollActivation();
     }
+    private boolean recorderStarting(){
+        return pendingPlay()||(CarMicService.running&&!CarMicService.ready);
+    }
     private void pollActivation(){
         try{
             AudioManager audio=getSystemService(AudioManager.class);
@@ -727,9 +731,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 &&AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus)
                 &&AutoCarExtraGainTrial.routeAllowed(audio);
             switch(activation.poll(android.os.SystemClock.elapsedRealtime(),permitted,
-                    permitted&&AutoCarExtraGainTrial.mediaPlaying(audio))){
+                    permitted&&!recorderStarting()&&AutoCarExtraGainTrial.mediaPlaying(audio))){
                 case WAIT:
-                    showWaitingGain();
+                    if(recorderStarting())extraStatus.setText("Aguardando o gravador · sem amplificação");
+                    else showWaitingGain();
                     break;
                 case LOOK_UP:
                     extraStatus.setText("Identificando a sessão da música…");
@@ -760,6 +765,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         try{
             if(!resumed||!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus)
                     ||isFinishing()||isDestroyed())throw new IllegalStateException();
+            // Recheck after the async session lookup. The recorder can start in either order.
+            if(recorderStarting()){
+                stopExtraGain("Aguarde o gravador ficar pronto e ative o Booster novamente.");
+                return;
+            }
+            if(CarMicService.running&&sessions.length==0){
+                stopExtraGain("Sessão da música não encontrada. Gravador mantido. Confira o Shizuku e toque no YouTube, YouTube Music ou Spotify.");
+                return;
+            }
             // Never transfer the old gain to a new player or widen a live effect to the global mix.
             if(!initial&&sessions.length==0){
                 stopExtraGain("Sessão perdida. Confira a música e ative o Booster novamente.");
@@ -1049,6 +1063,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             boolean original=originalFocus.isChecked();
             if(original&&(activation.pending()||extraGain.active()))
                 stopExtraGain("Booster desligado durante o teste de foco original.");
+            else if(extraGain.globalMix())
+                stopExtraGain("Ganho global removido antes de iniciar o gravador. Ative novamente com a música tocando.");
             pendingTicket=recorderPlay.arm(true,android.os.SystemClock.elapsedRealtime());
             previousMicState=CarMicService.state;
             startForegroundService(new Intent(this,CarMicService.class)

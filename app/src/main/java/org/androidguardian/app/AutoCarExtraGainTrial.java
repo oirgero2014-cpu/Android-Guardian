@@ -118,6 +118,7 @@ final class AutoCarExtraGainTrial {
     private BoosterStage stage;
     private boolean global, limited, stereo;
     boolean active() { return stage != null; }
+    boolean globalMix() { return active() && global; }
     boolean stereo() { return active() && stereo; }
     int ceiling() { return limited ? AutoCarExtraGainPolicy.MAX_GAIN_MB : AutoCarExtraGainPolicy.BASIC_MB; }
     String modeLabel() {
@@ -179,6 +180,11 @@ final class AutoCarExtraGainTrial {
         }
     }
 
+    private boolean compatible(boolean mix) {
+        return AutoCarExtraGainPolicy.canApply(CarMicService.running, CarMicService.ready,
+                CarMicService.usingFocus, mix);
+    }
+
     void start(AudioManager audio, int[] sessions) {
         if (active() || !allowed(audio)) throw new IllegalStateException("Unavailable");
         if (sessions == null || sessions.length > AutoCarMediaSessionSelector.MAX_SESSIONS)
@@ -186,6 +192,7 @@ final class AutoCarExtraGainTrial {
         HashSet<Integer> ids = new HashSet<>();
         for (int id : sessions)
             if (id <= 0 || !ids.add(id)) throw new IllegalStateException("Invalid session");
+        if (!compatible(sessions.length == 0)) throw new IllegalStateException("Recorder needs a media session");
         global = sessions.length == 0;
         if (global) {
             attach(new int[]{0}, false);
@@ -202,13 +209,13 @@ final class AutoCarExtraGainTrial {
     }
 
     boolean valid(AudioManager audio) {
-        if (!active() || !allowed(audio)) return false;
+        if (!active() || !compatible(global) || !allowed(audio)) return false;
         stage.check();
         return true;
     }
 
     void adjust(AudioManager audio, int leftStep, int rightStep) {
-        if (!active() || !allowed(audio)) throw new IllegalStateException("Trial interrupted");
+        if (!active() || !compatible(global) || !allowed(audio)) throw new IllegalStateException("Trial interrupted");
         int left = AutoCarExtraGainPolicy.gain(leftStep, ceiling());
         int right = AutoCarExtraGainPolicy.gain(rightStep, ceiling());
         if (!stereo && left != right) throw new IllegalStateException("Independent channels unavailable");

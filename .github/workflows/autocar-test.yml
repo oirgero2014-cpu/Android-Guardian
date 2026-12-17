@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.43-booster]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -58,7 +58,7 @@ jobs:
       - name: Test AI proxy contract (mocked)
         run: cd backend && python3 -m unittest -v
       - name: Test, assemble and lint the standalone AutoCar build
-        run: gradle -PautocarStandalone=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+        run: gradle -PautocarStandalone=true :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --no-daemon
       - name: Verify package, label, tests and APK signature
         id: verify
         shell: bash
@@ -71,6 +71,9 @@ jobs:
           code=$(sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p" <<< "$badging")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev(-r2)?$ && "$code" =~ ^[0-9]+$ ]]
           grep -F "versionCode $code; versionName '$version'" app/build.gradle
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
+            [[ "$code" == 104 && "$version" == 0.22.44-dev ]]
+          fi
           grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
@@ -98,8 +101,15 @@ jobs:
           name: guardian-${{ steps.verify.outputs.version }}-apk
           path: verified/${{ steps.verify.outputs.apk }}
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        with:
+          name: recorder-probe-test-only
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
   android-device:
-    if: github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.43-booster'
+    if: github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -111,6 +121,11 @@ jobs:
         with:
           name: guardian-${{ needs.build.outputs.version }}-apk
           path: verified
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        with:
+          name: recorder-probe-test-only
+          path: probe
       - name: Verify the APK under test
         env:
           APK: ${{ needs.build.outputs.apk }}
@@ -158,12 +173,15 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install verified/*.apk
-          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.43-booster ]]; then
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
             adb shell wm density 200
             adb shell wm size 750x3700
             (cd tools/youtube-test && bash fixture.sh)
             adb install "$RUNNER_TEMP/player-dex/player.apk"
             python3 -u tools/booster_device_test.py
+            adb install probe/*.apk
+            adb shell am instrument -w org.androidguardian.app.autocar104r2.test/org.androidguardian.app.RecorderBoosterProbe | tee "$RUNNER_TEMP/probe.txt"
+            grep -F 'probe=PASS_RECORDER_AND_BOOSTER' "$RUNNER_TEMP/probe.txt"
           else
             adb shell wm density 300
             adb shell wm size 900x3200
@@ -269,6 +287,73 @@ jobs:
           name: youtube-emulator-views
           if-no-files-found: ignore
           retention-days: 2
+  virustotal:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+    needs: [build, android-device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: guardian-${{ needs.build.outputs.version }}-apk
+          path: verified
+      - name: Scan only the verified test APK and check its exact hash
+        shell: bash
+        env:
+          API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          APK: ${{ needs.build.outputs.apk }}
+          SHA: ${{ needs.build.outputs.apk_sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYVT'
+          import hashlib, json, os, pathlib, time, urllib.request, urllib.error, urllib.parse, secrets
+          key = os.environ.get("API_KEY", "").strip()
+          if not key:
+              raise SystemExit("VirusTotal key is missing")
+          path = pathlib.Path("verified") / os.environ["APK"]
+          payload = path.read_bytes()
+          sha = hashlib.sha256(payload).hexdigest()
+          if sha != os.environ["SHA"] or len(payload) > 32_000_000 or path.suffix != ".apk":
+              raise SystemExit("Unexpected APK hash, type or size")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+          client = urllib.request.build_opener(NoRedirect)
+          def api(resource, data=None):
+              headers = {"x-apikey": key, "Accept": "application/json"}
+              if data is not None:
+                  headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+              req = urllib.request.Request("https://www.virustotal.com/api/v3/" + resource, data=data, headers=headers)
+              try:
+                  with client.open(req, timeout=45) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit("VirusTotal HTTP " + str(e.code))
+          boundary = secrets.token_hex(20)
+          prefix = ('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="guardian.apk"\r\n'
+                    'Content-Type: application/vnd.android.package-archive\r\n\r\n').encode()
+          upload = api("files", prefix + payload + ("\r\n--" + boundary + "--\r\n").encode())
+          analysis = urllib.parse.quote(upload["data"]["id"], safe="")
+          print("APK SHA-256", sha, flush=True)
+          for attempt in range(24):
+              time.sleep(21)
+              result = api("analyses/" + analysis)
+              attrs = result["data"]["attributes"]
+              if attrs["status"] != "completed":
+                  continue
+              if result["meta"]["file_info"]["sha256"] != sha:
+                  raise SystemExit("Analysis hash mismatch")
+              stats = attrs["stats"]
+              print("VirusTotal", json.dumps({k:int(stats[k]) for k in ("malicious","suspicious","undetected","harmless")}))
+              print("https://www.virustotal.com/gui/file/" + sha)
+              if stats["malicious"] or stats["suspicious"] or stats["undetected"] + stats["harmless"] < 1:
+                  raise SystemExit("Review required before distribution")
+              break
+          else:
+              raise SystemExit("Analysis pending. Do not distribute.")
+          PYVT
   publish:
     needs: build
     if: false # Hold publication until AI server is configured and verified.

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent/"youtube-test"))
 import playback as device
 from playback import ui, tap, lookup, picture, shell
 
-device.PKG = "org.androidguardian.app.autocar103r2"
+device.PKG = "org.androidguardian.app.autocar104r2"
 EXTRA="Ganho adicional de áudio"
 NORMAL="Volume de mídia do telefone"
 UP="Aumentar ganho extra"
@@ -110,6 +110,36 @@ def test():
     assert level(ended)==(0,0.) and normal(ended)==prior
     assert not device.service()
     print("PASS: a single step starts on a live track, then clears on pause")
+    # This APK has no Shizuku on the clean emulator. No player session must mean
+    # zero gain while the recorder and the external player's clock keep running.
+    for permission in ["RECORD_AUDIO","POST_NOTIFICATIONS"]:
+        shell("pm","grant",device.PKG,"android.permission."+permission)
+    tap("Iniciar gravador ao tocar")
+    tap("Tocar música")
+    time.sleep(3)
+    assert device.service(),options(ui())
+    lookup(ui(),("Gravador ativado",))
+    tap(UP)
+    confirm()
+    safe=ui()
+    lookup(safe,("Sessão da música não encontrada",))
+    assert level(safe)==(0,0.) and normal(safe)==prior
+    assert device.service()
+    lookup(safe,("Gravador ativado",))
+    before=len(device.player())
+    time.sleep(3)
+    log=device.player()
+    fresh=log[before:]
+    heads=re.findall(r"state=(\d+) head=(\d+)",fresh)
+    assert len({pos for state,pos in heads if state=="3"})>1,fresh[-400:]
+    assert all(state=="3" for state,_ in heads)
+    assert log.count("PLAY command")==2 and log.count("PAUSE command")==1
+    print("PASS: with no session, no global gain, live mic and external playback continue")
+    picture("booster-recorder")
+    tap("Pausar música")
+    time.sleep(1)
+    assert not device.service()
+    print("PASS: explicit pause still stops the recorder started by Play")
 
 try:
     test()

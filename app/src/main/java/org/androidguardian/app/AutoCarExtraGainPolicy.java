@@ -14,6 +14,10 @@ final class AutoCarExtraGainPolicy {
     static boolean captureCompatible(boolean running, boolean usingFocus){
         return !running || !usingFocus;
     }
+    // Session zero affects the entire mix. Never attach it while starting or using the recorder.
+    static boolean canApply(boolean recording,boolean ready,boolean usingFocus,boolean global){
+        return !recording || (ready && !usingFocus && !global);
+    }
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){
         return !fixed&&AutoCarVolumePolicy.valid(min,max,current);

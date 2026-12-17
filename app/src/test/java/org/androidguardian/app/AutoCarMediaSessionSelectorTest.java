@@ -40,4 +40,17 @@ public class AutoCarMediaSessionSelectorTest {
         assertTrue(changes.update("")==null);
         assertArrayEquals(new int[]{32},changes.update("32"));
     }
+    @Test public void playerRecreatedWithSameSessionDoesNotResetGain(){
+        AutoCarMediaSessionSelector.Changes changes=new AutoCarMediaSessionSelector.Changes();
+        for(int player:new int[]{301,345}){
+            AutoCarMediaSessionSelector seen=new AutoCarMediaSessionSelector(new int[]{10001,10002});
+            String line="AudioPlaybackConfiguration piid:"+player+" deviceIds:[5] type:android.media.AudioTrack u/pid:10001/111 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC sessionId:79 mutedState:none";
+            seen.accept(line.replace("10001/","10002/").replace("started","paused").replace("79 ","81 "));
+            seen.accept(line);
+            assertEquals("79",seen.result());
+            int[] update=changes.update(seen.result());
+            if(player==301)assertArrayEquals(new int[]{79},update);
+            else assertNull(update);
+        }
+    }
 }
