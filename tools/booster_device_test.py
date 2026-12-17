@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent/"youtube-test"))
 import playback as device
 from playback import ui, tap, lookup, picture, shell
 
-device.PKG = "org.androidguardian.app.autocar104r2"
+device.PKG = "org.androidguardian.app.autocar105r2"
 EXTRA="Ganho adicional de áudio"
 NORMAL="Volume de mídia do telefone"
 UP="Aumentar ganho extra"
@@ -118,15 +118,19 @@ def test():
     tap("Tocar música")
     time.sleep(3)
     assert device.service(),options(ui())
-    lookup(ui(),("Gravador ativado",))
+    ready=ui()
+    lookup(ready,("Gravador ativado",))
+    for label in [UP,EXTRA,"Ativar Booster"]:
+        assert lookup(ready,(label,))["enabled"]=="true",label
+    before=len(device.player())
     tap(UP)
     confirm()
     safe=ui()
-    lookup(safe,("Sessão da música não encontrada",))
+    reason=lookup(safe,("Sessão da música não encontrada",))["text"]
+    assert "Shizuku" in reason,reason
     assert level(safe)==(0,0.) and normal(safe)==prior
     assert device.service()
     lookup(safe,("Gravador ativado",))
-    before=len(device.player())
     time.sleep(3)
     log=device.player()
     fresh=log[before:]

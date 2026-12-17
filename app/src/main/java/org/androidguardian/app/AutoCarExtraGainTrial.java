@@ -180,9 +180,13 @@ final class AutoCarExtraGainTrial {
         }
     }
 
-    private boolean compatible(boolean mix) {
+    static boolean readyForSession() {
+        return compatible(false);
+    }
+
+    private static boolean compatible(boolean mix) {
         return AutoCarExtraGainPolicy.canApply(CarMicService.running, CarMicService.ready,
-                CarMicService.usingFocus, mix);
+                CarMicService.usingFocus, CarMicService.originalFocusSelected, mix);
     }
 
     void start(AudioManager audio, int[] sessions) {

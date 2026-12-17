@@ -72,7 +72,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev(-r2)?$ && "$code" =~ ^[0-9]+$ ]]
           grep -F "versionCode $code; versionName '$version'" app/build.gradle
           if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
-            [[ "$code" == 104 && "$version" == 0.22.44-dev ]]
+            [[ "$code" == 105 && "$version" == 0.22.44-dev-r2 ]]
           fi
           grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
@@ -180,8 +180,10 @@ jobs:
             adb install "$RUNNER_TEMP/player-dex/player.apk"
             python3 -u tools/booster_device_test.py
             adb install probe/*.apk
-            adb shell am instrument -w org.androidguardian.app.autocar104r2.test/org.androidguardian.app.RecorderBoosterProbe | tee "$RUNNER_TEMP/probe.txt"
+            adb shell am instrument -w org.androidguardian.app.autocar105r2.test/org.androidguardian.app.RecorderBoosterProbe | tee "$RUNNER_TEMP/probe.txt"
             grep -F 'probe=PASS_RECORDER_AND_BOOSTER' "$RUNNER_TEMP/probe.txt"
+            grep -F 'ordinary=PASS_SESSION_GAIN_AND_CONTINUITY' "$RUNNER_TEMP/probe.txt"
+            grep -F 'original=PASS_FOCUS_CONTROLS_SESSION_GAIN_AND_CONTINUITY' "$RUNNER_TEMP/probe.txt"
           else
             adb shell wm density 300
             adb shell wm size 900x3200

@@ -4,7 +4,7 @@ package org.androidguardian.app;
 final class BoosterActivation {
     static final long WAIT_MS = 30_000L;
     enum Action { NONE, WAIT, LOOK_UP, CANCEL, EXPIRE }
-    private boolean pending, lookingUp;
+    private boolean pending, lookingUp, sessionRequired;
     private long requestedAt;
     private int selected;
 
@@ -34,6 +34,10 @@ final class BoosterActivation {
 
     boolean pending() { return pending; }
 
+    // Never broaden consent to the whole output if capture stops during lookup.
+    void requireSession() { if(pending)sessionRequired=true; }
+    boolean sessionRequired() { return sessionRequired; }
+
     Action poll(long now, boolean permitted, boolean playing) {
         if (!pending) return Action.NONE;
         if (!permitted) {
@@ -50,5 +54,5 @@ final class BoosterActivation {
         return Action.LOOK_UP;
     }
 
-    void reset() { pending = lookingUp = false; selected=0; }
+    void reset() { pending = lookingUp = sessionRequired = false; selected=0; }
 }

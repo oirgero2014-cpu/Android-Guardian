@@ -9,7 +9,7 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 104; versionName '0.22.44-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 105; versionName '0.22.44-dev-r2' }
  signingConfigs {
   if (stableSigning) {
    guardianTrial {

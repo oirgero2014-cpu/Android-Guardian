@@ -7,6 +7,28 @@ import static org.androidguardian.app.BoosterActivation.Action.*;
 public class BoosterActivationTest {
     private final BoosterActivation gate = new BoosterActivation();
 
+    @Test public void pendingSelectionWaitsForRecordingAndCannotFallBackToGlobal(){
+        gate.request(0,2);
+        gate.requireSession();
+        assertEquals(WAIT,gate.poll(100,true,false));
+        assertEquals(LOOK_UP,gate.poll(600,true,true));
+        assertTrue(gate.sessionRequired());
+        assertEquals(2,gate.consume());
+        assertFalse(gate.sessionRequired());
+    }
+
+    @Test public void newRecordingDuringLookupRestrictsOnlyThatRequest(){
+        gate.request(0,3);
+        assertEquals(LOOK_UP,gate.poll(1,true,true));
+        gate.requireSession();
+        assertTrue(gate.sessionRequired());
+        gate.reset();
+        gate.requireSession();
+        gate.request(100);
+        assertFalse(gate.sessionRequired());
+        assertEquals(0,gate.selected());
+    }
+
     @Test public void musicAloneCannotActivateGain() {
         assertEquals(NONE, gate.poll(0, true, true));
         assertFalse(gate.pending());

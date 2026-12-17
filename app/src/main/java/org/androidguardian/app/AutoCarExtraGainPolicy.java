@@ -11,12 +11,12 @@ final class AutoCarExtraGainPolicy {
         int target=AutoCarEqPolicy.clamp(requested,0,MAX_STEP);
         return Math.min(target,AutoCarEqPolicy.clamp(current,0,MAX_STEP)+2);
     }
-    static boolean captureCompatible(boolean running, boolean usingFocus){
-        return !running || !usingFocus;
-    }
-    // Session zero affects the entire mix. Never attach it while starting or using the recorder.
-    static boolean canApply(boolean recording,boolean ready,boolean usingFocus,boolean global){
-        return !recording || (ready && !usingFocus && !global);
+    // Original focus can remain held for minutes. A ready microphone and a
+    // known media session may coexist without requesting or abandoning focus.
+    // Never use session zero during capture or boost through the brief focus pulse.
+    static boolean canApply(boolean recording,boolean ready,boolean usingFocus,
+                            boolean originalFocus,boolean global){
+        return !recording || (ready && !global && (!usingFocus || originalFocus));
     }
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){

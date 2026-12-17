@@ -15,6 +15,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.*;
+import rikka.shizuku.Shizuku;
 
 
 
@@ -50,6 +51,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private Button volumeDown,volumeUp;
     private boolean draggingVolume,draggingExtra;
     private android.app.AlertDialog boostConfirmation;
+    private static final int REQUEST_BOOSTER_ACCESS=184;
     private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
     private BoosterSessions gainSessions;
     private final BoosterActivation activation=new BoosterActivation();
@@ -59,6 +61,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private Button extraToggle,extraDown,extraUp;
     private TextView extraEligibility;
     private TextView extraStatus;
+    private final Shizuku.OnRequestPermissionResultListener boosterPermission=(code,result)->{
+        if(code!=REQUEST_BOOSTER_ACCESS)return;
+        ui.post(()->{
+            if(isFinishing()||isDestroyed()||activation.pending()||extraGain.active())return;
+            extraStatus.setText(result==PackageManager.PERMISSION_GRANTED
+                ?"Shizuku autorizado. Toque novamente em Ativar Booster ou em +."
+                :"Shizuku não autorizado. O ganho com gravador permanece em 0%.");
+        });
+    };
     private long lastVolumeAt;
     private final Runnable refresh=new Runnable(){
         public void run(){
@@ -114,6 +125,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addUniversalPanel(body);
         addCarCompatibility(body);
         setContentView(scroll);refreshMicUi();
+        Shizuku.addRequestPermissionResultListener(boosterPermission);
     }
     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
         android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
@@ -444,13 +456,39 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         refreshExtraEligibility();
     }
 
+    // A standalone test APK needs its own opt-in. Never turn permission into
+    // consent to amplify, or restart a cancelled gain request on resume.
+    private boolean offerBoosterAccess(){
+        if(!(CarMicService.running||armed||pendingPlay())
+                ||ShizukuUsage.state(this)!=ShizukuUsage.State.NEEDS_PERMISSION)return false;
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Identificar a música com o Shizuku")
+            .setMessage("Com o gravador ligado, o Booster precisa identificar a sessão do player. "
+                +"O Shizuku concede acesso avançado ao Guardian. Para o Booster, a consulta é local e não grava áudio. "
+                +"Depois de autorizar, toque de novo em Ativar Booster ou em +.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Autorizar Shizuku",(d,w)->{
+                if(!resumed||isFinishing()||isDestroyed())return;
+                extraStatus.setText("Confira a autorização e toque novamente em Ativar Booster ou em +.");
+                try{
+                    if(ShizukuUsage.state(this)==ShizukuUsage.State.NEEDS_PERMISSION)
+                        Shizuku.requestPermission(REQUEST_BOOSTER_ACCESS);
+                }catch(RuntimeException error){
+                    extraStatus.setText("Abra o Shizuku e confira a autorização desta versão do Guardian.");
+                }
+            }).create();
+        boostConfirmation=dialog;
+        dialog.setOnDismissListener(d->{if(boostConfirmation==dialog)boostConfirmation=null;});
+        dialog.show();
+        return true;
+    }
     private void confirmExtraGain(int step){
         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
                 ||activation.pending()||extraGain.active())return;
         // A drag is only a proposal until the user has accepted the displayed level.
         extraSlider.setProgress(0);
         refreshExtraGainControls();
-        if(!extraToggle.isEnabled())return;
+        if(!extraToggle.isEnabled()||offerBoosterAccess())return;
         CheckBox accept=new CheckBox(this);
         accept.setText("Entendo os riscos para a audição e os alto-falantes e quero ativar o Booster.");
         accept.setPadding(dp(20),dp(8),dp(20),dp(8));
@@ -592,8 +630,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             AudioManager audio=getSystemService(AudioManager.class);
             if(audio!=null){
                 int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-                if(!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus))title="Encerre o teste com foco antes de ativar.";
-                else if(CarMicService.running&&!CarMicService.ready)title="Aguarde o microfone ficar pronto.";
+                if(!AutoCarExtraGainTrial.readyForSession())title=CarMicService.usingFocus&&!CarMicService.originalFocusSelected
+                    ?"Aguarde o fim do teste de foco breve.":"Aguarde o microfone ficar pronto.";
                 else if(audio.isVolumeFixed())title="O Android fixou o volume nesta rota.";
                 else if(audio.getMode()!=AudioManager.MODE_NORMAL)title="Aguarde o fim do modo de comunicação.";
                 else if(AutoCarVolumePolicy.valid(min,max,current)){
@@ -686,7 +724,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void applyGain(boolean timed){
         if(!extraGain.active())return;
         try{
-            if((!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus))||isFinishing()||isDestroyed())throw new IllegalStateException();
+            if(!resumed||isFinishing()||isDestroyed())throw new IllegalStateException();
             int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
             extraGain.adjust(getSystemService(AudioManager.class),left,right);
             gainPlan.confirm(left,right);
@@ -717,18 +755,19 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void startExtraGain(int step){
         if(activation.pending()||extraGain.active()||!resumed)return;
         activation.request(android.os.SystemClock.elapsedRealtime(),step);
+        if(CarMicService.running||pendingPlay())activation.requireSession();
         extraSlider.setProgress(activation.selected());
         refreshExtraGainControls();
         pollActivation();
     }
     private boolean recorderStarting(){
-        return pendingPlay()||(CarMicService.running&&!CarMicService.ready);
+        return pendingPlay()||!AutoCarExtraGainTrial.readyForSession();
     }
     private void pollActivation(){
         try{
             AudioManager audio=getSystemService(AudioManager.class);
+            if(CarMicService.running||pendingPlay())activation.requireSession();
             boolean permitted=resumed&&!isFinishing()&&!isDestroyed()
-                &&AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus)
                 &&AutoCarExtraGainTrial.routeAllowed(audio);
             switch(activation.poll(android.os.SystemClock.elapsedRealtime(),permitted,
                     permitted&&!recorderStarting()&&AutoCarExtraGainTrial.mediaPlaying(audio))){
@@ -758,20 +797,30 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         extraStatus.setText((changed?"Sessão alterada. Ajuste novamente. ":"")
                 +"Pronto · "+extraGain.modeLabel()+" · 0% · use + ou a barra para aumentar");
     }
+    private String missingSessionHint(){
+        switch(ShizukuUsage.state(this)){
+            case OFFLINE: return "Inicie o Shizuku e volte ao Booster.";
+            case NEEDS_PERMISSION: return "Toque em Ativar Booster para autorizar o Shizuku.";
+            case PAUSED: return "Reative o Shizuku no painel do Guardian.";
+            case UNSUPPORTED: return "Use o perfil principal e o Shizuku compatível via ADB.";
+            default: return "Toque a música no YouTube, YouTube Music ou Spotify e tente novamente.";
+        }
+    }
     private void startExtraGainEngine(int[] sessions){
         if(gainSessions==null)return;
         boolean initial=activation.pending();
+        boolean sessionOnly=activation.sessionRequired()||CarMicService.running;
         int requested=activation.consume();
         try{
-            if(!resumed||!AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus)
-                    ||isFinishing()||isDestroyed())throw new IllegalStateException();
+            if(!resumed||isFinishing()||isDestroyed())throw new IllegalStateException();
             // Recheck after the async session lookup. The recorder can start in either order.
             if(recorderStarting()){
                 stopExtraGain("Aguarde o gravador ficar pronto e ative o Booster novamente.");
                 return;
             }
-            if(CarMicService.running&&sessions.length==0){
-                stopExtraGain("Sessão da música não encontrada. Gravador mantido. Confira o Shizuku e toque no YouTube, YouTube Music ou Spotify.");
+            if(sessionOnly&&sessions.length==0){
+                stopExtraGain("Sessão da música não encontrada. "
+                    +(CarMicService.running?"Gravador mantido. ":"")+missingSessionHint());
                 return;
             }
             // Never transfer the old gain to a new player or widen a live effect to the global mix.
@@ -807,7 +856,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void checkExtraGain(){
         if(activation.pending()){pollActivation();return;}
         if(!extraGain.active())return;
-        try{if(AutoCarExtraGainPolicy.captureCompatible(CarMicService.running,CarMicService.usingFocus)&&extraGain.valid(getSystemService(AudioManager.class)))return;}
+        try{if(extraGain.valid(getSystemService(AudioManager.class)))return;}
         catch(RuntimeException ignored){}
         stopExtraGain("Ganho extra encerrado: volume, rota ou controle do efeito mudou.");
     }
@@ -1061,10 +1110,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 failPlay("Ative as notificações para poder desligar o gravador.");return;
             }
             boolean original=originalFocus.isChecked();
-            if(original&&(activation.pending()||extraGain.active()))
-                stopExtraGain("Booster desligado durante o teste de foco original.");
-            else if(extraGain.globalMix())
-                stopExtraGain("Ganho global removido antes de iniciar o gravador. Ative novamente com a música tocando.");
+            // A queued request has no active effect. Wait for capture and the
+            // player's session instead of dropping the user's pending request.
+            activation.requireSession();
+            if(extraGain.globalMix()||(original&&extraGain.active()))
+                stopExtraGain("Ganho removido antes de iniciar o gravador. Ative novamente com a música tocando.");
             pendingTicket=recorderPlay.arm(true,android.os.SystemClock.elapsedRealtime());
             previousMicState=CarMicService.state;
             startForegroundService(new Intent(this,CarMicService.class)
@@ -1154,6 +1204,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         out.putBoolean("originalFocus",originalFocus.isChecked());
         if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);
         super.onSaveInstanceState(out);
+    }
+    @Override protected void onDestroy(){
+        Shizuku.removeRequestPermissionResultListener(boosterPermission);
+        super.onDestroy();
     }
     @Override protected void onPause(){
         resumed=false;
