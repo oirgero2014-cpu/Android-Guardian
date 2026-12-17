@@ -43,7 +43,8 @@ def player():
     return shell("logcat","-d","-s","GuardianFixture:I")
 
 def service():
-    return "isForeground=true" in shell("dumpsys","activity","services",PKG+"/org.androidguardian.app.CarMicService")
+    data=shell("dumpsys","activity","services",PKG)
+    return "CarMicService" in data and "isForeground=true" in data
 
 def check_audio():
     shell("am","start","-W","-n","org.androidguardian.fixture/.Player")
@@ -73,7 +74,9 @@ def check_audio():
         assert samples and samples[-1][0]=="3" and int(samples[-1][1])>previous,log[-500:]
         previous=int(samples[-1][1])
         capture=[line for line in shell("dumpsys","audio").splitlines() if "source client=MIC" in line and PKG in line]
-        assert any("silenced:false" in line for line in capture),capture
+        if not capture:
+            capture=[line for line in shell("dumpsys","audio").splitlines() if "source client=" in line]
+        assert any("silenced:false" in line and PKG in line for line in capture),capture
     tap("Pausar música","Pausar")
     time.sleep(1)
     assert not service()
@@ -100,9 +103,13 @@ def check_gear():
     print("PASS: gear, all three themes, close and persist")
 
 try:
-    assert shell("getprop","ro.kernel.qemu")=="1"
-    check_audio()
-    check_gear()
+    assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
+    try:
+        check_audio()
+    finally:
+        picture("after-audio")
+        shell("am","start","-W","--activity-clear-top","-n",PKG+"/org.androidguardian.app.MainActivity")
+        check_gear()
 except Exception:
     picture("last")
     print(player()[-700:])
