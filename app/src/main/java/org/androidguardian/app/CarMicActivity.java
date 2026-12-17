@@ -29,8 +29,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private NxDialog micNotice;
     private TextView volumeLabel, normalPercent, extraPercent;
     private TextView boosterProtection;
-    private BoosterInstrument boosterDial;
-    private LinearLayout boosterShell,boosterControls,boosterProtectionPanel;
+    private BoosterInstrument normalDial,extraDial;
+    private LinearLayout boosterShell,boosterControls,boosterNormalPanel,boosterExtraPanel,boosterProtectionPanel;
     private TextView boosterProtectionTitle;
     private Button boosterPicker;
     private int boosterTheme;
@@ -314,21 +314,28 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             prefs.getInt("appearance",GuardianPanel.FIRST));
         int accent=boosterAccent();
         LinearLayout box=new LinearLayout(this);boosterShell=box;box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(9),dp(9),dp(9),dp(10));box.setBackground(boosterSurface(box,false,24));
+        box.setPadding(dp(7),dp(9),dp(7),dp(10));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);parent.addView(box,p);
         text(box,"Volume Booster",23,true);
         boosterPicker=new Button(this);boosterPicker.setAllCaps(false);
-        boosterPicker.setMinHeight(dp(48));boosterPicker.setTextSize(13);
+        boosterPicker.setMinHeight(dp(44));boosterPicker.setTextSize(13);
+        boosterPicker.setPadding(dp(16),0,dp(16),0);
         boosterPicker.setOnClickListener(v->showBoosterAppearances());
-        box.addView(boosterPicker,-1,-2);
-        boosterDial=new BoosterInstrument(this,boosterTheme);
-        LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);dialParams.topMargin=dp(6);
-        box.addView(boosterDial,dialParams);
+        LinearLayout.LayoutParams pickerParams=new LinearLayout.LayoutParams(-2,-2);
+        pickerParams.gravity=Gravity.CENTER_HORIZONTAL;box.addView(boosterPicker,pickerParams);
+        LinearLayout globes=new LinearLayout(this);globes.setGravity(Gravity.CENTER);
+        normalDial=new BoosterInstrument(this,boosterTheme,false);
+        extraDial=new BoosterInstrument(this,boosterTheme,true);
+        globes.addView(normalDial,new LinearLayout.LayoutParams(0,-2,1));
+        globes.addView(extraDial,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);
+        dialParams.topMargin=dp(10);dialParams.bottomMargin=dp(9);
+        box.addView(globes,dialParams);
         boosterControls=new LinearLayout(this);boosterControls.setOrientation(LinearLayout.VERTICAL);
-        boosterControls.setPadding(dp(7),dp(6),dp(7),dp(7));
+        boosterControls.setPadding(0,0,0,0);
         box.addView(boosterControls,-1,-2);
-        LinearLayout normal=new LinearLayout(this);normal.setOrientation(LinearLayout.VERTICAL);
-        normal.setPadding(dp(3),dp(2),dp(3),dp(4));
+        LinearLayout normal=new LinearLayout(this);boosterNormalPanel=normal;normal.setOrientation(LinearLayout.VERTICAL);
+        normal.setPadding(dp(12),dp(9),dp(12),dp(9));
         boosterControls.addView(normal,-1,-2);
         LinearLayout normalTitle=new LinearLayout(this);normalTitle.setGravity(Gravity.CENTER_VERTICAL);
         normal.addView(normalTitle,-1,-2);
@@ -344,9 +351,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             public void onStartTrackingTouch(SeekBar bar){draggingVolume=true;}
             public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
                 if(!fromUser)return;
-                normalPercent.setText(AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
+                int chosen=AutoCarVolumePolicy.percent(progress,bar.getMax());
+                normalPercent.setText(chosen+"%");
                 if(!draggingVolume)setMediaVolume(progress,false);
-                else volumeLabel.setText("Ajuste escolhido: "+AutoCarVolumePolicy.percent(progress,bar.getMax())+"%");
+                else {
+                    volumeLabel.setText("Ajuste escolhido: "+chosen+"%");
+                    normalDial.updateNormal(chosen,true,true);
+                }
             }
             public void onStopTrackingTouch(SeekBar bar){draggingVolume=false;setMediaVolume(bar.getProgress(),false);}
         });
@@ -357,10 +368,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         refreshVolume();
     }
     private void addExtraGain(LinearLayout box){
-        LinearLayout section=new LinearLayout(this);section.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout section=new LinearLayout(this);boosterExtraPanel=section;section.setOrientation(LinearLayout.VERTICAL);
         int accent=boosterAccent();
-        section.setPadding(dp(3),dp(4),dp(3),dp(2));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(4);box.addView(section,lp);
+        section.setPadding(dp(12),dp(9),dp(12),dp(9));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(9);box.addView(section,lp);
         LinearLayout extraTitle=new LinearLayout(this);extraTitle.setGravity(Gravity.CENTER_VERTICAL);
         section.addView(extraTitle,-1,-2);boosterRowTitle(extraTitle,"Volume extra");
         extraPercent=volumePercent(extraTitle);extraPercent.setTextColor(accent);
@@ -378,7 +389,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         extraUp=volumeButton(row,"+","Aumentar ganho extra",accent,()->stepExtraGain(1));
         rangeLabels(section);
         LinearLayout protection=new LinearLayout(this);boosterProtectionPanel=protection;protection.setOrientation(LinearLayout.VERTICAL);
-        protection.setPadding(dp(12),dp(5),dp(12),dp(5));section.addView(protection,-1,-2);
+        protection.setPadding(dp(13),dp(8),dp(13),dp(8));
+        LinearLayout.LayoutParams protectionParams=new LinearLayout.LayoutParams(-1,-2);
+        protectionParams.topMargin=dp(9);box.addView(protection,protectionParams);
         boosterProtectionTitle=text(protection,"Proteção sonora",16,true);
         boosterProtectionTitle.setTextColor(accent);
         boosterProtection=text(protection,"Booster desativado · sem amplificação",13,false);
@@ -389,7 +402,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         extraToggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(accent));
         extraToggle.setCompoundDrawablePadding(dp(8));
         extraToggle.setMinHeight(dp(48));
-        LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(-1,-2);toggleParams.topMargin=dp(7);section.addView(extraToggle,toggleParams);
+        LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(-1,-2);toggleParams.topMargin=dp(9);box.addView(extraToggle,toggleParams);
         extraToggle.setOnClickListener(v->{
             if(activation.pending()){stopExtraGain("Ativação cancelada");return;}
             if(extraGain.active()){stopExtraGain("Desligado · ganho removido");return;}
@@ -418,7 +431,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 if(fromUser&&extraGain.active())setExtraGainProgress(progress,false);
             }
         });
-        text(section,"Aumente aos poucos e compare com 0% no mesmo trecho da música. O percentual indica o reforço solicitado. O ganho em dB mostra o ajuste aceito pelo Android. O Booster desliga ao sair desta tela.",12,false);
+        text(box,"Aumente aos poucos e compare com 0% no mesmo trecho da música. O percentual indica o reforço solicitado. O ganho em dB mostra o ajuste aceito pelo Android. O Booster desliga ao sair desta tela.",12,false);
         refreshExtraEligibility();
     }
 
@@ -454,12 +467,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         menu.show();
     }
     private void applyBoosterAppearance(){
-        boosterShell.setBackground(boosterSurface(boosterShell,false,24));
-        boosterControls.setBackground(boosterSurface(boosterControls,false,16));
-        boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,12));
+        GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{NxGlass.blend(0xff0b151e,GuardianPanel.base(boosterTheme),.52f),
+                0xff0b1720,NxGlass.blend(0xff10212b,GuardianPanel.base(boosterTheme),.46f)});
+        backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),0xff2f4852);
+        boosterShell.setBackground(backdrop);
+        boosterNormalPanel.setBackground(boosterSurface(boosterNormalPanel,false,16));
+        boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
+        boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,16));
         boosterPicker.setText("Aparência: "+GuardianPanel.NAMES[boosterTheme]+"  ▾");
-        boosterKey(boosterPicker,12);
-        boosterDial.setTheme(boosterTheme);
+        boosterKey(boosterPicker,32);
+        normalDial.setTheme(boosterTheme);extraDial.setTheme(boosterTheme);
         normalPercent.setTextColor(boosterSecondary());extraPercent.setTextColor(boosterSecondary());
         boosterProtectionTitle.setTextColor(boosterSecondary());
         GuardianGlyph shield=new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,boosterSecondary());
@@ -468,7 +486,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         boosterProtectionTitle.setCompoundDrawablePadding(dp(8));
         boosterSlider(volumeSlider);boosterSlider(extraSlider);
         boosterKey(volumeDown,24);boosterKey(volumeUp,24);boosterKey(extraDown,24);boosterKey(extraUp,24);
-        boosterKey(extraToggle,15);
+        boosterKey(extraToggle,30);
         extraToggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(boosterSecondary()));
     }
     private void boosterKey(Button b,int radius){
@@ -486,9 +504,21 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void boosterSlider(ExtraGainSeekBar s){
         int accent=boosterAccent(),secondary=boosterSecondary();
-        AudioGlass.slider(s,accent); // Retains the native thumb and interaction/feedback.
-        GradientDrawable track=new GradientDrawable();track.setColor(0xff08121c);
-        track.setStroke(dp(1),NxGlass.blend(GuardianPanel.base(boosterTheme),accent,.60f));
+        AudioGlass.slider(s,accent); // Retain native interaction and haptic feedback.
+        int thumbSize=dp(24),rim=dp(1);
+        GradientDrawable frame=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xffefffff,0xff8aafbc,secondary,0xff304b56});
+        frame.setShape(GradientDrawable.OVAL);frame.setSize(thumbSize,thumbSize);
+        GradientDrawable lens=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xffe1f4f8,0xff688892,0xffc7dfe3,0xff284b54,0xffa7c8ce});
+        lens.setShape(GradientDrawable.OVAL);
+        android.graphics.drawable.LayerDrawable thumb=new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[]{frame,lens});
+        thumb.setLayerInset(1,rim,rim,rim,rim);
+        s.setThumb(thumb);s.setThumbOffset(thumbSize/2);
+        s.setPadding(dp(16),0,dp(16),0);
+        GradientDrawable track=new GradientDrawable();track.setColor(0xff253942);
+        track.setStroke(dp(1),NxGlass.blend(0xff607e88,accent,.28f));
         track.setCornerRadius(dp(8));
         GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
             new int[]{accent,NxGlass.blend(accent,secondary,.55f),secondary,0xffddfaff});
@@ -498,16 +528,16 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 fill,Gravity.LEFT,android.graphics.drawable.ClipDrawable.HORIZONTAL)});
         for(int i=0;i<2;i++){
             layers.setLayerGravity(i,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);
-            layers.setLayerHeight(i,dp(i==0?15:8));
+            layers.setLayerHeight(i,dp(i==0?11:7));
         }
         layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress);s.setProgressDrawable(layers);
     }
     private void refreshBoosterDial(){
-        if(boosterDial==null||boosterProtection==null)return;
+        if(extraDial==null||boosterProtection==null)return;
         boolean active=extraGain.active();
         int percent=active?gainPlan.maxRequested():0;
         int confirmed=active?Math.max(extraGain.confirmedLeft(),extraGain.confirmedRight()):0;
-        boosterDial.update(percent,confirmed);
+        extraDial.updateExtra(percent,confirmed);
         boolean limited=active&&extraGain.ceiling()==AutoCarExtraGainPolicy.MAX_GAIN_MB;
         String protection=!active?(activation.pending()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
             :limited?(confirmed>0?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
@@ -547,7 +577,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void refreshExtraGainControls(){
         if(extraSlider==null||extraDown==null||extraUp==null)return;
         boolean active=extraGain.active();
-        int step=extraSlider.getProgress();
+        int step=active?gainPlan.maxRequested():0;
         extraPercent.setText((active?Math.round(100f*step/AutoCarExtraGainPolicy.MAX_STEP):0)+"%");
         extraSlider.setEnabled(active);
         extraDown.setEnabled(active&&step>0);
@@ -731,10 +761,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             volumeSlider.setEnabled(!fixed);
             if(!fixed&&previousVolume>=0&&current!=previousVolume)volumeSlider.confirmAdjustment();
             volumeDown.setEnabled(!fixed&&current>min);volumeUp.setEnabled(!fixed&&current<max);
-            normalPercent.setText(AutoCarVolumePolicy.percent(current-min,max-min)+"%");
+            int actualPercent=AutoCarVolumePolicy.percent(current-min,max-min);
+            normalPercent.setText(actualPercent+"%");
+            normalDial.updateNormal(actualPercent,true,false);
             volumeLabel.setText("Mídia do Android • "+current+"/"+max+(fixed?" · fixo pelo Android":""));
             refreshExtraEligibility();
-        }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);normalPercent.setText("—");volumeLabel.setText("Volume indisponível nesta rota.");}
+        }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);normalPercent.setText("—");normalDial.updateNormal(0,false,false);volumeLabel.setText("Volume indisponível nesta rota.");}
     }
     private void stepVolume(int delta){
         if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta,true);
@@ -887,3 +919,4 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         ui.removeCallbacks(refresh);super.onPause();
     }
 }
+

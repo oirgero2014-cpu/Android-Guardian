@@ -4,20 +4,18 @@ import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
-/** Dark, luminous metal and glass of the three approved Booster designs.
- * No static labels, percentages or audio state are baked into the artwork.
- */
+/** Frosted slate and illuminated glass in each approved independent NX palette. */
 final class BoosterSkin extends Drawable {
     private final float density;
     private final int theme,radius;
     private final boolean bright;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect=new RectF();
-    private Shader face,rim,top,lower;
+    private Shader face,rim,sheen,glow;
     private int alpha=255;
 
     BoosterSkin(View view,int theme,boolean bright,int radius){
-        this.density=view.getResources().getDisplayMetrics().density;
+        density=view.getResources().getDisplayMetrics().density;
         this.theme=theme;this.bright=bright;this.radius=radius;
     }
     static int primary(int theme){return theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
@@ -25,17 +23,19 @@ final class BoosterSkin extends Drawable {
     static int tint(int rgb,int opacity){return (rgb&0xffffff)|(opacity<<24);}
     @Override protected void onBoundsChange(Rect b){
         if(b.isEmpty())return;
-        int a=primary(theme),z=secondary(theme),base=GuardianPanel.base(theme);
+        int a=primary(theme),z=secondary(theme);
+        int slate=NxGlass.blend(0xff26343e,GuardianPanel.base(theme),.22f);
         face=new LinearGradient(b.left,b.top,b.right,b.bottom,
-            new int[]{NxGlass.blend(base,a,bright?.40f:.20f),NxGlass.blend(base,0xff02080b,.52f),
-                NxGlass.blend(base,z,bright?.27f:.14f)},null,Shader.TileMode.CLAMP);
+            new int[]{NxGlass.blend(slate,a,bright?.22f:.045f),0xff172630,NxGlass.blend(slate,z,bright?.20f:.04f)},
+            new float[]{0,.56f,1},Shader.TileMode.CLAMP);
         rim=new LinearGradient(b.left,b.top,b.right,b.bottom,
-            new int[]{tint(a,150),0xffe4f9ff,a,tint(a,72),tint(z,128),z,0xffc9f9ff,tint(z,135)},
-            new float[]{0,.13f,.26f,.43f,.60f,.79f,.9f,1},Shader.TileMode.CLAMP);
-        // Edge reflections, not solid bright color over the text area.
-        float glow=Math.max(density,b.width()*.36f);
-        top=new RadialGradient(b.left+b.width()*.27f,b.top,glow,tint(a,bright?135:96),tint(a,0),Shader.TileMode.CLAMP);
-        lower=new RadialGradient(b.left+b.width()*.79f,b.bottom,glow,tint(z,bright?145:95),tint(z,0),Shader.TileMode.CLAMP);
+            new int[]{0xffb1cbd2,tint(a,bright?225:100),0xff39545f,tint(z,bright?225:100),0xff9cb6be},
+            new float[]{0,.25f,.50f,.81f,1},Shader.TileMode.CLAMP);
+        sheen=new LinearGradient(b.left,b.top,b.left,b.bottom,
+            new int[]{0x80ebffff,0x15ffffff,0x00ffffff,0x08ffffff,0x60e0f9ff},
+            new float[]{0,.12f,.36f,.80f,1},Shader.TileMode.CLAMP);
+        glow=new RadialGradient(b.left+b.width()*.22f,b.bottom,Math.max(density,b.width()*.68f),
+            tint(a,bright?96:35),tint(a,0),Shader.TileMode.CLAMP);
     }
     private void layer(Canvas c,Shader shader,float rad,float stroke,int opacity){
         paint.setShader(shader);paint.setAlpha(alpha*opacity/255);
@@ -47,11 +47,14 @@ final class BoosterSkin extends Drawable {
         rect.set(getBounds());rect.inset(density,density);
         if(rect.width()<=0||rect.height()<=0)return;
         float rad=Math.min(radius*density,rect.height()/2);
-        layer(c,face,rad,0,255);layer(c,top,rad,0,255);layer(c,lower,rad,0,255);
-        layer(c,rim,rad,3*density,42);layer(c,rim,rad,1.1f*density,225);
+        layer(c,face,rad,0,255);layer(c,glow,rad,0,255);
+        layer(c,rim,rad,3*density,bright?75:34);layer(c,rim,rad,1.1f*density,bright?235:178);
         rect.inset(2*density,2*density);
-        if(rect.width()>0&&rect.height()>0)
-            layer(c,rim,Math.max(0,rad-2*density),.65f*density,64);
+        if(rect.width()>0&&rect.height()>0){
+            float inner=Math.max(0,rad-2*density);
+            layer(c,sheen,inner,0,bright?190:85);
+            if(bright)layer(c,rim,inner,.65f*density,100);
+        }
         paint.setShader(null);
     }
     @Override public void getOutline(Outline out){out.setRoundRect(getBounds(),radius*density);}
