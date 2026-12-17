@@ -923,6 +923,27 @@ public class MainActivity extends Activity {
    b.setOnClickListener(v->run.run());return b;
  }
  private void openAutoCar(){startActivity(new Intent(this,CarMicActivity.class));}
+ private void openBluetoothCenter(){startActivity(new Intent(this,BluetoothCenterActivity.class));}
+ private void bluetoothShortcut(LinearLayout parent){
+   Button b=new Button(this);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(20);
+   b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMinHeight(dp(glassTheme?96:66));
+   b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setCompoundDrawablePadding(dp(12));
+   String title=text("Central Bluetooth","Bluetooth center","Centro Bluetooth");
+   String sub=text("Dispositivos e conexões","Devices and connections","Dispositivos y conexiones");
+   android.text.SpannableString words=new android.text.SpannableString(title+"\n"+sub);
+   words.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
+   words.setSpan(new android.text.style.RelativeSizeSpan(.70f),title.length()+1,words.length(),0);
+   words.setSpan(new android.text.style.ForegroundColorSpan(SUB),title.length()+1,words.length(),0);b.setText(words);
+   android.graphics.drawable.Drawable symbol=BluetoothCenterActivity.symbol(GREEN);
+   int size=dp(glassTheme?54:40);symbol.setBounds(0,0,size,size);
+   GuardianGlyph arrow=new GuardianGlyph(GuardianGlyph.Kind.FORWARD,GREEN);arrow.setBounds(0,0,dp(20),dp(20));
+   b.setCompoundDrawablesRelative(symbol,null,arrow,null);b.setBackgroundTintList(null);
+   b.setBackground(glassTheme?NxGlass.button(this,nxTheme,23):new android.graphics.drawable.RippleDrawable(
+      android.content.res.ColorStateList.valueOf(0x3062f3a3),panel(lightUi?0xffd6f4e7:violetUi?0xff34274c:0xff123c38,GLASS,BORDER,20),null));
+   if(glassTheme)NxGlass.glow(b,GREEN,4);
+   b.setOnClickListener(v->openBluetoothCenter());
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(9);parent.addView(b,p);
+ }
  private void autoCarShortcut(LinearLayout parent){
    String slogan=text("Seu som, seu caminho.","Your sound, your journey.","Tu sonido, tu camino.");
    boolean compact=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
@@ -954,6 +975,7 @@ public class MainActivity extends Activity {
    action(access,"Abrir painel de acessibilidade",true,this::showAccessibilityCatalog);
    action(access,"Monitoramento dos serviços",false,()->navigate(GuardianNavigation.Screen.WATCH));
    autoCarShortcut(l);
+   bluetoothShortcut(l);
    renderShizukuControl(l);
    if(BuildConfig.DEBUG){
      LinearLayout offline=glass(l);
@@ -1060,6 +1082,7 @@ public class MainActivity extends Activity {
    homeStatus.setBackground(NxGlass.button(this,nxTheme,12));homeStatus.setOnClickListener(v->navigate(GuardianNavigation.Screen.WATCH));
    homeStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
    nxFeature(l,NxGlass.carArt(nxTheme),narrow?88:122,narrow?43:60,"AutoCAR 3D","Volume Booster",this::openAutoCar);
+   bluetoothShortcut(l);
    renderNxConnections(l);updateMonitorUi();updateShizukuStatus();
  }
  private void showAccessibilityCatalog(){
