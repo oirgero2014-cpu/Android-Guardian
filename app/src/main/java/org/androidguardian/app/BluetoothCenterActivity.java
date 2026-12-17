@@ -64,6 +64,9 @@ public final class BluetoothCenterActivity extends Activity {
     private int theme,accent,secondary;
     private SharedPreferences prefs;
     private ScrollView screen;
+    private LinearLayout appearance;
+    private android.widget.ImageButton gear;
+    private boolean appearanceOpen;
     private String notice="";
     private BluetoothDevice pairingDevice;
     private final LinkedHashMap<String,BluetoothDevice> found=new LinkedHashMap<>();
@@ -83,6 +86,7 @@ public final class BluetoothCenterActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
+        appearanceOpen=saved!=null&&saved.getBoolean("appearanceOpen");
         prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
         language=GuardianCopy.Lang.from(prefs.getString("language",null));
         setThemeColors(BluetoothPanelStyle.resolve(prefs.getInt(BluetoothPanelStyle.KEY,-1),
@@ -91,6 +95,10 @@ public final class BluetoothCenterActivity extends Activity {
         adapter=manager==null?null:manager.getAdapter();
         buildScreen();
         refresh();
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        out.putBoolean("appearanceOpen",appearanceOpen);
+        super.onSaveInstanceState(out);
     }
     private void setThemeColors(int selected){
         theme=selected;accent=GuardianPanel.accent(theme);secondary=BluetoothPanelStyle.secondary(theme);
@@ -123,7 +131,7 @@ public final class BluetoothCenterActivity extends Activity {
                 frame.setBounds(b);
                 if(car!=null){
                     int width=Math.max(1,b.width()-dp(12)),height=Math.round(width*104f/214f);
-                    int left=b.left+(b.width()-width)/2,mid=b.top+b.height()/2-dp(active?6:0);
+                    int left=b.left+(b.width()-width)/2,mid=b.top+b.height()/2;
                     car.setBounds(left,mid-height/2,left+width,mid+(height+1)/2);
                 }
             }
@@ -139,14 +147,14 @@ public final class BluetoothCenterActivity extends Activity {
                     new int[]{0x26ffffff,0x00ffffff,0x19ddf4ff},null,Shader.TileMode.CLAMP));
                 canvas.drawRoundRect(area,dp(10),dp(10),paint);paint.setShader(null);
                 if(active){
-                    String selected=tr("Selecionado","Selected","Seleccionado");
-                    paint.setTextSize(dp(10));paint.setTypeface(Typeface.DEFAULT_BOLD);paint.setTextAlign(Paint.Align.CENTER);
-                    float available=b.width()-dp(22);
-                    if(paint.measureText("✓ "+selected)>available)selected="";else selected=" "+selected;
-                    float width=paint.measureText("✓"+selected)+dp(12);
-                    float y=b.bottom-dp(7),center=b.exactCenterX();
-                    paint.setColor(light);canvas.drawRoundRect(center-width/2,y-dp(17),center+width/2,y,dp(9),dp(9),paint);
-                    paint.setColor(0xff092335);canvas.drawText("✓"+selected,center,y-dp(5),paint);
+                    float x=b.right-dp(12),y=b.top+dp(12);
+                    paint.setColor(0xda081a2c);
+                    canvas.drawCircle(x,y,dp(9),paint);
+                    paint.setColor(light);
+                    paint.setStrokeWidth(dp(2));
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    canvas.drawLine(x-dp(4),y,x-dp(1),y+dp(3),paint);
+                    canvas.drawLine(x-dp(1),y+dp(3),x+dp(5),y-dp(3),paint);
                 }
                 canvas.restore();
             }
@@ -155,9 +163,33 @@ public final class BluetoothCenterActivity extends Activity {
             @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
         };
     }
+    private void showAppearance(boolean open){
+        appearanceOpen=open;
+        appearance.setVisibility(open?View.VISIBLE:View.GONE);
+        gear.setSelected(open);
+        gear.setStateDescription(open?tr("Aberta","Open","Abierta"):tr("Fechada","Closed","Cerrada"));
+        if(open){
+            LinearLayout panel=appearance;
+            panel.post(()->{
+                if(panel==appearance&&appearanceOpen)
+                    panel.requestRectangleOnScreen(new Rect(0,0,panel.getWidth(),panel.getHeight()));
+            });
+        }
+    }
     private void addAppearanceChooser(LinearLayout body){
-        LinearLayout appearance=card(body);
-        label(appearance,tr("Aparência da Central","Center appearance","Apariencia del centro"),17,WHITE,true);
+        appearance=card(body);
+        LinearLayout heading=new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        appearance.addView(heading,-1,-2);
+        TextView title=label(heading,tr("Aparência da Central","Center appearance","Apariencia del centro"),17,WHITE,true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        title.setAccessibilityHeading(true);
+        Button close=new Button(this,null,android.R.attr.borderlessButtonStyle);
+        close.setText("×");close.setTextSize(23);close.setTextColor(WHITE);
+        close.setMinWidth(0);close.setMinHeight(0);close.setPadding(0,0,0,0);
+        close.setContentDescription(tr("Fechar aparência","Close appearance","Cerrar apariencia"));
+        close.setOnClickListener(v->{showAppearance(false);gear.requestFocus();});
+        heading.addView(close,dp(48),dp(48));
         boolean vertical=getResources().getConfiguration().screenWidthDp<325
             ||getResources().getConfiguration().fontScale>1.2f;
         RadioGroup choices=new RadioGroup(this);choices.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
@@ -194,6 +226,7 @@ public final class BluetoothCenterActivity extends Activity {
             choices.addView(button,params);
             if(active)checkedId=button.getId();
         }
+        showAppearance(appearanceOpen);
         choices.check(checkedId);
         choices.setOnCheckedChangeListener((group,id)->{
             View selected=group.findViewById(id);
@@ -253,7 +286,19 @@ public final class BluetoothCenterActivity extends Activity {
         Button back=new Button(this,null,android.R.attr.borderlessButtonStyle);
         back.setAllCaps(false);back.setText("‹   Android Guardian");back.setTextColor(accent);
         back.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);back.setTextSize(15);back.setMinHeight(dp(44));
-        back.setOnClickListener(v->finish());body.addView(back,-1,-2);
+        LinearLayout top=new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);body.addView(top,-1,-2);
+        back.setOnClickListener(v->finish());top.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+        gear=new android.widget.ImageButton(this);
+        gear.setImageDrawable(new GuardianGlyph(GuardianGlyph.Kind.NX_GEAR,secondary));
+        gear.setScaleType(ImageView.ScaleType.FIT_XY);
+        gear.setBackgroundTintList(null);
+        gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40ffffff),surface(false,24),null));
+        gear.setPadding(dp(11),dp(11),dp(11),dp(11));
+        gear.setContentDescription(tr("Aparência da Central","Center appearance","Apariencia del centro"));
+        gear.setTooltipText(gear.getContentDescription());
+        gear.setOnClickListener(v->showAppearance(!appearanceOpen));
+        top.addView(gear,dp(48),dp(48));
         LinearLayout header=stack(body);header.setPadding(dp(6),dp(3),dp(6),dp(5));
         boolean narrow=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>1.25f;
         LinearLayout hero=new LinearLayout(this);hero.setGravity(Gravity.CENTER_VERTICAL);header.addView(hero,-1,-2);

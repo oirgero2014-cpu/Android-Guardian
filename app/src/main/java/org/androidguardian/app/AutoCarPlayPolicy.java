@@ -10,6 +10,8 @@ final class AutoCarPlayPolicy {
         deadline=now+5000;
         return pending;
     }
+    boolean waiting(){return pending!=0;}
+    boolean expired(long now){return waiting()&&now>=deadline;}
     void cancel(){pending=dispatched=0;}
     boolean take(long ready,long now){
         if(now>=deadline)cancel();

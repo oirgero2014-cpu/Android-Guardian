@@ -117,13 +117,13 @@ public final class CarRecorderActivity extends Activity {
         playStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         label(panel,"O relógio mostra apenas o tempo da sessão. O microfone é usado com sua autorização; os dados são descartados imediatamente, sem criar arquivos ou enviar áudio.",13,SUB,false);
         classicFocus=new CheckBox(this);
-        classicFocus.setText("Testar foco de áudio (modo clássico)");
+        classicFocus.setText("Testar foco breve (0.22.39)");
         classicFocus.setTextSize(15);classicFocus.setTextColor(WHITE);
         classicFocus.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
         classicFocus.setMinHeight(dp(48));classicFocus.setChecked(classicFocusChoice);
         classicFocus.setOnCheckedChangeListener((b,checked)->classicFocusChoice=checked);
         panel.addView(classicFocus,-1,-2);
-        label(panel,"Opção recuperada do gravador antigo. Testa o foco brevemente e o devolve ao player antes de enviar Play.",12,SUB,false);
+        label(panel,"Este modo devolve o foco antes do Play. Para testar o foco original, use o controle de música do Auto Car.",12,SUB,false);
         play=button(panel,"▶  Play",this::requestPlay);
         label(panel,"O Play inicia a sessão e, quando o microfone estiver liberado, envia Tocar ao player. Depois você pode minimizar.",13,WHITE,false);
         minimize=button(panel,"Colocar em segundo plano",()->{

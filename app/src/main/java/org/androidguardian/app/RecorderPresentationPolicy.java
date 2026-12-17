@@ -11,6 +11,10 @@ final class RecorderPresentationPolicy {
     static boolean readyAfterFocus(boolean captureConfirmed,boolean classicFocus,boolean focusFinished){
         return captureConfirmed&&(!classicFocus||focusFinished);
     }
+    // An open route alone does not confirm that the recorder is reading frames.
+    static boolean inputReady(boolean confirmed,boolean receivedFrame,boolean pulse,boolean pulseFinished){
+        return receivedFrame&&readyAfterFocus(confirmed,pulse,pulseFinished);
+    }
     static boolean maySendPlay(boolean explicitlyRequested,boolean resumed,boolean focused,boolean active,boolean ready){
         return explicitlyRequested&&resumed&&focused&&active&&ready;
     }

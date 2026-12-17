@@ -26,7 +26,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private CheckBox backgroundMic;
     private TextView micStatus;
     private Button viewRecorder;
-    private NxDialog micNotice;
+    private static final int REQUEST_MIC=183;
+    private final AutoCarPlayPolicy recorderPlay=new AutoCarPlayPolicy();
+    private CheckBox originalFocus;
+    private boolean armed,permissionPending,startRequested;
+    private long pendingTicket;
+    private String previousMicState;
     private TextView volumeLabel, normalPercent, extraPercent;
     private TextView boosterProtection;
     private BoosterInstrument normalDial,extraDial;
@@ -99,7 +104,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             cabin.bindBooster(()->extraToggle.performClick(),this::setSpeakerGainProgress);
             refreshExtraEligibility();
         }
+        armed=state!=null&&state.getBoolean("micArmed");
         addMediaControls(body);
+        if(state!=null&&!CarMicService.running)originalFocus.setChecked(state.getBoolean("originalFocus"));
         addSoundOptions(body);
         addAutoCarThemePicker(body,scroll);
         addAudioTools(body);
@@ -267,6 +274,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         systemMedia.setChecked(lastOpenedPlayer==null || getPreferences(MODE_PRIVATE).getBoolean("systemMedia",false));
         systemMedia.setOnCheckedChangeListener((v,on)->{
             if(activation.pending()||extraGain.active())stopExtraGain("Player alterado. Ative o Booster para a nova seleção.");
+            cancelPendingPlay();
             transport.close();
             getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
             mediaStatus.setText(on?"O Android escolhe o player.":lastOpenedPlayer==null?"Escolha um aplicativo acima.":"Controle direto • "+lastOpenedPlayer.label);
@@ -283,7 +291,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);
         panel.addView(recorderCard,p);
         backgroundMic=new CheckBox(this);
-        backgroundMic.setText("Ativar gravador em segundo plano");
+        backgroundMic.setText("Iniciar gravador ao tocar");
         backgroundMic.setTextSize(15);backgroundMic.setTextColor(WHITE);
         backgroundMic.setButtonTintList(null);backgroundMic.setButtonDrawable(MusicGlass.check(backgroundMic));
         backgroundMic.setMinHeight(dp(48));backgroundMic.setPaddingRelative(dp(4),dp(4),dp(4),dp(4));
@@ -291,17 +299,26 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         recorderCard.addView(backgroundMic,-1,-2);
         micStatus=text(recorderCard,"Gravador desativado",13,true);
         micStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        text(recorderCard,"Marque para abrir o gravador e toque em Play. Depois você pode colocá-lo em segundo plano. Não salva nem envia áudio.",12,false);
+        text(recorderCard,"Ao tocar, o microfone fica ativo em segundo plano. O áudio é descartado sem salvar ou enviar. Para desligar, desmarque aqui ou use a notificação.",12,false);
+        originalFocus=new CheckBox(this);
+        originalFocus.setText("Testar foco original (0.12.1)");
+        originalFocus.setTextColor(WHITE);originalFocus.setTextSize(14);
+        originalFocus.setButtonTintList(null);originalFocus.setButtonDrawable(MusicGlass.check(originalFocus));
+        originalFocus.setMinHeight(dp(48));originalFocus.setSaveEnabled(false);
+        recorderCard.addView(originalFocus,-1,-2);
+        text(recorderCard,"O foco original pode pausar outro player. Se isso acontecer, desligue o gravador e teste sem essa opção.",12,false);
         viewRecorder=new Button(this);viewRecorder.setAllCaps(false);viewRecorder.setText("Abrir gravador");
         viewRecorder.setTextColor(WHITE);viewRecorder.setMinHeight(dp(48));MusicGlass.apply(viewRecorder,MusicGlass.Part.KEY);
         viewRecorder.setOnClickListener(v->openRecorder());recorderCard.addView(viewRecorder,-1,-2);
         backgroundMic.setOnCheckedChangeListener((button,checked)->{
             if(updatingMic)return;
             micUiMessage=null;
-            if(checked)openRecorder();
-            else {
-                stoppingMic=CarMicService.running;
-                stopService(new Intent(this,CarMicService.class));
+            armed=checked;
+            if(!checked){
+                cancelPendingPlay();
+                transport.close();
+                if(CarMicService.running)stopMic();
+                originalFocus.setChecked(false);
                 micUiMessage="Gravador desativado";
             }
             refreshMicUi();
@@ -844,14 +861,40 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));MusicGlass.apply(b,MusicGlass.Part.KEY);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(4),dp(2),dp(4));row.addView(b,p);
         b.setContentDescription(label+" música");b.setOnClickListener(v->{
-            if(command==AutoCarMediaKeys.Command.PLAY&&(!CarMicService.ready||stoppingMic)){showMicNotice();return;}
+            if(command==AutoCarMediaKeys.Command.PLAY){
+                if(stoppingMic||openingRecorder||pendingPlay())return;
+                if(!systemMedia.isChecked()&&lastOpenedPlayer==null){
+                    mediaStatus.setText("Escolha um aplicativo acima.");return;
+                }
+                if(armed&&!CarMicService.running){
+                    startRequested=true;micUiMessage=null;
+                    transport.close();
+                    refreshMicUi();
+                    return;
+                }
+                if(CarMicService.running&&!CarMicService.ready){
+                    mediaStatus.setText("Aguarde o microfone ou desmarque o gravador para tocar sem ele.");
+                    return;
+                }
+            }else{
+                cancelPendingPlay();
+                if(command==AutoCarMediaKeys.Command.PAUSE&&CarMicService.sessionTicket!=0){
+                    armed=true;
+                    stopMic();
+                }
+            }
             sendMedia(command,label);
         });
     }
     private void sendMedia(AutoCarMediaKeys.Command command,String label){
         if(!systemMedia.isChecked()){
             if(lastOpenedPlayer==null){mediaStatus.setText("Escolha um aplicativo acima.");return;}
-            transport.send(lastOpenedPlayer,command,label,mediaStatus::setText);
+            if(command==AutoCarMediaKeys.Command.PLAY&&CarMicService.running){
+                long started=CarMicService.sessionStartedElapsedMs;
+                transport.send(lastOpenedPlayer,command,label,mediaStatus::setText,
+                    ()->visibleForPlay()&&!stoppingMic&&CarMicService.running&&CarMicService.ready
+                        &&CarMicService.sessionStartedElapsedMs==started);
+            }else transport.send(lastOpenedPlayer,command,label,mediaStatus::setText);
             return;
         }
         AudioManager audio=getSystemService(AudioManager.class);
@@ -861,21 +904,92 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             mediaStatus.setText(label+": comando enviado ao Android. O player decide como responder.");
         }catch(RuntimeException error){mediaStatus.setText("O Android não aceitou o comando de mídia.");}
     }
-    private void showMicNotice(){
-        if(micNotice!=null)micNotice.dismiss();
-        micNotice=new NxDialog(this,GuardianPanel.index(GuardianPanel.upgrade(getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",GuardianPanel.FIRST))),"Ativar som do carro",GuardianGlyph.Kind.INFO,null);
-        boolean waiting=CarMicService.running;
-        String advice=waiting?
-            "O gravador está aguardando a liberação do microfone pelo Android. Abra-o e confirme a captura antes de colocar em segundo plano.":
-            "Para testar o som no carro, marque a opção “Ativar gravador em segundo plano”. Na tela do gravador, toque em Play e depois em Colocar em segundo plano.";
-        micNotice.text(micNotice.content,advice,16,false,Gravity.START);
-        micNotice.text(micNotice.content,"O gravador não salva áudio. A reprodução e a saída Bluetooth dependem do Android e da central.",13,false,Gravity.START);
-        micNotice.item("Entendi",GuardianGlyph.Kind.CHECK,()->{
-            if(backgroundMic!=null)backgroundMic.requestFocus();
-        });
-        micNotice.item("Tocar sem gravador",GuardianGlyph.Kind.MEDIA_PLAY,
-            ()->sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar"));
-        micNotice.show();
+    private boolean visibleForPlay(){
+        return resumed&&hasWindowFocus()&&!isFinishing()&&!isDestroyed();
+    }
+    private boolean pendingPlay(){
+        return permissionPending||startRequested||recorderPlay.waiting();
+    }
+    private boolean micAllowed(){
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+            &&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void stopMic(){
+        stoppingMic=CarMicService.running;
+        stopService(new Intent(this,CarMicService.class));
+    }
+    private void cancelPendingPlay(){
+        startRequested=false;
+        if(recorderPlay.waiting()&&(!CarMicService.running||CarMicService.sessionTicket==pendingTicket))
+            stopMic();
+        recorderPlay.cancel();
+        pendingTicket=0;
+    }
+    private void failPlay(String message){
+        cancelPendingPlay();
+        micUiMessage=message;
+        mediaStatus.setText(message);
+    }
+    private void startFromPlay(){
+        if(!startRequested||!armed||permissionPending||!visibleForPlay())return;
+        startRequested=false;
+        if(CarMicService.running||stoppingMic)return;
+        if(!micAllowed()){
+            java.util.ArrayList<String> missing=new java.util.ArrayList<>();
+            for(String name:new String[]{android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.POST_NOTIFICATIONS})
+                if(checkSelfPermission(name)!=PackageManager.PERMISSION_GRANTED)missing.add(name);
+            permissionPending=true;
+            try{requestPermissions(missing.toArray(new String[0]),REQUEST_MIC);}
+            catch(RuntimeException error){
+                permissionPending=false;
+                failPlay("Não foi possível solicitar as permissões.");
+            }
+            return;
+        }
+        try{
+            android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+            if(nm==null||!nm.areNotificationsEnabled()){
+                failPlay("Ative as notificações para poder desligar o gravador.");return;
+            }
+            boolean original=originalFocus.isChecked();
+            if(original&&(activation.pending()||extraGain.active()))
+                stopExtraGain("Booster desligado durante o teste de foco original.");
+            pendingTicket=recorderPlay.arm(true,android.os.SystemClock.elapsedRealtime());
+            previousMicState=CarMicService.state;
+            startForegroundService(new Intent(this,CarMicService.class)
+                .setAction(CarMicService.ACTION_START)
+                .putExtra(CarMicService.EXTRA_TICKET,pendingTicket)
+                .putExtra(CarMicService.EXTRA_ORIGINAL_FOCUS,original));
+            mediaStatus.setText("Aguardando a primeira leitura do gravador…");
+        }catch(RuntimeException error){failPlay("O Android não permitiu iniciar o gravador.");}
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=REQUEST_MIC||!permissionPending)return;
+        permissionPending=false;
+        if(!armed||isFinishing())return;
+        if(results.length==0||!micAllowed()){
+            failPlay("Autorize o microfone e as notificações ou desmarque o gravador para tocar sem ele.");
+        }else startRequested=true;
+        refreshMicUi();
+    }
+    private void advancePlay(){
+        startFromPlay();
+        if(!recorderPlay.waiting())return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!CarMicService.running&&!java.util.Objects.equals(previousMicState,CarMicService.state)){
+            failPlay(CarMicService.state);return;
+        }
+        if(recorderPlay.expired(now)){
+            failPlay("Microfone não confirmado. Tente outra vez ou desmarque o gravador.");return;
+        }
+        if(visibleForPlay()&&CarMicService.running&&CarMicService.ready
+                &&recorderPlay.take(CarMicService.sessionTicket,now)){
+            // The start deadline ends here. It never stops an established session.
+            armed=false;
+            pendingTicket=0;
+            sendMedia(AutoCarMediaKeys.Command.PLAY,"Tocar");
+        }
     }
     private void openRecorder(){
         if(!resumed||openingRecorder||isFinishing()||isDestroyed())return;
@@ -891,16 +1005,26 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void refreshMicUi(){
         if(backgroundMic==null||micStatus==null)return;
+        advancePlay();
         boolean running=CarMicService.running;
         if(!running)stoppingMic=false;
-        boolean checked=!stoppingMic&&(running||openingRecorder);
+        if(running){
+            micUiMessage=null;
+            if(!recorderPlay.waiting()&&!stoppingMic)armed=false;
+            if(!stoppingMic)originalFocus.setChecked(CarMicService.originalFocusSelected);
+        }
+        boolean checked=!stoppingMic&&(running||armed);
+        originalFocus.setEnabled(armed&&!running&&!pendingPlay()&&!stoppingMic);
         updatingMic=true;
         try{if(backgroundMic.isChecked()!=checked)backgroundMic.setChecked(checked);}
         finally{updatingMic=false;}
         backgroundMic.setEnabled(!stoppingMic&&!openingRecorder);
-        if(viewRecorder!=null)viewRecorder.setVisibility(running&&!stoppingMic?View.VISIBLE:View.GONE);
+        viewRecorder.setEnabled(!stoppingMic&&!pendingPlay()&&!openingRecorder);
+        String buttonLabel=running?"Ver gravador":"Abrir gravador manual";
+        if(!buttonLabel.contentEquals(viewRecorder.getText()))viewRecorder.setText(buttonLabel);
         String message=stoppingMic?"Encerrando gravador…":openingRecorder?"Abrindo gravador…":
-            running?CarMicService.state:micUiMessage!=null?micUiMessage:CarMicService.state;
+            running?CarMicService.state:pendingPlay()?"Aguardando ativação…":
+            micUiMessage!=null?micUiMessage:armed?"Toque em Tocar para iniciar":CarMicService.state;
         if(!message.contentEquals(micStatus.getText()))micStatus.setText(message);
         micStatus.setTextColor(!stoppingMic&&CarMicService.ready?GREEN:LIGHT);
     }
@@ -909,11 +1033,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         refreshPlayerShortcuts();refreshVolume();ui.removeCallbacks(refresh);refresh.run();
     }
     @Override protected void onSaveInstanceState(Bundle out){
+        out.putBoolean("micArmed",armed&&!CarMicService.running);
+        out.putBoolean("originalFocus",originalFocus.isChecked());
         if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);
         super.onSaveInstanceState(out);
     }
     @Override protected void onPause(){
-        resumed=false;if(micNotice!=null){micNotice.dismiss();micNotice=null;}
+        resumed=false;
+        if(!permissionPending)cancelPendingPlay();
+        if(isFinishing()&&CarMicService.sessionTicket!=0)stopMic();
         transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();
         if(extraGain.active()||activation.pending())stopExtraGain("Ganho extra encerrado ao sair da tela.");
         ui.removeCallbacks(refresh);super.onPause();
