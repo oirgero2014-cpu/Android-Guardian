@@ -23,19 +23,29 @@ jobs:
       - name: Verify signed APK under test
         run: |
           echo '917e8a4603817bbe396a310187551a95520f423326fd1c577c805c78a6598320  build/Android-Guardian-0.22.40-dev-AutoCar-Bluetooth.apk' | sha256sum -c -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator'
       - name: Prepare Android 16 emulator and synthetic player
         working-directory: tools/autocar-device
         run: |
           set -euo pipefail
           image='system-images;android-36;google_apis;x86_64'
-          sdkmanager --install 'platform-tools' 'build-tools;36.0.0' 'platforms;android-36' 'emulator' "$image" > "$RUNNER_TEMP/sdk.log"
+          sdkmanager --install "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 600 "$RUNNER_TEMP/sdk.log"; exit 1; }
           echo no | avdmanager create avd -n car -k "$image" -d pixel_6
           bash fixture.sh
       - name: Launch emulator and exercise the signed build
         working-directory: tools/autocar-device
         run: |
           set -euo pipefail
-          if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
           "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
           trap 'adb emu kill >/dev/null || true' EXIT
           timeout 180 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
