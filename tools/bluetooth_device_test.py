@@ -58,7 +58,12 @@ def test():
     before=ui()
     find(before,"Waiting for permission","Aguardando autorização")
     tap(idle(before))
-    tap(find(ui(),"permission_allow_button","Allow","Permitir"))
+    dialog=ui()
+    buttons=[n for n in dialog if n["clickable"]=="true" and (
+        n["resource-id"].endswith("/permission_allow_button")
+        or n["text"].strip().casefold() in ("allow","permitir"))]
+    assert len(buttons)==1,[(n["text"],n["resource-id"]) for n in dialog]
+    tap(buttons[0])
     time.sleep(.8)
     active=running(ui())
     capture("active")
