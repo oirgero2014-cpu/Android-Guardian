@@ -992,10 +992,6 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 }
             }else{
                 cancelPendingPlay();
-                if(command==AutoCarMediaKeys.Command.PAUSE&&CarMicService.sessionTicket!=0){
-                    armed=true;
-                    stopMic();
-                }
             }
             sendMedia(command,label);
         });
