@@ -148,6 +148,11 @@ final class AutoCarTransport {
         try{
             if(target==AutoCarPlayer.YOUTUBE && cmd==AutoCarMediaKeys.Command.PLAY){
                 PlaybackState before=controller.getPlaybackState();
+                if(browser!=null && (before==null||!YouTubePlayback.canResumeBrowser(before.getState()))){
+                    // YouTube can expose an empty MediaBrowser even before any video is loaded.
+                    fallback(cmd,label,status);
+                    return;
+                }
                 if(before!=null&&!YouTubePlayback.needsPlay(before.getState())){
                     status.show(YouTubePlayback.feedback(before.getState()));
                     if(before.getState()!=PlaybackState.STATE_PLAYING)checkYouTube(status,0);
@@ -178,8 +183,10 @@ final class AutoCarTransport {
                 }catch(RuntimeException e){status.show("Não foi possível confirmar a reprodução.");}
             },1800);
         }catch(RuntimeException e){
+            boolean youtubePlay=target==AutoCarPlayer.YOUTUBE && cmd==AutoCarMediaKeys.Command.PLAY;
             completeDispatch();close();
-            status.show("Comando recusado. Tente o modo Android.");
+            if(youtubePlay&&!MediaSessionAccess.enabled(context))status.chooseYouTubeControl();
+            else status.show("Comando recusado. Tente o modo Android.");
         }finally{completeDispatch();}
     }
 
@@ -197,8 +204,13 @@ final class AutoCarTransport {
                     checkYouTube(status,attempt+1);
                     return;
                 }
-                status.show(YouTubePlayback.feedback(state));
-            }catch(RuntimeException gone){status.show("Sessão encerrada. Abra o vídeo no YouTube.");}
+                if(YouTubePlayback.needsPlay(state) && !MediaSessionAccess.enabled(context)){
+                    status.chooseYouTubeControl();
+                }else status.show(YouTubePlayback.feedback(state));
+            }catch(RuntimeException gone){
+                if(!MediaSessionAccess.enabled(context))status.chooseYouTubeControl();
+                else status.show("Sessão encerrada. Abra o vídeo no YouTube.");
+            }
         },attempt==0?450:1100);
     }
 

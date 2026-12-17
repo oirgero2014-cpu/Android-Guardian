@@ -22,6 +22,14 @@ public class YouTubePlaybackTest {
         assertFalse(YouTubePlayback.needsPlay(STATE_CONNECTING));
     }
 
+    @Test public void emptyBrowserDoesNotClaimToHaveAVideo(){
+        assertFalse(YouTubePlayback.canResumeBrowser(STATE_NONE));
+        assertFalse(YouTubePlayback.canResumeBrowser(STATE_STOPPED));
+        assertFalse(YouTubePlayback.canResumeBrowser(STATE_ERROR));
+        assertTrue(YouTubePlayback.canResumeBrowser(STATE_PAUSED));
+        assertTrue(YouTubePlayback.canResumeBrowser(STATE_PLAYING));
+    }
+
     @Test public void mostRelevantVideoSessionWins(){
         assertTrue(YouTubePlayback.priority(STATE_PLAYING)>YouTubePlayback.priority(STATE_BUFFERING));
         assertTrue(YouTubePlayback.priority(STATE_BUFFERING)>YouTubePlayback.priority(STATE_PAUSED));

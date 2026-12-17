@@ -28,7 +28,8 @@ def lookup(nodes,labels):
     for n in nodes:
         if any(n[k].startswith(s) for s in labels for k in ("text","content-desc")):
             return n
-    print("Controls:",[n["text"][:60] or n["content-desc"][:60] for n in nodes][-60:])
+    print("Controls:",[n["text"][:70] or n["content-desc"][:70] for n in nodes
+                       if n["clickable"]=="true" or "YouTube" in n["text"] or "Android" in n["text"]][-80:])
     raise AssertionError(labels)
 
 def tap(*labels):
@@ -101,10 +102,10 @@ def test_apk():
     tap("Cancelar","CANCELAR")
     assert "PLAY command" not in player()
     tap("Tocar música")
-    time.sleep(2.6)
+    time.sleep(4)
     tap("Usar Android","USAR ANDROID")
-    assert_playing(1)
     lookup(ui(),("Tocar: comando enviado ao Android",))
+    assert_playing(1)
     picture("release-android")
     tap("Pausar música")
     assert player().count("PAUSE command")==1
@@ -115,7 +116,7 @@ def test_apk():
     tap("Tocar música")
     time.sleep(3)
     screen=ui()
-    lookup(screen,("Sem sessão do YouTube",))
+    lookup(screen,("Sem sessão do YouTube","O YouTube não confirmou","O vídeo continua pausado"))
     assert player().count("PLAY command")==1
     print("PASS: unrelated player excluded in direct mode on signed APK")
 

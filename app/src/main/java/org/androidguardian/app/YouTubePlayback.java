@@ -21,6 +21,11 @@ final class YouTubePlayback {
         }
     }
 
+    static boolean canResumeBrowser(int state){
+        return state!=PlaybackState.STATE_NONE && state!=PlaybackState.STATE_ERROR
+            && state!=PlaybackState.STATE_STOPPED;
+    }
+
     static boolean needsPlay(int state){
         return priority(state)<3;
     }
