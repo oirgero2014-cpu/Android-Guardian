@@ -56,7 +56,9 @@ import java.util.Locale;
 /** Local, user-initiated Bluetooth discovery and pairing. No background scans or location storage. */
 @android.annotation.SuppressLint("MissingPermission") // Runtime checks above each Bluetooth operation; permissions can be revoked.
 public final class BluetoothCenterActivity extends Activity {
-    private static final int PERMISSIONS=510, ENABLE=511;
+    private static final int PERMISSIONS=510, ENABLE=511, SCAN_PERMISSIONS=512, SCAN_ENABLE=513;
+    private boolean resumed,continueSearch;
+    private android.widget.ImageButton scanOrb;
     private static final int WHITE=0xfff4faff, SUB=0xffb9c9d7;
     private BluetoothAdapter adapter;
     private BluetoothProfile mediaProfile,callProfile;
@@ -310,9 +312,15 @@ public final class BluetoothCenterActivity extends Activity {
             if(b>t){title.getPaint().setShader(new LinearGradient(0,0,0,b-t,
                 new int[]{0xffd6f9ff,accent,secondary},null,Shader.TileMode.CLAMP));title.invalidate();}
         });
-        ImageView orb=new ImageView(this);orb.setImageDrawable(BluetoothLiquidGlass.orb(theme));
-        orb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        hero.addView(orb,new LinearLayout.LayoutParams(dp(narrow?84:120),dp(narrow?84:120)));
+        scanOrb=new android.widget.ImageButton(this);
+        scanOrb.setBackground(null);scanOrb.setPadding(0,0,0,0);
+        scanOrb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        scanOrb.setImageDrawable(BluetoothLiquidGlass.orb(theme));
+        GradientDrawable mask=new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);mask.setColor(WHITE);
+        scanOrb.setForeground(new RippleDrawable(ColorStateList.valueOf(0x46ffffff),null,mask));
+        scanOrb.setOnClickListener(v->scanAction());
+        hero.addView(scanOrb,new LinearLayout.LayoutParams(dp(narrow?84:120),dp(narrow?84:120)));
         stateLine=label(header,"",14,SUB,false);
         stateLine.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
@@ -347,26 +355,45 @@ public final class BluetoothCenterActivity extends Activity {
             "La búsqueda se realiza solo en esta pantalla. El audio multimedia y las llamadas usan la conexión confirmada por Android."),12,SUB,false);
         setContentView(scroll);
     }
-    private void requestNearby(){
+    private void requestNearby(){requestNearby(PERMISSIONS);}
+    private void requestNearby(int code){
         if(adapter==null)return;
         ArrayList<String> permissions=new ArrayList<>();
         if(!canConnect())permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
         if(!canScan())permissions.add(Manifest.permission.BLUETOOTH_SCAN);
-        if(!permissions.isEmpty())requestPermissions(permissions.toArray(new String[0]),PERMISSIONS);
+        if(!permissions.isEmpty())requestPermissions(permissions.toArray(new String[0]),code);
         else refresh();
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
-        if(request==PERMISSIONS){
+        if(request==PERMISSIONS||request==SCAN_PERMISSIONS){
+            continueSearch=request==SCAN_PERMISSIONS&&results.length>0&&canConnect()&&canScan();
             notice=canConnect()&&canScan()?"":tr("Permissões necessárias para listar ou buscar dispositivos.",
                 "Permissions are needed to list or find devices.","Se necesitan permisos para listar o buscar dispositivos.");
             ensureProfiles();refresh();
+            resumeSearchIfRequested();
         }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==SCAN_ENABLE){
+            continueSearch=result==RESULT_OK&&enabled()&&canScan();
+            resumeSearchIfRequested();
+        }
+    }
+    // Only a tap on a search control can continue into discovery after a system dialog.
+    private void resumeSearchIfRequested(){
+        if(!continueSearch||!resumed||!started||isFinishing()||isDestroyed())return;
+        continueSearch=false;
+        if(!discoveryOwned&&canConnect()&&canScan())scanAction();
     }
     private void powerAction(){
         if(!canConnect()){requestNearby();return;}
         if(enabled()){openSettings();return;}
-        try{startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),ENABLE);}
+        requestEnable(ENABLE);
+    }
+    private void requestEnable(int code){
+        try{startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),code);}
         catch(RuntimeException e){openSettings();}
     }
     private void openSettings(){
@@ -456,16 +483,20 @@ public final class BluetoothCenterActivity extends Activity {
             "Automatic updates unavailable. Use Android settings.","Actualización automática no disponible. Usa los ajustes de Android.");}
         ensureProfiles();
     }
-    @Override protected void onResume(){super.onResume();ensureProfiles();refresh();}
+    @Override protected void onResume(){
+        super.onResume();resumed=true;ensureProfiles();refresh();resumeSearchIfRequested();
+    }
+    @Override protected void onPause(){resumed=false;super.onPause();}
     @Override protected void onStop(){
-        started=false;stopOwnedDiscovery();closeProfiles();
+        started=false;continueSearch=false;stopOwnedDiscovery();closeProfiles();
         if(registered){unregisterReceiver(receiver);registered=false;}
         super.onStop();
     }
     private void scanAction(){
-        if(!canConnect()||!canScan()){requestNearby();return;}
-        if(!enabled()){powerAction();return;}
+        if(!started||adapter==null)return;
         if(discoveryOwned){stopOwnedDiscovery();refresh();return;}
+        if(!canConnect()||!canScan()){requestNearby(SCAN_PERMISSIONS);return;}
+        if(!enabled()){requestEnable(SCAN_ENABLE);return;}
         if(!registered){openSettings();return;}
         try{
             if(adapter.isDiscovering()){
@@ -478,6 +509,7 @@ public final class BluetoothCenterActivity extends Activity {
             }
         }catch(RuntimeException e){notice=tr("O Android não autorizou a busca.","Android did not allow discovery.","Android no autorizó la búsqueda.");}
         refresh();
+        if(!discoveryOwned)Toast.makeText(this,notice,Toast.LENGTH_SHORT).show();
     }
     private void stopOwnedDiscovery(){
         if(!discoveryOwned)return;
@@ -491,6 +523,7 @@ public final class BluetoothCenterActivity extends Activity {
         boolean supported=adapter!=null,connect=canConnect(),on=enabled();
         stateLine.setText(!supported?tr("Bluetooth indisponível neste aparelho","Bluetooth unavailable on this device","Bluetooth no disponible en este dispositivo"):
             !connect?tr("Aguardando autorização","Waiting for permission","Esperando autorización"):
+            discoveryOwned?tr("Buscando dispositivos…","Searching for devices…","Buscando dispositivos…"):
             on?tr("Bluetooth ativado","Bluetooth is on","Bluetooth activado"):tr("Bluetooth desativado","Bluetooth is off","Bluetooth desactivado"));
         GradientDrawable dot=new GradientDrawable();dot.setShape(GradientDrawable.OVAL);
         dot.setColor(connect&&on?secondary:NxGlass.blend(secondary,0xff10222f,.45f));
@@ -504,8 +537,13 @@ public final class BluetoothCenterActivity extends Activity {
             "Guardian usa permisos de dispositivos cercanos, sin ubicación. Android controla las conexiones y el emparejamiento."));
         info.setVisibility(supported?View.VISIBLE:View.GONE);
         deviceName.setText(displayLocalName());
-        settings.setEnabled(supported);scan.setEnabled(supported);
-        scan.setText(discoveryOwned?tr("Parar busca","Stop search","Detener búsqueda"):
+        settings.setEnabled(supported);scan.setEnabled(supported);scanOrb.setEnabled(supported);
+        String stop=tr("Parar busca","Stop search","Detener búsqueda");
+        String action=discoveryOwned?stop:tr("Buscar dispositivos Bluetooth","Find Bluetooth devices","Buscar dispositivos Bluetooth");
+        scanOrb.setContentDescription(action);
+        scanOrb.setTooltipText(action);
+        scanOrb.setAlpha(supported?1f:.55f);
+        scan.setText(discoveryOwned?stop:
             tr("Recarregar · buscar dispositivos","Refresh · find devices","Actualizar · buscar dispositivos"));
         scanState.setText(notice);scanState.setVisibility(notice.isEmpty()?View.GONE:View.VISIBLE);
         renderDevices();
@@ -567,7 +605,7 @@ public final class BluetoothCenterActivity extends Activity {
         }
         if(available.isEmpty())label(availableRows,discoveryOwned?tr("Aguardando resultados…","Waiting for results…","Esperando resultados…"):
             discoveredOnce?tr("Nenhum novo dispositivo encontrado.","No new devices found.","No se encontraron nuevos dispositivos."):
-            tr("Toque em Recarregar para procurar.","Tap Refresh to search.","Toca Actualizar para buscar."),14,SUB,false);
+            tr("Toque no símbolo do Bluetooth ou em Recarregar para procurar.","Tap the Bluetooth icon or Refresh to search.","Toca el símbolo de Bluetooth o Actualizar para buscar."),14,SUB,false);
     }
     private Drawable accessoryIcon(BluetoothDevice device){
         try{

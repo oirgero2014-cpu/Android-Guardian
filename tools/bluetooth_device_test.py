@@ -1,0 +1,93 @@
+"""Tap the real controls of the standalone APK on a disposable Android emulator."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str,args)],timeout=25)
+
+def shell(*args):
+    return adb("shell",*args).decode("utf-8","replace").strip()
+
+def capture(name):
+    Path("bluetooth-"+name+".png").write_bytes(adb("exec-out","screencap","-p"))
+
+def ui():
+    for _ in range(4):
+        if "dumped" in shell("uiautomator","dump","/sdcard/ui.xml"):
+            root=ET.fromstring(shell("cat","/sdcard/ui.xml"))
+            return [n.attrib for n in root.iter("node")]
+        time.sleep(.5)
+    raise AssertionError("No UI hierarchy")
+
+def find(nodes,*names):
+    for node in nodes:
+        if any(node["text"].startswith(n) or node["content-desc"].startswith(n)
+               or node["resource-id"].endswith("/"+n) for n in names):
+            return node
+    raise AssertionError((names,[n["text"][:50] or n["content-desc"] for n in nodes]))
+
+def tap(node):
+    assert node["enabled"]=="true" and node["clickable"]=="true",node
+    l,t,r,b=map(int,re.findall(r"\d+",node["bounds"]))
+    print("Tap",node["class"],node["content-desc"] or node["text"][:32],node["bounds"])
+    shell("input","tap",(l+r)//2,(t+b)//2)
+    time.sleep(.45)
+
+def running(nodes):
+    stop=find(nodes,"Stop search","Parar busca")
+    assert stop["class"]=="android.widget.ImageButton",stop
+    find(nodes,"Searching for devices","Buscando dispositivos")
+    assert any(n["text"] in ("Stop search","Parar busca") for n in nodes)
+    return stop
+
+def idle(nodes):
+    orb=find(nodes,"Find Bluetooth devices","Buscar dispositivos Bluetooth")
+    assert orb["class"]=="android.widget.ImageButton",orb
+    return orb
+
+def test():
+    assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
+    package=shell("pm","list","packages","org.androidguardian.app.autocar").split("package:")[-1]
+    assert re.fullmatch(r"org.androidguardian.app.autocar\d+r2",package)
+    shell("am","start","-W","-n",package+"/org.androidguardian.app.MainActivity")
+    time.sleep(2)
+    tap(find(ui(),"Bluetooth center","Central Bluetooth"))
+    before=ui()
+    find(before,"Waiting for permission","Aguardando autorização")
+    tap(idle(before))
+    tap(find(ui(),"permission_allow_button","Allow","Permitir"))
+    time.sleep(.8)
+    active=running(ui())
+    capture("active")
+    print("PASS: first tap continued discovery after nearby devices authorization")
+    tap(active)
+    done=ui()
+    idle(done)
+    find(done,"Search stopped","Busca interrompida")
+    print("PASS: second tap stopped the same search")
+    tap(find(done,"Center appearance","Aparência da Central"))
+    tap(find(ui(),"Aurora NX"))
+    tap(find(ui(),"Close appearance","Fechar aparência"))
+    current=ui()
+    capture("idle")
+    tap(idle(current))
+    active=running(ui())
+    tap(active)
+    again=ui()
+    idle(again)
+    print("PASS: orb works after theme change and without another permission prompt")
+    tap(find(again,"Refresh · find devices","Recarregar · buscar dispositivos"))
+    active=running(ui())
+    tap(active)
+    idle(ui())
+    print("PASS: lower search button and orb stay in sync")
+
+try:
+    test()
+except Exception:
+    capture("error")
+    print(shell("logcat","-d","-b","crash")[-1200:])
+    raise
