@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster, development/guardian-0.22.45-recorder, development/guardian-0.22.46-booster]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster, development/guardian-0.22.45-recorder, development/guardian-0.22.46-booster, test/guardian-recorder-booster-consent-20261217]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -75,7 +75,7 @@ jobs:
             [[ "$code" == 105 && "$version" == 0.22.44-dev-r2 ]]
           elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
             [[ "$code" == 106 && "$version" == 0.22.45-dev ]]
-          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster ]]; then
+          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster || "$GITHUB_REF_NAME" == test/guardian-recorder-booster-consent-20261217 ]]; then
             [[ "$code" == 107 && "$version" == 0.22.46-dev ]]
           fi
           grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
@@ -106,7 +106,7 @@ jobs:
           path: verified/${{ steps.verify.outputs.apk }}
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        if: (github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/test/guardian-recorder-booster-consent-20261217') || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
         with:
           name: recorder-probe-test-only
           path: app/build/outputs/apk/androidTest/debug/*.apk
@@ -116,8 +116,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ fromJSON(github.ref == 'refs/heads/development/guardian-0.22.46-booster' && '["external","normal","original"]' || '["legacy"]') }}
-    if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.45-recorder' || github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        mode: ${{ fromJSON((github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/test/guardian-recorder-booster-consent-20261217') && '["external","normal","original"]' || '["legacy"]') }}
+    if: (github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/test/guardian-recorder-booster-consent-20261217') || github.ref == 'refs/heads/development/guardian-0.22.45-recorder' || github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -130,7 +130,7 @@ jobs:
           name: guardian-${{ needs.build.outputs.version }}-apk
           path: verified
       - uses: actions/download-artifact@v4
-        if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        if: (github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/test/guardian-recorder-booster-consent-20261217') || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
         with:
           name: recorder-probe-test-only
           path: probe
@@ -181,7 +181,7 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install verified/*.apk
-          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster ]]; then
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster || "$GITHUB_REF_NAME" == test/guardian-recorder-booster-consent-20261217 ]]; then
             adb shell wm density 200
             adb shell wm size 750x3700
             adb shell settings put system screen_off_timeout 900000
