@@ -170,6 +170,13 @@ try:
 except Exception:
     picture("booster-error")
     print("Failure screen",options(ui()))
+    print("Media controls/status",[
+        n.get("text") or n.get("content-desc") for n in ui()
+        if any(word in (n.get("text","")+" "+n.get("content-desc",""))
+               for word in ("Tocar", "reprodução", "Android •", "Gravador"))
+    ])
+    print("Media session diagnostics",shell("dumpsys","media_session")[-6000:])
+    print("Test player log",device.player()[-3000:])
     print(shell("logcat","-d","-b","crash")[-800:])
     print("\n".join(l[-200:] for l in shell("logcat","-d","-t","1500").splitlines()
         if "Loudness" in l or "AudioEffect" in l or "createEffect" in l)[-1500:])
