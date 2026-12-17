@@ -47,11 +47,21 @@ def service():
     return "CarMicService" in data and "isForeground=true" in data
 
 def check_audio():
+    # Wait for the emulator audio HAL, including a cold-start retry by the service.
+    for _ in range(30):
+        if shell("getprop","init.svc.audioserver")=="running" and "Output thread" in shell("dumpsys","media.audio_flinger"):
+            break
+        time.sleep(1)
+    time.sleep(5)
     shell("am","start","-W","-n","org.androidguardian.fixture/.Player")
-    time.sleep(2)
+    for _ in range(40):
+        if "READY" in player():
+            break
+        time.sleep(1)
     assert "READY" in player(),player()[-500:]
     shell("am","start","-W","-n",PKG+"/org.androidguardian.app.MainActivity","-a","org.androidguardian.app.OPEN_AUDIO")
     time.sleep(2)
+    picture("before")
     assert not service()
     tap("Iniciar gravador ao tocar")
     tap("Testar foco original")
@@ -63,7 +73,7 @@ def check_audio():
     assert "CarMicActivity" in shell("dumpsys","activity","activities")
     picture("auto-car")
     start=time.monotonic()
-    previous=-1
+    last_count=0
     for second in (0,6,10,30,60):
         time.sleep(max(0,start+second-time.monotonic()))
         log=player()
@@ -71,8 +81,11 @@ def check_audio():
         print("second",second,"player",samples[-2:],"Play count",log.count("PLAY command"))
         assert service(),"Recorder stopped"
         assert log.count("PLAY command")==1,log[-900:]
-        assert samples and samples[-1][0]=="3" and int(samples[-1][1])>previous,log[-500:]
-        previous=int(samples[-1][1])
+        # MODE_STATIC can wrap at a loop boundary. Check fresh observations for movement.
+        live=re.findall(r"state=(\d+) head=(\d+)",log.split("PLAY command")[-1])
+        assert len(live)>last_count and all(state=="3" for state,_ in live),log[-500:]
+        assert len(set(head for _,head in live[last_count:]))>1,log[-500:]
+        last_count=len(live)
         capture=[line for line in shell("dumpsys","audio").splitlines() if "source client=MIC" in line and PKG in line]
         if not capture:
             capture=[line for line in shell("dumpsys","audio").splitlines() if "source client=" in line]
