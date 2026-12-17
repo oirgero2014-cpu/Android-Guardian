@@ -1093,8 +1093,8 @@ public class MainActivity extends Activity {
    LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
    panel.setPadding(dp(18),dp(8),dp(18),dp(8));
    label(panel,"Diagnóstico de mídia — Android Auto",18,FG,true,Gravity.START);
-   action(panel,"Teste de microfone sem salvar",true,()->startActivity(new Intent(this,CarMicActivity.class)));
-   label(panel,"Só o teste manual acima usa o microfone. As consultas abaixo não captam áudio. O reinício assistido interrompe a conexão.",14,SUB,false,Gravity.START);
+   action(panel,"Controle de música · gravador em segundo plano",true,()->startActivity(new Intent(this,CarMicActivity.class)));
+   label(panel,"O gravador só usa o microfone quando ativado por você. As consultas abaixo não captam áudio. O reinício assistido interrompe a conexão.",14,SUB,false,Gravity.START);
    gap(panel,10);
    TextView route=label(panel,AudioDiagnostics.capture(this),14,FG,false,Gravity.START);
    button(panel,"Atualizar indicadores",()->route.setText(AudioDiagnostics.capture(this)));

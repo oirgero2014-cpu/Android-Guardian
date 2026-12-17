@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -75,7 +75,7 @@ jobs:
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           sha256sum "$apk"
-          name="Android-Guardian-${version}-Volume-Booster.apk"
+          name="Android-Guardian-${version}-AutoCar-Bluetooth.apk"
           mkdir -p verified
           cp "$apk" "verified/$name"
           echo "version=$version" >> "$GITHUB_OUTPUT"
