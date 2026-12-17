@@ -13,6 +13,7 @@ final class BoosterInstrument extends View {
     private final boolean extra;
     private int accent,secondary,base,percent=-1,confirmed=-1;
     private boolean available=true,preview;
+    private String gainState="DESLIGADO";
     private float level;
     private ValueAnimator motion;
 
@@ -25,7 +26,14 @@ final class BoosterInstrument extends View {
         base=GuardianPanel.base(theme);
         accent=BoosterSkin.primary(theme);secondary=BoosterSkin.secondary(theme);invalidate();
     }
-    void updateExtra(int requested,int mb){update(requested,mb,true,false);}
+    void updateExtra(int requested,int mb){updateExtra(requested,mb,false,false);}
+    void updateExtra(int requested,int mb,boolean active,boolean pending){
+        String state=active?(mb>0?"CONFIRMADO":"PRONTO"):pending?"AGUARDANDO":"DESLIGADO";
+        boolean changed=!gainState.equals(state);
+        gainState=state;
+        update(requested,mb,true,false);
+        if(changed)invalidate();
+    }
     void updateNormal(int value,boolean valid,boolean choosing){update(value,0,valid,choosing);}
     private void update(int requested,int mb,boolean valid,boolean choosing){
         int clamped=Math.max(0,Math.min(100,requested));
@@ -115,7 +123,7 @@ final class BoosterInstrument extends View {
         if(extra){
             label(c,String.format(java.util.Locale.getDefault(),"+%.2f dB",confirmed/100f),
                 cx,cy+r*.39f,r*.195f,r*1.14f,secondary,true);
-            label(c,"CONFIRMADO",cx,cy+r*.52f,r*.090f,r*.90f,0xffc5d6dd,false);
+            label(c,gainState,cx,cy+r*.52f,r*.090f,r*.90f,0xffc5d6dd,false);
         }
         else if(preview)label(c,"AJUSTE ESCOLHIDO",cx,cy+r*.38f,r*.105f,r*1.10f,secondary,false);
         // Second percentage underneath, as approved. It mirrors this instrument, not the other channel.

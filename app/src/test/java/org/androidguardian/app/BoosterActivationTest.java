@@ -51,4 +51,59 @@ public class BoosterActivationTest {
         assertEquals(CANCEL, gate.poll(130, false, true));
         assertFalse(gate.pending());
     }
+
+    @Test public void plusBeforeMusicAppliesOneStepToOnlyTheFirstSession() {
+        gate.request(20,1);
+        assertEquals(WAIT,gate.poll(21,true,false));
+        assertEquals(1,gate.selected());
+        assertEquals(LOOK_UP,gate.poll(40,true,true));
+        assertEquals(1,gate.consume());
+        assertFalse(gate.pending());
+        assertEquals(0,gate.consume());
+    }
+
+    @Test public void draggingWhileWaitingCanChangeTheTargetButNotExtendConsent() {
+        gate.request(0,32);
+        gate.choose(105);
+        assertEquals(100,gate.selected());
+        gate.request(29_000,50);
+        assertEquals(EXPIRE,gate.poll(30_000,true,true));
+        assertEquals(0,gate.selected());
+        assertEquals(0,gate.consume());
+    }
+
+    @Test public void zeroOrCancellationNeverReplaysAnOldGain() {
+        gate.choose(90);
+        assertEquals(0,gate.selected());
+        gate.request(0,38);
+        gate.reset();
+        assertEquals(0,gate.selected());
+        gate.request(100);
+        assertEquals(LOOK_UP,gate.poll(110,true,true));
+        assertEquals(0,gate.consume());
+        gate.request(200,-7);
+        assertEquals(0,gate.selected());
+    }
+
+    @Test public void routeChangeDuringLookupDropsSelection() {
+        gate.request(0,27);
+        assertEquals(LOOK_UP,gate.poll(10,true,true));
+        assertEquals(CANCEL,gate.poll(15,false,true));
+        assertEquals(0,gate.consume());
+    }
+
+    @Test public void preselectedGainStillRampsAndDoesNotChangeTheVolumePolicy() {
+        assertTrue(AutoCarExtraGainPolicy.allowed(0,15,15,false));
+        gate.request(0,40);
+        assertEquals(LOOK_UP,gate.poll(1,true,true));
+        StereoGainPlan plan=new StereoGainPlan();
+        plan.requestAll(gate.consume());
+        assertEquals(0,plan.next(0,false));
+        for(int i=1;i<=20;i++){
+            assertEquals(2*i,plan.next(0,true));
+            plan.confirm(plan.next(0,true),plan.next(1,true));
+        }
+        assertFalse(plan.pending());
+        assertEquals(120,AutoCarExtraGainPolicy.gain(plan.maxRequested(),300));
+    }
 }

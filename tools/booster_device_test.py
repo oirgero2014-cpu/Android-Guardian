@@ -1,0 +1,122 @@
+"""Exercise the signed app against a separate low-level tone on a disposable, silent AVD."""
+from pathlib import Path
+import sys
+import re
+import time
+
+sys.path.insert(0, str(Path(__file__).parent/"youtube-test"))
+import playback as device
+from playback import ui, tap, lookup, picture, shell
+
+device.PKG = "org.androidguardian.app.autocar103r2"
+EXTRA="Ganho adicional de áudio"
+NORMAL="Volume de mídia do telefone"
+UP="Aumentar ganho extra"
+DOWN="Diminuir ganho extra"
+
+def slide(label,fraction):
+    node=lookup(ui(),(label,))
+    assert node["enabled"]=="true",node
+    l,t,r,b=map(int,re.findall(r"\d+",node["bounds"]))
+    x=int(l+(r-l)*fraction)
+    print("Slide",label,fraction)
+    shell("input","swipe",l+20,(t+b)//2,x,(t+b)//2,330)
+    time.sleep(.7)
+
+def options(nodes):
+    return [n.get("text") or n.get("content-desc") for n in nodes if
+            any(fragment in (n["text"]+" "+n["content-desc"]) for fragment in
+                ("Ganho","ganho","Booster","efeito","Efeito","dB","Volume normal","Volume extra","Android •","aguardando"))]
+
+def confirm():
+    prompt=ui()
+    lookup(prompt,("Ganho escolhido de ",))
+    positive=lookup([n for n in prompt if n["class"]=="android.widget.Button"],("Ativar","ATIVAR"))
+    assert positive["enabled"]=="false"
+    tap("Entendo os riscos")
+    tap("Ativar","ATIVAR")
+
+def level(nodes):
+    desc=lookup(nodes,("Volume extra solicitado",))["content-desc"]
+    numbers=re.findall(r"[0-9]+(?:[.,][0-9]+)?",desc)
+    return int(numbers[0]),float(numbers[1].replace(",","."))
+
+def normal(nodes):
+    return lookup(nodes,("Mídia do Android •",))["text"]
+
+def test():
+    assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
+    shell("am","start","-W","-n","org.androidguardian.fixture/.Player")
+    device.wait_fixture()
+    device.enter()
+    # Reproduce the screenshot with no playback. No high-volume playback in the test.
+    slide(NORMAL,.995)
+    time.sleep(1)
+    screen=ui()
+    print("Initial",options(screen))
+    lookup(screen,("Volume normal do Android: 100 por cento",))
+    for label in [UP,EXTRA]:
+        assert lookup(screen,(label,))["enabled"]=="true"
+    assert level(screen)==(0,0.)
+    picture("booster-before")
+    tap(UP)
+    lookup(ui(),("Ganho escolhido de 1%",))
+    tap("Cancelar","CANCELAR")
+    assert level(ui())==(0,0.)
+    assert "PLAY command" not in device.player()
+    print("PASS: plus works at 100% normal, cancellation leaves zero and no playback")
+    slide(NORMAL,.32)
+    time.sleep(1)
+    screen=ui()
+    prior=normal(screen)
+    assert "100 por cento" not in lookup(screen,("Volume normal do Android",))["content-desc"]
+    slide(EXTRA,.3)
+    confirm()
+    waiting=ui()
+    selected,confirmed=level(waiting)
+    print("Waiting",options(waiting))
+    assert 15<=selected<=40 and confirmed==0, (selected,confirmed)
+    assert "PLAY command" not in device.player()
+    picture("booster-waiting")
+    tap("Tocar música")
+    device.assert_playing(1)
+    time.sleep(1.4)
+    active=ui()
+    print("Playing",options(active))
+    picture("booster-active")
+    requested,db=level(active)
+    assert requested==selected and 0<db<=6.02,(requested,db)
+    assert normal(active)==prior
+    print("PASS: queued bar value applied, confirmed by Android",requested,db,prior)
+    tap(UP)
+    higher=ui()
+    assert level(higher)[0]==selected+1 and level(higher)[1]>db and normal(higher)==prior
+    tap(DOWN)
+    assert level(ui())==(selected,db)
+    slide(EXTRA,.01)
+    assert level(ui())==(0,0.)
+    tap("Desativar Booster")
+    assert level(ui())==(0,0.)
+    print("PASS: plus, minus, zero and off independent of media volume")
+    tap(UP)
+    confirm()
+    time.sleep(.8)
+    direct=ui()
+    print("Plus during playback",options(direct))
+    assert level(direct)[0]==1 and level(direct)[1]>0 and normal(direct)==prior
+    tap("Pausar música")
+    time.sleep(2)
+    ended=ui()
+    assert level(ended)==(0,0.) and normal(ended)==prior
+    assert not device.service()
+    print("PASS: a single step starts on a live track, then clears on pause")
+
+try:
+    test()
+except Exception:
+    picture("booster-error")
+    print("Failure screen",options(ui()))
+    print(shell("logcat","-d","-b","crash")[-800:])
+    print("\n".join(l[-200:] for l in shell("logcat","-d","-t","1500").splitlines()
+        if "Loudness" in l or "AudioEffect" in l or "createEffect" in l)[-1500:])
+    raise

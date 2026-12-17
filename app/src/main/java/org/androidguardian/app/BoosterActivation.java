@@ -1,16 +1,35 @@
 package org.androidguardian.app;
 
-/** One consent, scoped to this foreground screen. Never starts a player or remembers a gain. */
+/** One consent, scoped to this foreground screen. The chosen gain expires with this activation. */
 final class BoosterActivation {
     static final long WAIT_MS = 30_000L;
     enum Action { NONE, WAIT, LOOK_UP, CANCEL, EXPIRE }
     private boolean pending, lookingUp;
     private long requestedAt;
+    private int selected;
+
+    void request(long now,int step) {
+        if(pending)return;
+        pending=true;
+        requestedAt=now;
+        choose(step);
+    }
+
+    void choose(int step) {
+        if(pending)selected=Math.max(0,Math.min(AutoCarExtraGainPolicy.MAX_STEP,step));
+    }
+
+    int selected() { return selected; }
+
+    // Only the first validated audio session may consume a queued selection.
+    int consume() {
+        int value=pending&&lookingUp?selected:0;
+        reset();
+        return value;
+    }
 
     void request(long now) {
-        if (pending) return;
-        pending = true;
-        requestedAt = now;
+        request(now,0);
     }
 
     boolean pending() { return pending; }
@@ -31,5 +50,5 @@ final class BoosterActivation {
         return Action.LOOK_UP;
     }
 
-    void reset() { pending = lookingUp = false; }
+    void reset() { pending = lookingUp = false; selected=0; }
 }
