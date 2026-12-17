@@ -32,7 +32,7 @@ def lookup(nodes,labels):
     raise AssertionError(labels)
 
 def tap(*labels):
-    n=lookup(ui(),labels)
+    n=lookup([node for node in ui() if node["clickable"]=="true"],labels)
     assert n["clickable"]=="true" and n["enabled"]=="true",n
     l,t,r,b=map(int,re.findall(r"\d+",n["bounds"]))
     print("Tap",labels[0],n["bounds"])
@@ -54,9 +54,19 @@ def enter():
 def select():
     # The exact shortcut matters. A similarly named music app is not the target.
     tap("YouTube, abrir aplicativo instalado")
-    time.sleep(1)
+    time.sleep(2)
+    if sys.argv[1]=="release":
+        # This no-session case starts with a fresh system image. Close the player's
+        # first-run notification prompt and leave no YouTube session by design.
+        shell("input","keyevent","4")
+        shell("am","force-stop","com.google.android.youtube")
+        time.sleep(.8)
     enter()
-    lookup(ui(),("Controle direto • YouTube",))
+    screen=ui()
+    if not any(n["text"]=="Controle direto • YouTube" for n in screen):
+        enter()
+        screen=ui()
+    lookup(screen,("Controle direto • YouTube",))
     assert not service()
 
 def wait_fixture():

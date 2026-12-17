@@ -246,10 +246,12 @@ jobs:
           adb install verified/*.apk
           adb install "$RUNNER_TEMP/player-dex/player.apk"
           cd tools/youtube-test
-          python3 -u playback.py release
+          status=0
+          python3 -u playback.py release || status=1
           adb uninstall org.androidguardian.app.autocar102r2
           adb install "$RUNNER_TEMP/fixture-checkout/app/build/outputs/apk/debug/app-debug.apk"
-          python3 -u playback.py fixture
+          python3 -u playback.py fixture || status=1
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
