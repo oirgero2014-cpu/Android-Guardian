@@ -48,8 +48,10 @@ public class Player extends Activity {
                     .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setSampleRate(48000).build())
                     .setBufferSizeInBytes(signal.length*2).setTransferMode(AudioTrack.MODE_STATIC).build();
-                if(candidate.getState()!=AudioTrack.STATE_INITIALIZED
-                        ||candidate.write(signal,0,signal.length)!=signal.length
+                // A static AudioTrack starts in STATE_NO_STATIC_DATA until
+                // the first successful write; validate it after loading PCM.
+                if(candidate.write(signal,0,signal.length)!=signal.length
+                        ||candidate.getState()!=AudioTrack.STATE_INITIALIZED
                         ||candidate.setLoopPoints(0,signal.length,-1)!=0)
                     throw new IllegalStateException("Fixture audio unavailable");
                 track=candidate;
