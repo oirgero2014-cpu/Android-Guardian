@@ -8,10 +8,8 @@ def autoCarStandalone = providers.gradleProperty('autocarStandalone').getOrElse(
 android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
-   // Recorder-only field trial. Keep the normal media volume and the Booster implementation separate.
-   buildConfigField 'boolean', 'RECORDER_ONLY', 'true'
    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 106; versionName '0.22.45-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 107; versionName '0.22.46-dev' }
  signingConfigs {
   if (stableSigning) {
    guardianTrial {

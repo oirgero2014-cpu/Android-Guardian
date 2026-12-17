@@ -33,6 +33,9 @@ final class BoosterActivation {
     }
 
     boolean pending() { return pending; }
+    boolean canAttach(long now) {
+        return pending && lookingUp && now >= requestedAt && now-requestedAt < WAIT_MS;
+    }
 
     // Never broaden consent to the whole output if capture stops during lookup.
     void requireSession() { if(pending)sessionRequired=true; }
@@ -44,11 +47,11 @@ final class BoosterActivation {
             reset();
             return Action.CANCEL;
         }
-        if (lookingUp) return Action.NONE; // The session bridge has its own timeout.
         if (now - requestedAt >= WAIT_MS) {
             reset();
             return Action.EXPIRE;
         }
+        if (lookingUp) return Action.NONE;
         if (!playing) return Action.WAIT;
         lookingUp = true;
         return Action.LOOK_UP;

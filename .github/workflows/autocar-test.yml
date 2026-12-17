@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster, development/guardian-0.22.45-recorder]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster, development/guardian-0.22.45-recorder, development/guardian-0.22.46-booster]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -75,6 +75,8 @@ jobs:
             [[ "$code" == 105 && "$version" == 0.22.44-dev-r2 ]]
           elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
             [[ "$code" == 106 && "$version" == 0.22.45-dev ]]
+          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster ]]; then
+            [[ "$code" == 107 && "$version" == 0.22.46-dev ]]
           fi
           grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
@@ -104,14 +106,18 @@ jobs:
           path: verified/${{ steps.verify.outputs.apk }}
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
         with:
           name: recorder-probe-test-only
           path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
           retention-days: 1
   android-device:
-    if: github.ref == 'refs/heads/development/guardian-0.22.45-recorder' || github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(github.ref == 'refs/heads/development/guardian-0.22.46-booster' && '["external","normal","original"]' || '["legacy"]') }}
+    if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.45-recorder' || github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -124,7 +130,7 @@ jobs:
           name: guardian-${{ needs.build.outputs.version }}-apk
           path: verified
       - uses: actions/download-artifact@v4
-        if: github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+        if: github.ref == 'refs/heads/development/guardian-0.22.46-booster' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
         with:
           name: recorder-probe-test-only
           path: probe
@@ -175,7 +181,37 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install verified/*.apk
-          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.46-booster ]]; then
+            adb shell wm density 200
+            adb shell wm size 750x3700
+            adb shell settings put system screen_off_timeout 900000
+            if [[ "${{ matrix.mode }}" == external ]]; then
+              (cd tools/youtube-test && bash fixture.sh)
+              adb install "$RUNNER_TEMP/player-dex/player.apk"
+              python3 -u tools/booster_device_test.py
+            else
+              pkg=org.androidguardian.app.autocar107r2
+              adb shell pm grant "$pkg" android.permission.RECORD_AUDIO
+              adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
+              adb install probe/*.apk
+              adb logcat -c
+              adb shell am instrument -w -e mode "${{ matrix.mode }}" "$pkg.test/org.androidguardian.app.RecorderBoosterProbe" | tee "$RUNNER_TEMP/probe.txt"
+              adb logcat -d -s GuardianContinuity:I > "$RUNNER_TEMP/continuity.txt"
+              tail -6 "$RUNNER_TEMP/continuity.txt"
+              grep -F 'probe=PASS_RECORDER_AND_BOOSTER' "$RUNNER_TEMP/probe.txt"
+              grep -F 'checks=PASS_REAL_GAIN_AND_RECORDING' "$RUNNER_TEMP/probe.txt"
+              python3 - "$RUNNER_TEMP/continuity.txt" <<'PY'
+          import re,sys
+          data=open(sys.argv[1]).read()
+          assert data.count("start original=")==1 and "reopening dead recorder" not in data
+          rows=[tuple(map(int,m)) for m in re.findall(r'elapsedMs=(\d+) samples=(\d+) maxGapMs=(\d+) ready=true waiting=false focus=false',data)]
+          assert len(rows)>110 and rows[-1][0]-rows[0][0]>=120000, (len(rows),data[-600:])
+          assert all(n>0 and gap<2000 for t,n,gap in rows)
+          assert all(0<b[0]-a[0]<2800 for a,b in zip(rows,rows[1:]))
+          print("PASS: continuous microphone reads ms",rows[-1][0]-rows[0][0],"max gap ms",max(r[2] for r in rows))
+          PY
+            fi
+          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
             adb shell wm density 200
             adb shell wm size 750x3700
             (cd tools/youtube-test && bash fixture.sh)
@@ -205,7 +241,7 @@ jobs:
             bluetooth-*.png
             booster-*.png
             recorder-*.png
-          name: android-emulator-views
+          name: android-emulator-views-${{ matrix.mode }}
           if-no-files-found: ignore
           retention-days: 2
   youtube-device:

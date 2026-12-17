@@ -52,8 +52,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private boolean draggingVolume,draggingExtra;
     private android.app.AlertDialog boostConfirmation;
     private static final int REQUEST_BOOSTER_ACCESS=184;
-    private final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial();
-    private BoosterSessions gainSessions;
+    final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial(this::gainAllowed);
+    private BoosterSessionSource gainSessions;
+    BoosterSessionSource.Factory sessionSource=BoosterSessions::new;
+    private long gainGeneration;
+    private boolean needsPlayerSession(){
+        return armed||pendingPlay()||openingRecorder||stoppingMic||CarMicService.running;
+    }
+    private boolean gainAllowed(boolean global){
+        return AutoCarExtraGainPolicy.canApply(CarMicService.running,CarMicService.ready,
+            CarMicService.usingFocus,needsPlayerSession(),global);
+    }
     private final BoosterActivation activation=new BoosterActivation();
     private final StereoGainPlan gainPlan=new StereoGainPlan();
     private final Runnable gainTick=this::advanceGain;
@@ -75,7 +84,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         public void run(){
             refreshMicUi();
             if(android.os.SystemClock.elapsedRealtime()-lastVolumeAt>=2000L&&!draggingVolume)refreshVolume();
-            if(!BuildConfig.RECORDER_ONLY)checkExtraGain();
+            checkExtraGain();
             refreshExtraEligibility();
             ui.postDelayed(this,400);
         }
@@ -125,7 +134,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addUniversalPanel(body);
         addCarCompatibility(body);
         setContentView(scroll);refreshMicUi();
-        if(!BuildConfig.RECORDER_ONLY)Shizuku.addRequestPermissionResultListener(boosterPermission);
+        Shizuku.addRequestPermissionResultListener(boosterPermission);
     }
     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
         android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
@@ -327,7 +336,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             if(updatingMic)return;
             micUiMessage=null;
             armed=checked;
-            if(!checked){
+            if(checked){
+                activation.requireSession();
+                if(extraGain.globalMix())stopExtraGain("Ganho geral removido. Ative o Booster com a música tocando.");
+            }else{
                 cancelPendingPlay();
                 transport.close();
                 if(CarMicService.running)stopMic();
@@ -459,7 +471,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     // A standalone test APK needs its own opt-in. Never turn permission into
     // consent to amplify, or restart a cancelled gain request on resume.
     private boolean offerBoosterAccess(){
-        if(!(CarMicService.running||armed||pendingPlay())
+        if(!needsPlayerSession()
                 ||ShizukuUsage.state(this)!=ShizukuUsage.State.NEEDS_PERMISSION)return false;
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("Identificar a música com o Shizuku")
@@ -483,7 +495,6 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         return true;
     }
     private void confirmExtraGain(int step){
-        if(BuildConfig.RECORDER_ONLY)return;
         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
                 ||activation.pending()||extraGain.active())return;
         // A drag is only a proposal until the user has accepted the displayed level.
@@ -625,24 +636,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void refreshExtraEligibility(){
         if(extraEligibility==null||extraToggle==null)return;
-        if(BuildConfig.RECORDER_ONLY){
-            if(extraToggle.isEnabled()||!"Desligado · teste do gravador".contentEquals(extraStatus.getText())){
-                extraToggle.setEnabled(false);
-                extraStatus.setText("Desligado · teste do gravador");
-                extraEligibility.setText("Somente o volume normal está disponível na 0.22.45.");
-                updateGainButtons(false);
-                refreshBoosterDial();
-            }
-            if(cabin!=null)cabin.showBooster(false,false,0,0,false,false,extraStatus.getText());
-            return;
-        }
         boolean eligible=false,highVolume=false,playing=false;
         String title="Rota de áudio indisponível.";
         try{
             AudioManager audio=getSystemService(AudioManager.class);
             if(audio!=null){
                 int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-                if(!AutoCarExtraGainTrial.readyForSession())title=CarMicService.usingFocus&&!CarMicService.originalFocusSelected
+                if(!gainAllowed(false))title=CarMicService.usingFocus
                     ?"Aguarde o fim do teste de foco breve.":"Aguarde o microfone ficar pronto.";
                 else if(audio.isVolumeFixed())title="O Android fixou o volume nesta rota.";
                 else if(audio.getMode()!=AudioManager.MODE_NORMAL)title="Aguarde o fim do modo de comunicação.";
@@ -765,21 +765,20 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         return uids;
     }
     private void startExtraGain(int step){
-        if(BuildConfig.RECORDER_ONLY)return;
         if(activation.pending()||extraGain.active()||!resumed)return;
         activation.request(android.os.SystemClock.elapsedRealtime(),step);
-        if(CarMicService.running||pendingPlay())activation.requireSession();
+        if(needsPlayerSession())activation.requireSession();
         extraSlider.setProgress(activation.selected());
         refreshExtraGainControls();
         pollActivation();
     }
     private boolean recorderStarting(){
-        return pendingPlay()||!AutoCarExtraGainTrial.readyForSession();
+        return pendingPlay()||stoppingMic||openingRecorder||!gainAllowed(false);
     }
     private void pollActivation(){
         try{
             AudioManager audio=getSystemService(AudioManager.class);
-            if(CarMicService.running||pendingPlay())activation.requireSession();
+            if(needsPlayerSession())activation.requireSession();
             boolean permitted=resumed&&!isFinishing()&&!isDestroyed()
                 &&AutoCarExtraGainTrial.routeAllowed(audio);
             switch(activation.poll(android.os.SystemClock.elapsedRealtime(),permitted,
@@ -791,7 +790,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 case LOOK_UP:
                     extraStatus.setText("Identificando a sessão da música…");
                     refreshExtraEligibility();
-                    gainSessions=new BoosterSessions(this,gainPlayerUids(),this::startExtraGainEngine);
+                    final long generation=++gainGeneration;
+                    gainSessions=sessionSource.create(this,gainPlayerUids(),sessions->{
+                        if(generation==gainGeneration)startExtraGainEngine(sessions);
+                    });
                     gainSessions.start();
                     break;
                 case CANCEL:
@@ -821,8 +823,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void startExtraGainEngine(int[] sessions){
         if(gainSessions==null)return;
-        boolean initial=activation.pending();
-        boolean sessionOnly=activation.sessionRequired()||CarMicService.running;
+        // A change after the first attachment is a new target. Release only
+        // our gain and require a new confirmation; never transfer it.
+        if(!activation.pending()){
+            stopExtraGain("Sessão da música alterada. Ative o Booster novamente.");
+            return;
+        }
+        if(!activation.canAttach(android.os.SystemClock.elapsedRealtime())){
+            stopExtraGain("Tempo esgotado. Confira a música e ative novamente.");
+            return;
+        }
+        boolean sessionOnly=activation.sessionRequired()||needsPlayerSession();
         int requested=activation.consume();
         try{
             if(!resumed||isFinishing()||isDestroyed())throw new IllegalStateException();
@@ -834,11 +845,6 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             if(sessionOnly&&sessions.length==0){
                 stopExtraGain("Sessão da música não encontrada. "
                     +(CarMicService.running?"Gravador mantido. ":"")+missingSessionHint());
-                return;
-            }
-            // Never transfer the old gain to a new player or widen a live effect to the global mix.
-            if(!initial&&sessions.length==0){
-                stopExtraGain("Sessão perdida. Confira a música e ative o Booster novamente.");
                 return;
             }
             ui.removeCallbacks(gainTick);
@@ -856,7 +862,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 extraStatus.setText("Aplicando ganho gradual de "+requested+"%…");
                 setExtraGainProgress(requested,false);
             }else{
-                showBypass(!initial);
+                showBypass(false);
                 refreshExtraGainControls();
                 extraSlider.confirmAdjustment();
             }
@@ -877,6 +883,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         ui.removeCallbacks(gainTick);
         gainPlan.reset();
         activation.reset();
+        gainGeneration++;
         if(gainSessions!=null){gainSessions.close();gainSessions=null;}
         extraGain.close();
         draggingExtra=false;
@@ -1004,6 +1011,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                     return;
                 }
             }else{
+                if(command==AutoCarMediaKeys.Command.PAUSE&&(extraGain.active()||activation.pending()))
+                    stopExtraGain("Música pausada. O ganho foi zerado.");
                 cancelPendingPlay();
             }
             sendMedia(command,label);
@@ -1119,11 +1128,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
                 failPlay("Ative as notificações para poder desligar o gravador.");return;
             }
             boolean original=originalFocus.isChecked();
-            // A queued request has no active effect. Wait for capture and the
-            // player's session instead of dropping the user's pending request.
-            if(!BuildConfig.RECORDER_ONLY)activation.requireSession();
-            if(extraGain.globalMix()||(original&&extraGain.active()))
-                stopExtraGain("Ganho removido antes de iniciar o gravador. Ative novamente com a música tocando.");
+            activation.requireSession();
+            if(extraGain.active())
+                stopExtraGain("Ganho zerado antes de iniciar o gravador. Ative novamente com a música tocando.");
             pendingTicket=recorderPlay.arm(true,android.os.SystemClock.elapsedRealtime());
             previousMicState=CarMicService.state;
             startForegroundService(new Intent(this,CarMicService.class)
@@ -1171,6 +1178,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void openRecorder(){
         if(!resumed||openingRecorder||isFinishing()||isDestroyed())return;
+        if(extraGain.active()||activation.pending())stopExtraGain("Ganho zerado ao abrir o gravador.");
         openingRecorder=true;
         try{
             startActivity(new Intent(this,CarRecorderActivity.class)
@@ -1223,7 +1231,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
-        if(!BuildConfig.RECORDER_ONLY)Shizuku.removeRequestPermissionResultListener(boosterPermission);
+        Shizuku.removeRequestPermissionResultListener(boosterPermission);
         super.onDestroy();
     }
     @Override protected void onPause(){

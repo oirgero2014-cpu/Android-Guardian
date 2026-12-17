@@ -11,12 +11,12 @@ final class AutoCarExtraGainPolicy {
         int target=AutoCarEqPolicy.clamp(requested,0,MAX_STEP);
         return Math.min(target,AutoCarEqPolicy.clamp(current,0,MAX_STEP)+2);
     }
-    // Original focus can remain held for minutes. A ready microphone and a
-    // known media session may coexist without requesting or abandoning focus.
-    // Never use session zero during capture or boost through the brief focus pulse.
-    static boolean canApply(boolean recording,boolean ready,boolean usingFocus,
-                            boolean originalFocus,boolean global){
-        return !recording || (ready && !global && (!usingFocus || originalFocus));
+    // Never attach a global effect from the instant the user arms the recorder.
+    // A positive session can be used only after the focus handoff in either mode.
+    static boolean canApply(boolean recording,boolean ready,boolean holdingFocus,
+                            boolean armedOrPending,boolean global){
+        if(holdingFocus || (recording && !ready))return false;
+        return !global || !(recording || armedOrPending);
     }
     private AutoCarExtraGainPolicy(){}
     static boolean allowed(int min,int max,int current,boolean fixed){

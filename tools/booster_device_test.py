@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent/"youtube-test"))
 import playback as device
 from playback import ui, tap, lookup, picture, shell
 
-device.PKG = "org.androidguardian.app.autocar105r2"
+device.PKG = "org.androidguardian.app.autocar107r2"
 EXTRA="Ganho adicional de áudio"
 NORMAL="Volume de mídia do telefone"
 UP="Aumentar ganho extra"
@@ -48,6 +48,7 @@ def test():
     assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
     shell("am","start","-W","-n","org.androidguardian.fixture/.Player")
     device.wait_fixture()
+    shell("settings","put","system","screen_off_timeout","900000")
     device.enter()
     # Reproduce the screenshot with no playback. No high-volume playback in the test.
     slide(NORMAL,.995)
@@ -131,12 +132,27 @@ def test():
     assert level(safe)==(0,0.) and normal(safe)==prior
     assert device.service()
     lookup(safe,("Gravador ativado",))
-    time.sleep(3)
+    # Check the same player for two minutes after refusal, including real input reads.
+    began=time.monotonic()
+    while time.monotonic()-began<121:
+        assert device.service(),"microphone stopped after unavailable session"
+        time.sleep(3)
     log=device.player()
     fresh=log[before:]
     heads=re.findall(r"state=(\d+) head=(\d+)",fresh)
     assert len({pos for state,pos in heads if state=="3"})>1,fresh[-400:]
     assert all(state=="3" for state,_ in heads)
+    times=list(map(int,re.findall(r"state=3 head=\d+ ms=(\d+)",fresh)))
+    assert len(times)>120 and times[-1]-times[0]>=120000,times[-4:]
+    assert max(b-a for a,b in zip(times,times[1:]))<3000
+    for i in range(len(heads)-3):
+        assert len({p for _,p in heads[i:i+4]})>1,heads[i:i+4]
+    trace=shell("logcat","-d","-s","GuardianContinuity:I")
+    reads=re.findall(r"elapsedMs=(\d+) samples=(\d+) maxGapMs=(\d+) ready=true waiting=false focus=false",trace)
+    assert len(reads)>=110 and int(reads[-1][0])-int(reads[0][0])>=120000,trace[-600:]
+    assert all(int(n)>0 and int(gap)<2000 for _,n,gap in reads)
+    assert trace.count("start original=")==1 and "stop elapsedMs=" not in trace
+    print("PASS: no session, playback ms",times[-1]-times[0],"mic ms",reads[-1][0])
     assert log.count("PLAY command")==2 and log.count("PAUSE command")==1
     print("PASS: with no session, no global gain, live mic and external playback continue")
     picture("booster-recorder")

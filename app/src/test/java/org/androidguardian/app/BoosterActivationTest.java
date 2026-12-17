@@ -128,4 +128,23 @@ public class BoosterActivationTest {
         assertFalse(plan.pending());
         assertEquals(120,AutoCarExtraGainPolicy.gain(plan.maxRequested(),300));
     }
+
+    @Test public void lateLookupCannotEnableAudio(){
+        gate.request(0,35);
+        assertFalse(gate.canAttach(0));
+        assertEquals(LOOK_UP,gate.poll(29_999,true,true));
+        assertTrue(gate.canAttach(29_999));
+        assertFalse(gate.canAttach(30_000));
+        assertEquals(EXPIRE,gate.poll(30_000,true,true));
+        assertEquals(0,gate.consume());
+    }
+    @Test public void lookupAfterCancellationCannotApplyGain(){
+        gate.request(100,7);
+        assertEquals(LOOK_UP,gate.poll(110,true,true));
+        gate.requireSession();
+        assertTrue(gate.sessionRequired());
+        gate.reset();
+        assertFalse(gate.canAttach(120));
+        assertEquals(0,gate.consume());
+    }
 }

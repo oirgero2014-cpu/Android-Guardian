@@ -14,7 +14,7 @@ import java.util.function.Consumer;
  * Scoped to one foreground Booster activation. A playback event is only a trigger:
  * the selected player UIDs must be confirmed again before attaching to new sessions.
  */
-final class BoosterSessions extends AudioManager.AudioPlaybackCallback implements AutoCloseable {
+final class BoosterSessions extends AudioManager.AudioPlaybackCallback implements BoosterSessionSource {
     private final Activity activity;
     private final AudioManager audio;
     private final int[] uids;
@@ -24,6 +24,7 @@ final class BoosterSessions extends AudioManager.AudioPlaybackCallback implement
     private final AutoCarMediaSessionSelector.Changes changes = new AutoCarMediaSessionSelector.Changes();
     private long lastRead;
     private boolean registered, reading, dirty, closed;
+    private boolean retryInitial=true;
     private CarAudioDiagnosticBridge bridge;
 
     BoosterSessions(Activity activity, int[] uids, Consumer<int[]> onChange) {
@@ -33,7 +34,7 @@ final class BoosterSessions extends AudioManager.AudioPlaybackCallback implement
         this.onChange = onChange;
     }
 
-    void start() {
+    @Override public void start() {
         if (uids.length != 0 && audio != null && shizuku()) {
             try {
                 audio.registerAudioPlaybackCallback(this, main);
@@ -87,6 +88,15 @@ final class BoosterSessions extends AudioManager.AudioPlaybackCallback implement
     private void complete(String value) {
         if (closed) return;
         reading = false;
+        // One bounded recheck for a player that has only just started. Never
+        // retry an established session loss or broaden it to the output mix.
+        if (retryInitial && value.isEmpty() && uids.length>0 && shizuku()) {
+            retryInitial=false;
+            dirty=false;
+            schedule();
+            return;
+        }
+        retryInitial=false;
         int[] next = changes.update(value);
         if (next != null) onChange.accept(next);
         if (!closed && dirty) {

@@ -180,23 +180,20 @@ final class AutoCarExtraGainTrial {
         }
     }
 
-    static boolean readyForSession() {
-        return compatible(false);
-    }
-
-    private static boolean compatible(boolean mix) {
-        return AutoCarExtraGainPolicy.canApply(CarMicService.running, CarMicService.ready,
-                CarMicService.usingFocus, CarMicService.originalFocusSelected, mix);
-    }
+    // A read-only route predicate is the only connection to the recorder.
+    // This engine never gets the service, player, audio focus or a media control.
+    interface Guard { boolean allows(boolean mix); }
+    private final Guard guard;
+    AutoCarExtraGainTrial(Guard guard) { this.guard=guard; }
 
     void start(AudioManager audio, int[] sessions) {
-        if (BuildConfig.RECORDER_ONLY || active() || !allowed(audio)) throw new IllegalStateException("Unavailable");
+        if (active() || !allowed(audio)) throw new IllegalStateException("Unavailable");
         if (sessions == null || sessions.length > AutoCarMediaSessionSelector.MAX_SESSIONS)
             throw new IllegalStateException("Invalid sessions");
         HashSet<Integer> ids = new HashSet<>();
         for (int id : sessions)
             if (id <= 0 || !ids.add(id)) throw new IllegalStateException("Invalid session");
-        if (!compatible(sessions.length == 0)) throw new IllegalStateException("Recorder needs a media session");
+        if (!guard.allows(sessions.length == 0)) throw new IllegalStateException("Recorder needs a media session");
         global = sessions.length == 0;
         if (global) {
             attach(new int[]{0}, false);
@@ -213,13 +210,13 @@ final class AutoCarExtraGainTrial {
     }
 
     boolean valid(AudioManager audio) {
-        if (!active() || !compatible(global) || !allowed(audio)) return false;
+        if (!active() || !guard.allows(global) || !allowed(audio)) return false;
         stage.check();
         return true;
     }
 
     void adjust(AudioManager audio, int leftStep, int rightStep) {
-        if (!active() || !compatible(global) || !allowed(audio)) throw new IllegalStateException("Trial interrupted");
+        if (!active() || !guard.allows(global) || !allowed(audio)) throw new IllegalStateException("Trial interrupted");
         int left = AutoCarExtraGainPolicy.gain(leftStep, ceiling());
         int right = AutoCarExtraGainPolicy.gain(rightStep, ceiling());
         if (!stereo && left != right) throw new IllegalStateException("Independent channels unavailable");
