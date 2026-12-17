@@ -12,6 +12,18 @@ public class RecorderPresentationPolicyTest {
         assertFalse(RecorderPresentationPolicy.mayStart(true,true,true,true,false));
         assertFalse(RecorderPresentationPolicy.mayStart(true,true,true,false,true));
     }
+    @Test public void classicFocusMustFinishBeforeReadiness(){
+        assertTrue(RecorderPresentationPolicy.mayRequestClassicFocus(true,true,true,false));
+        assertFalse(RecorderPresentationPolicy.mayRequestClassicFocus(false,true,true,false));
+        assertFalse(RecorderPresentationPolicy.mayRequestClassicFocus(true,false,true,false));
+        assertFalse(RecorderPresentationPolicy.mayRequestClassicFocus(true,true,false,false));
+        assertFalse(RecorderPresentationPolicy.mayRequestClassicFocus(true,true,true,true));
+        assertFalse(RecorderPresentationPolicy.readyAfterFocus(false,false,true));
+        assertFalse(RecorderPresentationPolicy.readyAfterFocus(false,true,true));
+        assertFalse(RecorderPresentationPolicy.readyAfterFocus(true,true,false));
+        assertTrue(RecorderPresentationPolicy.readyAfterFocus(true,true,true));
+        assertTrue(RecorderPresentationPolicy.readyAfterFocus(true,false,false));
+    }
     @Test public void playRequiresAnExplicitPressAndConfirmedVisibleCapture(){
         assertTrue(RecorderPresentationPolicy.maySendPlay(true,true,true,true,true));
         assertFalse(RecorderPresentationPolicy.maySendPlay(false,true,true,true,true));

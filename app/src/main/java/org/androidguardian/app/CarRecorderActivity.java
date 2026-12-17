@@ -16,6 +16,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -39,6 +40,8 @@ public final class CarRecorderActivity extends Activity {
     private int theme,accent;
     private TextView status,music,clock,playStatus;
     private Button play,minimize;
+    private CheckBox classicFocus;
+    private boolean classicFocusChoice;
     private final Runnable poll=new Runnable(){
         @Override public void run(){
             refresh();
@@ -57,6 +60,8 @@ public final class CarRecorderActivity extends Activity {
         useSystemMedia=getIntent().getBooleanExtra(EXTRA_SYSTEM_MEDIA,true)||player==null;
         keepRunning=state==null?CarMicService.running:state.getBoolean("keepRunning");
         permissionPending=state!=null&&state.getBoolean("permissionPending");
+        classicFocusChoice=CarMicService.running?CarMicService.classicFocusSelected:
+            state!=null&&state.getBoolean("classicFocus");
         startUntil=state==null?0:state.getLong("startUntil");
         previousState=state==null?null:state.getString("previousState");
         localMessage=state==null?null:state.getString("localMessage");
@@ -111,6 +116,14 @@ public final class CarRecorderActivity extends Activity {
         playStatus=label(panel,"",13,SUB,false);
         playStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         label(panel,"O relógio mostra apenas o tempo da sessão. O microfone é usado com sua autorização; os dados são descartados imediatamente, sem criar arquivos ou enviar áudio.",13,SUB,false);
+        classicFocus=new CheckBox(this);
+        classicFocus.setText("Testar foco de áudio (modo clássico)");
+        classicFocus.setTextSize(15);classicFocus.setTextColor(WHITE);
+        classicFocus.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+        classicFocus.setMinHeight(dp(48));classicFocus.setChecked(classicFocusChoice);
+        classicFocus.setOnCheckedChangeListener((b,checked)->classicFocusChoice=checked);
+        panel.addView(classicFocus,-1,-2);
+        label(panel,"Opção recuperada do gravador antigo. Testa o foco brevemente e o devolve ao player antes de enviar Play.",12,SUB,false);
         play=button(panel,"▶  Play",this::requestPlay);
         label(panel,"O Play inicia a sessão e, quando o microfone estiver liberado, envia Tocar ao player. Depois você pode minimizar.",13,WHITE,false);
         minimize=button(panel,"Colocar em segundo plano",()->{
@@ -173,7 +186,8 @@ public final class CarRecorderActivity extends Activity {
         }
         try{
             ownsStart=true;previousState=CarMicService.state;startUntil=SystemClock.elapsedRealtime()+6000;
-            startForegroundService(new Intent(this,CarMicService.class).setAction(CarMicService.ACTION_START));
+            startForegroundService(new Intent(this,CarMicService.class).setAction(CarMicService.ACTION_START)
+                .putExtra(CarMicService.EXTRA_CLASSIC_FOCUS,classicFocusChoice));
         }catch(RuntimeException blocked){
             startUntil=0;localMessage="O Android impediu o início do gravador.";
         }
@@ -189,6 +203,9 @@ public final class CarRecorderActivity extends Activity {
             startUntil=0;localMessage="Não foi possível confirmar a ativação. Tente novamente.";
         }
         boolean starting=requested||permissionPending||startUntil>0;
+        if(running&&classicFocus.isChecked()!=CarMicService.classicFocusSelected)
+            classicFocus.setChecked(CarMicService.classicFocusSelected);
+        classicFocus.setEnabled(!running&&!starting&&!playPending&&!playConnecting);
         if(playPending&&RecorderPresentationPolicy.maySendPlay(true,resumed,hasWindowFocus(),running,ready))dispatchPlay();
         else if(playPending&&!running&&!starting){
             playPending=false;playStatus.setText("Captura não confirmada. Toque em Play para tentar novamente.");
@@ -234,6 +251,7 @@ public final class CarRecorderActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){
         out.putBoolean("requested",requested);out.putBoolean("permissionPending",permissionPending);
+        out.putBoolean("classicFocus",classicFocusChoice);
         out.putBoolean("playPending",playPending);
         out.putBoolean("ownsStart",ownsStart);out.putBoolean("keepRunning",keepRunning);
         out.putLong("startUntil",startUntil);out.putString("previousState",previousState);
@@ -250,3 +268,4 @@ public final class CarRecorderActivity extends Activity {
         ui.removeCallbacks(poll);transport.close();cancelOwnedSessionIfFinishing();super.onDestroy();
     }
 }
+

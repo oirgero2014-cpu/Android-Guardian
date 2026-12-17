@@ -16,11 +16,15 @@ import java.util.Arrays;
 /** User-started foreground microphone capture. Samples are discarded locally; no file or network output. */
 public final class CarMicService extends Service {
     static final String ACTION_START = "org.androidguardian.app.START_BACKGROUND_MIC";
+    static final String EXTRA_CLASSIC_FOCUS = "focus"; // Same opt-in as the original recorder.
     static volatile boolean running, ready, waiting;
     // Monotonic session clock; never stored in a recording or persistent file.
     static volatile long sessionStartedElapsedMs=-1;
-    // Compatibility with the existing Booster policy. This recorder never requests audio focus.
-    static volatile boolean usingFocus;
+    // Audio focus is requested only during the explicitly selected classic trial.
+    static volatile boolean usingFocus,classicFocusSelected;
+    private boolean captureConfirmed,firstFrame,focusStarted,focusDone,focusFinishing;
+    private AudioFocusRequest focusRequest;
+    private String focusResult="";
     static volatile String state = "Gravador desativado";
 
     private static final String CHANNEL = "guardian_mic_test";
@@ -123,13 +127,21 @@ public final class CarMicService extends Service {
 
             AutoCarMicPolicy capture = new AutoCarMicPolicy();
             session = capture;
-            usingFocus = false;
+            classicFocusSelected=i.getBooleanExtra(EXTRA_CLASSIC_FOCUS,false);
+            captureConfirmed=firstFrame=focusStarted=focusFinishing=false;
+            focusDone=!classicFocusSelected;
+            focusResult="";
+            usingFocus=classicFocusSelected;
             ready = false;
             waiting = false;
             sessionStartedElapsedMs = SystemClock.elapsedRealtime();
             running = true;
             state = "Iniciando gravador…";
             watchCarDisconnect();
+            if(classicFocusSelected)main.postDelayed(()->{
+                if(session==capture&&!focusStarted)
+                    finishCapture("Não foi possível confirmar amostras para testar o foco clássico.");
+            },AutoCarMicPolicy.WAIT_MS);
             new Thread(() -> capture(capture, audio, nm), "GuardianBackgroundMic").start();
         } catch (RuntimeException e) {
             finishCapture("Não foi possível iniciar o gravador em segundo plano.");
@@ -170,12 +182,72 @@ public final class CarMicService extends Service {
         return cfg == null ? null : cfg.isClientSilenced();
     }
 
+    /** Restores the earlier 0.22.26 media-focus handshake, only after confirmed capture.
+     * Release the transient focus before Play; never retain it during music.
+     */
+    private void startClassicFocus(AutoCarMicPolicy capture) {
+        if(session!=capture||!RecorderPresentationPolicy.mayRequestClassicFocus(
+                classicFocusSelected,captureConfirmed,firstFrame,focusStarted))return;
+        focusStarted=true;usingFocus=true;
+        ready=false;waiting=true;state="Testando foco de áudio clássico…";
+        AudioManager audio=getSystemService(AudioManager.class);
+        if(!allowed(audio)){finishCapture(BLOCKED);return;}
+        try{
+            AudioAttributes attrs=new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+            focusRequest=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attrs).setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(change->{
+                    if(session==capture&&focusRequest!=null&&change<0)
+                        finishClassicFocus(capture,"Foco cedido");
+                },main).build();
+            int result=audio.requestAudioFocus(focusRequest);
+            if(result!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){
+                focusRequest=null;finishClassicFocus(capture,"Foco não concedido");return;
+            }
+            // Same bounded pulse and handoff from the old recorder; do not hold focus.
+            main.postDelayed(()->finishClassicFocus(capture,"Foco devolvido ao player"),250);
+        }catch(RuntimeException unavailable){
+            finishClassicFocus(capture,"Foco indisponível");
+        }
+    }
+    private boolean releaseClassicFocus(){
+        AudioFocusRequest old=focusRequest;focusRequest=null;
+        if(old==null)return true;
+        AudioManager audio=getSystemService(AudioManager.class);
+        if(audio==null)return false;
+        try{return audio.abandonAudioFocusRequest(old)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;}
+        catch(RuntimeException ignored){return false;}
+    }
+    private void finishClassicFocus(AutoCarMicPolicy capture,String message){
+        if(session!=capture||focusDone||focusFinishing)return;
+        focusFinishing=true;
+        if(!releaseClassicFocus()){
+            finishCapture("Não foi possível confirmar a devolução do foco de áudio. Tente sem o modo clássico.");
+            return;
+        }
+        // The original 0.22.26 waited 350 ms after releasing focus before resuming the player.
+        main.postDelayed(()->{
+            if(session!=capture)return;
+            if(!allowed(getSystemService(AudioManager.class))){finishCapture(BLOCKED);return;}
+            focusDone=true;usingFocus=false;focusResult=message;
+            ready=RecorderPresentationPolicy.readyAfterFocus(captureConfirmed,classicFocusSelected,focusDone);
+            waiting=!ready;
+            state=ready?"Gravador ativado · áudio não armazenado · "+focusResult:
+                "Aguardando liberação do microfone pelo Android…";
+        },350);
+    }
     private void report(AutoCarMicPolicy capture, boolean active, boolean wait, String message) {
         main.post(() -> {
             if (session != capture) return;
-            ready = active;
-            waiting = wait;
-            state = message;
+            captureConfirmed=active;
+            if(active)startClassicFocus(capture);
+            if(session!=capture)return;
+            ready=RecorderPresentationPolicy.readyAfterFocus(active,classicFocusSelected,focusDone);
+            waiting=wait||!ready;
+            if(!active)state=message;
+            else if(!ready)state="Testando foco de áudio clássico…";
+            else state=focusResult.isEmpty()?message:message+" · "+focusResult;
         });
     }
     private void capture(AutoCarMicPolicy capture, AudioManager audio, NotificationManager nm) {
@@ -192,6 +264,7 @@ public final class CarMicService extends Service {
             }
             long nextCheck = 0;
             AutoCarMicPolicy.State previous = null;
+            boolean reportedFrame=false;
             while (session == capture) {
                 long now = SystemClock.elapsedRealtime();
                 if (now >= nextCheck) {
@@ -209,10 +282,18 @@ public final class CarMicService extends Service {
                     nextCheck = now + CHECK_MS;
                 }
 
-                // No output stream, no file, no upload, no audio focus request.
+                // No output stream, no file, no upload. Optional focus is a separate short handshake.
                 // The only PCM buffer is erased immediately after every non-blocking read.
                 int n = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
                 Arrays.fill(buffer, (short) 0);
+                if(n>0&&!reportedFrame&&classicFocusSelected&&previous==AutoCarMicPolicy.State.ACTIVE){
+                    reportedFrame=true;
+                    main.post(()->{
+                        if(session!=capture)return;
+                        firstFrame=true;
+                        startClassicFocus(capture);
+                    });
+                }
                 if (n == 0) SystemClock.sleep(10);
                 if (n >= 0) continue;
                 if (n != AudioRecord.ERROR_DEAD_OBJECT || session != capture) { reason = READ_FAILED; break; }
@@ -245,6 +326,9 @@ public final class CarMicService extends Service {
     }
     private void clearSession(String message) {
         session = null;
+        releaseClassicFocus();
+        classicFocusSelected=captureConfirmed=firstFrame=focusStarted=focusDone=focusFinishing=false;
+        focusResult="";
         stopWatchingCar();
         main.removeCallbacksAndMessages(null);
         running = ready = waiting = usingFocus = false;
@@ -261,4 +345,5 @@ public final class CarMicService extends Service {
         super.onDestroy();
     }
 }
+
 

@@ -5,6 +5,12 @@ final class RecorderPresentationPolicy {
     static boolean mayStart(boolean requested,boolean resumed,boolean focused,boolean permissionPending,boolean running){
         return requested&&resumed&&focused&&!permissionPending&&!running;
     }
+    static boolean mayRequestClassicFocus(boolean selected,boolean confirmed,boolean firstFrame,boolean alreadyStarted){
+        return selected&&confirmed&&firstFrame&&!alreadyStarted;
+    }
+    static boolean readyAfterFocus(boolean captureConfirmed,boolean classicFocus,boolean focusFinished){
+        return captureConfirmed&&(!classicFocus||focusFinished);
+    }
     static boolean maySendPlay(boolean explicitlyRequested,boolean resumed,boolean focused,boolean active,boolean ready){
         return explicitlyRequested&&resumed&&focused&&active&&ready;
     }
