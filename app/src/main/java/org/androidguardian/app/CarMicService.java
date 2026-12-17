@@ -12,6 +12,8 @@ import java.util.Arrays;
 public final class CarMicService extends Service {
     static final String ACTION_START = "org.androidguardian.app.START_BACKGROUND_MIC";
     static volatile boolean running, ready, waiting;
+    // Monotonic session clock; never stored in a recording or persistent file.
+    static volatile long sessionStartedElapsedMs=-1;
     // Compatibility with the existing Booster policy. This recorder never requests audio focus.
     static volatile boolean usingFocus;
     static volatile String state = "Gravador desativado";
@@ -54,12 +56,12 @@ public final class CarMicService extends Service {
                     new Intent(this, CarMicService.class).setAction("stop"),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             PendingIntent open = PendingIntent.getActivity(this, 2,
-                    new Intent(this, CarMicActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    new Intent(this, CarRecorderActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             startForeground(NOTICE_ID, new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(R.drawable.guardian_audio_tile).setOngoing(true)
                     .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                    .setContentTitle("Guardian · Gravador em segundo plano")
+                    .setContentTitle("Guardian · Gravador autorizado")
                     .setContentText("Microfone autorizado. O áudio é descartado sem salvar ou enviar.")
                     .setContentIntent(open)
                     .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Desligar", stop).build())
@@ -70,6 +72,7 @@ public final class CarMicService extends Service {
             usingFocus = false;
             ready = false;
             waiting = false;
+            sessionStartedElapsedMs = SystemClock.elapsedRealtime();
             running = true;
             state = "Iniciando gravador…";
             new Thread(() -> capture(capture, audio, nm), "GuardianBackgroundMic").start();
@@ -189,6 +192,7 @@ public final class CarMicService extends Service {
         session = null;
         main.removeCallbacksAndMessages(null);
         running = ready = waiting = usingFocus = false;
+        sessionStartedElapsedMs = -1;
         state = message;
     }
     private void finishCapture(String message) {
@@ -201,3 +205,4 @@ public final class CarMicService extends Service {
         super.onDestroy();
     }
 }
+
