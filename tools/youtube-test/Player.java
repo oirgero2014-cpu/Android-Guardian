@@ -52,7 +52,7 @@ public class Player extends Activity {
             main.postDelayed(()->{pause();Log.i(TAG,"READY");},1200);
             main.post(new Runnable(){
                 @Override public void run(){
-                    Log.i(TAG,"state="+track.getPlayState()+" head="+track.getPlaybackHeadPosition());
+                    Log.i(TAG,"state="+track.getPlayState()+" head="+track.getPlaybackHeadPosition()+" ms="+SystemClock.elapsedRealtime());
                     main.postDelayed(this,750);
                 }
             });

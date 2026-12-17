@@ -11,6 +11,9 @@ final class AutoCarPlayPolicy {
         return pending;
     }
     boolean waiting(){return pending!=0;}
+    boolean keepSessionOnTimeout(boolean running,long ticket){
+        return running && waiting() && pending==ticket;
+    }
     boolean expired(long now){return waiting()&&now>=deadline;}
     void cancel(){pending=dispatched=0;}
     boolean take(long ready,long now){

@@ -19,7 +19,7 @@ public class AutoCarContinuityTest {
         AutoCarMicPolicy mic=new AutoCarMicPolicy();
         long id=play.arm(true,0);
         int sends=0;
-        for(long now=0;now<=60_000;now+=250){
+        for(long now=0;now<=125_000;now+=250){
             boolean muted=now>=6000&&now<7500;
             AutoCarMicPolicy.State state=mic.check(now,true,muted);
             assertEquals(muted?WAITING:ACTIVE,state);
@@ -29,7 +29,33 @@ public class AutoCarContinuityTest {
         }
         assertEquals(1,sends);
         assertFalse(play.waiting());
-        assertEquals(BLOCKED,mic.check(60_001,false,false));
+        assertEquals(BLOCKED,mic.check(125_001,false,false));
+    }
+
+    @Test public void aSlowMicDoesNotGetTornDownOrCauseDelayedPlay(){
+        AutoCarPlayPolicy play=new AutoCarPlayPolicy();
+        long ticket=play.arm(true,0);
+        assertTrue(play.expired(6000));
+        assertFalse(play.keepSessionOnTimeout(false,ticket));
+        assertFalse(play.keepSessionOnTimeout(true,ticket+1));
+        assertTrue(play.keepSessionOnTimeout(true,ticket));
+        play.cancel();
+        assertFalse(play.keepSessionOnTimeout(true,ticket));
+        assertFalse(play.take(ticket,6100));
+        assertFalse(play.canSend(ticket,6200,true,false));
+    }
+
+    @Test public void cancellingTransportAfterPlayLeavesMicIndependent(){
+        AutoCarPlayPolicy play=new AutoCarPlayPolicy();
+        AutoCarMicPolicy mic=new AutoCarMicPolicy();
+        long ticket=play.arm(true,0);
+        assertTrue(play.take(ticket,400));
+        for(long t=0;t<=125_000;t+=250){
+            if(t==6000)play.cancel();
+            assertEquals(ACTIVE,mic.check(t,true,false));
+            assertFalse(play.waiting());
+        }
+        assertEquals(BLOCKED,mic.check(125_250,false,false));
     }
 
     @Test public void aCancelledStartCannotResumeFromAStaleService(){

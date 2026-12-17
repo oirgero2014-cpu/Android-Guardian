@@ -75,7 +75,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         public void run(){
             refreshMicUi();
             if(android.os.SystemClock.elapsedRealtime()-lastVolumeAt>=2000L&&!draggingVolume)refreshVolume();
-            checkExtraGain();
+            if(!BuildConfig.RECORDER_ONLY)checkExtraGain();
             refreshExtraEligibility();
             ui.postDelayed(this,400);
         }
@@ -125,7 +125,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addUniversalPanel(body);
         addCarCompatibility(body);
         setContentView(scroll);refreshMicUi();
-        Shizuku.addRequestPermissionResultListener(boosterPermission);
+        if(!BuildConfig.RECORDER_ONLY)Shizuku.addRequestPermissionResultListener(boosterPermission);
     }
     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
         android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
@@ -312,14 +312,14 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         recorderCard.addView(backgroundMic,-1,-2);
         micStatus=text(recorderCard,"Gravador desativado",13,true);
         micStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        text(recorderCard,"Ao tocar, o microfone fica ativo em segundo plano. O áudio é descartado sem salvar ou enviar. Para desligar, desmarque aqui ou use a notificação.",12,false);
+        text(recorderCard,"Pausar a música mantém o microfone ligado. O áudio é descartado sem salvar ou enviar. Para desligar, desmarque aqui ou use a notificação.",12,false);
         originalFocus=new CheckBox(this);
         originalFocus.setText("Testar foco original (0.12.1)");
         originalFocus.setTextColor(WHITE);originalFocus.setTextSize(14);
         originalFocus.setButtonTintList(null);originalFocus.setButtonDrawable(MusicGlass.check(originalFocus));
         originalFocus.setMinHeight(dp(48));originalFocus.setSaveEnabled(false);
         recorderCard.addView(originalFocus,-1,-2);
-        text(recorderCard,"O foco original pode pausar outro player. Se isso acontecer, desligue o gravador e teste sem essa opção.",12,false);
+        text(recorderCard,"O foco original é devolvido antes de tocar. Deixe desmarcado para manter o foco com o player.",12,false);
         viewRecorder=new Button(this);viewRecorder.setAllCaps(false);viewRecorder.setText("Abrir gravador");
         viewRecorder.setTextColor(WHITE);viewRecorder.setMinHeight(dp(48));MusicGlass.apply(viewRecorder,MusicGlass.Part.KEY);
         viewRecorder.setOnClickListener(v->openRecorder());recorderCard.addView(viewRecorder,-1,-2);
@@ -483,6 +483,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         return true;
     }
     private void confirmExtraGain(int step){
+        if(BuildConfig.RECORDER_ONLY)return;
         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
                 ||activation.pending()||extraGain.active())return;
         // A drag is only a proposal until the user has accepted the displayed level.
@@ -624,6 +625,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     private void refreshExtraEligibility(){
         if(extraEligibility==null||extraToggle==null)return;
+        if(BuildConfig.RECORDER_ONLY){
+            if(extraToggle.isEnabled()||!"Desligado · teste do gravador".contentEquals(extraStatus.getText())){
+                extraToggle.setEnabled(false);
+                extraStatus.setText("Desligado · teste do gravador");
+                extraEligibility.setText("Somente o volume normal está disponível na 0.22.45.");
+                updateGainButtons(false);
+                refreshBoosterDial();
+            }
+            if(cabin!=null)cabin.showBooster(false,false,0,0,false,false,extraStatus.getText());
+            return;
+        }
         boolean eligible=false,highVolume=false,playing=false;
         String title="Rota de áudio indisponível.";
         try{
@@ -753,6 +765,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         return uids;
     }
     private void startExtraGain(int step){
+        if(BuildConfig.RECORDER_ONLY)return;
         if(activation.pending()||extraGain.active()||!resumed)return;
         activation.request(android.os.SystemClock.elapsedRealtime(),step);
         if(CarMicService.running||pendingPlay())activation.requireSession();
@@ -1108,7 +1121,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             boolean original=originalFocus.isChecked();
             // A queued request has no active effect. Wait for capture and the
             // player's session instead of dropping the user's pending request.
-            activation.requireSession();
+            if(!BuildConfig.RECORDER_ONLY)activation.requireSession();
             if(extraGain.globalMix()||(original&&extraGain.active()))
                 stopExtraGain("Ganho removido antes de iniciar o gravador. Ative novamente com a música tocando.");
             pendingTicket=recorderPlay.arm(true,android.os.SystemClock.elapsedRealtime());
@@ -1138,7 +1151,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             failPlay(CarMicService.state);return;
         }
         if(recorderPlay.expired(now)){
-            failPlay("Microfone não confirmado. Tente outra vez ou desmarque o gravador.");return;
+            if(recorderPlay.keepSessionOnTimeout(CarMicService.running,CarMicService.sessionTicket)){
+                // Only the pending Play expired. Do not stop a user-started foreground
+                // recorder or dispatch a delayed Play after the original tap expired.
+                recorderPlay.cancel();
+                pendingTicket=0;
+                armed=false;
+                mediaStatus.setText("O início demorou. Aguarde o gravador ficar pronto e toque em Tocar novamente.");
+            }else failPlay("Microfone não confirmado. Tente outra vez ou desmarque o gravador.");
+            return;
         }
         if(visibleForPlay()&&CarMicService.running&&CarMicService.ready
                 &&recorderPlay.take(CarMicService.sessionTicket,now)){
@@ -1202,7 +1223,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
-        Shizuku.removeRequestPermissionResultListener(boosterPermission);
+        if(!BuildConfig.RECORDER_ONLY)Shizuku.removeRequestPermissionResultListener(boosterPermission);
         super.onDestroy();
     }
     @Override protected void onPause(){
@@ -1216,4 +1237,3 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         ui.removeCallbacks(refresh);super.onPause();
     }
 }
-

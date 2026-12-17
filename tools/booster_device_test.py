@@ -142,8 +142,12 @@ def test():
     picture("booster-recorder")
     tap("Pausar música")
     time.sleep(1)
-    assert not device.service()
-    print("PASS: explicit pause still stops the recorder started by Play")
+    assert device.service(), "Pause must leave the authorized recorder running"
+    lookup(ui(),("Gravador ativado",))
+    tap("Iniciar gravador ao tocar")
+    time.sleep(1)
+    assert not device.service(), "Explicit microphone off must stop capture"
+    print("PASS: media pause is independent of explicit recorder shutdown")
 
 try:
     test()

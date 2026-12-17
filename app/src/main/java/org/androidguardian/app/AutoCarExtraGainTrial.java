@@ -190,7 +190,7 @@ final class AutoCarExtraGainTrial {
     }
 
     void start(AudioManager audio, int[] sessions) {
-        if (active() || !allowed(audio)) throw new IllegalStateException("Unavailable");
+        if (BuildConfig.RECORDER_ONLY || active() || !allowed(audio)) throw new IllegalStateException("Unavailable");
         if (sessions == null || sessions.length > AutoCarMediaSessionSelector.MAX_SESSIONS)
             throw new IllegalStateException("Invalid sessions");
         HashSet<Integer> ids = new HashSet<>();

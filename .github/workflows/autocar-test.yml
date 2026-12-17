@@ -1,7 +1,7 @@
 name: Guardian Lite experimental APK
 on:
   push:
-    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster]
+    branches: [development/guardian-0.22.28-lite, development/guardian-0.22.35-booster, fix/guardian-0.22.35-volume-extra-r2, development/guardian-0.22.36-audio-bluetooth, development/guardian-0.22.40-recorder, development/guardian-0.22.41-bluetooth, development/guardian-0.22.42-youtube, development/guardian-0.22.44-booster, development/guardian-0.22.45-recorder]
     paths-ignore: ['.github/workflows/publish-lite-*.yml']
   workflow_dispatch:
 permissions:
@@ -73,6 +73,8 @@ jobs:
           grep -F "versionCode $code; versionName '$version'" app/build.gradle
           if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
             [[ "$code" == 105 && "$version" == 0.22.44-dev-r2 ]]
+          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
+            [[ "$code" == 106 && "$version" == 0.22.45-dev ]]
           fi
           grep -F "package: name='org.androidguardian.app.autocar${code}r2'" <<< "$badging"
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
@@ -109,10 +111,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   android-device:
-    if: github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
+    if: github.ref == 'refs/heads/development/guardian-0.22.45-recorder' || github.ref == 'refs/heads/development/guardian-0.22.41-bluetooth' || github.ref == 'refs/heads/development/guardian-0.22.44-booster'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -173,7 +175,13 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install verified/*.apk
-          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.45-recorder ]]; then
+            adb shell wm density 200
+            adb shell wm size 750x3700
+            (cd tools/youtube-test && bash fixture.sh)
+            adb install "$RUNNER_TEMP/player-dex/player.apk"
+            python3 -u tools/recorder_device_test.py
+          elif [[ "$GITHUB_REF_NAME" == development/guardian-0.22.44-booster ]]; then
             adb shell wm density 200
             adb shell wm size 750x3700
             (cd tools/youtube-test && bash fixture.sh)
@@ -196,6 +204,7 @@ jobs:
           path: |
             bluetooth-*.png
             booster-*.png
+            recorder-*.png
           name: android-emulator-views
           if-no-files-found: ignore
           retention-days: 2

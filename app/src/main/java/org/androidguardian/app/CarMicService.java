@@ -38,6 +38,19 @@ public final class CarMicService extends Service {
     private static final String TIMEOUT = "O Android não liberou o microfone. Gravador desativado.";
     private static final String READ_FAILED = "Leitura do microfone interrompida.";
     private static final long CHECK_MS = 250;
+    private static final String TRACE="GuardianContinuity";
+    // Diagnostics contain timing and state only. No sample data, device IDs or app names.
+    private static void traceAudio(AudioManager audio,AudioRecord input,long ms,long samples,long gap){
+        try{
+            AudioDeviceInfo route=input.getRoutedDevice();
+            android.util.Log.i(TRACE,"elapsedMs="+ms+" samples="+samples+" maxGapMs="+gap+
+                " ready="+ready+" waiting="+waiting+" focus="+usingFocus+
+                " media="+audio.isMusicActive()+" mode="+audio.getMode()+
+                " input="+(route==null?-1:route.getType()));
+        }catch(RuntimeException unavailable){
+            android.util.Log.i(TRACE,"elapsedMs="+ms+" routeUnavailable");
+        }
+    }
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile AutoCarMicPolicy session;
     private boolean carReceiverRegistered;
@@ -143,6 +156,7 @@ public final class CarMicService extends Service {
             sessionStartedElapsedMs = SystemClock.elapsedRealtime();
             running = true;
             state = "Iniciando gravador…";
+            android.util.Log.i(TRACE,"start original="+originalFocusSelected+" brief="+classicFocusSelected);
             watchCarDisconnect();
             if(originalFocusSelected)requestOriginalFocus(capture,audio);
             new Thread(() -> capture(capture, audio, nm), "GuardianBackgroundMic").start();
@@ -204,8 +218,8 @@ public final class CarMicService extends Service {
                 return;
             }
             focusResult="Foco original concedido";
-            // Keep the original five-minute upper bound on focus alone, not on capture.
-            main.postDelayed(()->finishOriginalFocus(capture,"Fim do teste de foco"),300_000L);
+            // Fail safe if the input never opens. A normal handoff happens on the first frame.
+            main.postDelayed(()->finishOriginalFocus(capture,"Foco devolvido"),2000L);
         }catch(RuntimeException unavailable){
             releaseFocus();
             usingFocus=false;
@@ -281,12 +295,20 @@ public final class CarMicService extends Service {
     private void report(AutoCarMicPolicy capture, boolean active, boolean wait, String message) {
         main.post(() -> {
             if (session != capture) return;
+            android.util.Log.i(TRACE,"inputActive="+active+" elapsedMs="+
+                (SystemClock.elapsedRealtime()-sessionStartedElapsedMs));
             captureConfirmed=active;
             if(!active)firstFrame=false;
             updateReadiness(capture,wait,message);
         });
     }
     private void updateReadiness(AutoCarMicPolicy capture,boolean wait,String message){
+        // Holding GAIN while starting another player can pause it again. Relinquish
+        // the opt-in original focus before exposing ready to either Play button.
+        if(captureConfirmed&&firstFrame&&originalFocusSelected&&focusRequest!=null){
+            finishOriginalFocus(capture,"Foco devolvido ao player");
+            if(session!=capture)return;
+        }
         if(captureConfirmed)startClassicFocus(capture);
         if(session!=capture)return;
         ready=RecorderPresentationPolicy.inputReady(captureConfirmed,firstFrame,classicFocusSelected,focusDone);
@@ -309,6 +331,7 @@ public final class CarMicService extends Service {
                 recorder = openMic(AudioFormat.CHANNEL_IN_MONO, capture, audio);
             }
             long nextCheck = 0, lastRead = SystemClock.elapsedRealtime();
+            long began=lastRead, lastSample=began, nextTrace=began+1000, samples=0, maxGap=0;
             AutoCarMicPolicy.State previous = null;
             boolean reportedFrame=false;
             while (session == capture) {
@@ -333,6 +356,16 @@ public final class CarMicService extends Service {
                 // The only PCM buffer is erased immediately after every non-blocking read.
                 int n = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
                 Arrays.fill(buffer, (short) 0);
+                if(n>0){
+                    samples+=n;
+                    maxGap=Math.max(maxGap,now-lastSample);
+                    lastSample=now;
+                }
+                // Bound the diagnostic window, not the recording duration.
+                if(now>=nextTrace&&now-began<=135_000L&&session==capture){
+                    traceAudio(audio,recorder,now-began,samples,Math.max(maxGap,now-lastSample));
+                    nextTrace=now+1000; samples=0; maxGap=0;
+                }
                 if(n>0||previous!=AutoCarMicPolicy.State.ACTIVE)lastRead=now;
                 if(n==0&&now-lastRead>=AutoCarMicPolicy.WAIT_MS){
                     reason="O gravador deixou de receber amostras. Confira o microfone.";break;
@@ -354,6 +387,7 @@ public final class CarMicService extends Service {
                 if (!capture.retryDeadRecorder(SystemClock.elapsedRealtime(), allowed(audio), current)) {
                     reason = READ_FAILED; break;
                 }
+                android.util.Log.i(TRACE,"reopening dead recorder");
                 report(capture, false, true, "Restabelecendo a captura de áudio…");
                 recorder.release(); recorder = null;
                 SystemClock.sleep(250);
@@ -376,6 +410,8 @@ public final class CarMicService extends Service {
         }
     }
     private void clearSession(String message) {
+        if(session!=null)android.util.Log.i(TRACE,"stop elapsedMs="+
+            (SystemClock.elapsedRealtime()-sessionStartedElapsedMs)+" reason="+message);
         session = null;
         releaseFocus();
         sessionTicket=0L;originalFocusSelected=false;
@@ -397,5 +433,3 @@ public final class CarMicService extends Service {
         super.onDestroy();
     }
 }
-
-
