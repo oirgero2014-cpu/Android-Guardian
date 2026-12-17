@@ -1,0 +1,59 @@
+name: Auto Car 0.22.40 device check
+on:
+  push:
+    branches: [test/guardian-0.22.40-device]
+    paths: ['tools/autocar-device/**', '.github/workflows/autocar-device.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50000548198
+          name: guardian-0.22.40-dev-apk
+          path: build
+      - name: Verify signed APK under test
+        run: |
+          echo '917e8a4603817bbe396a310187551a95520f423326fd1c577c805c78a6598320  build/Android-Guardian-0.22.40-dev-AutoCar-Bluetooth.apk' | sha256sum -c -
+      - name: Prepare Android 16 emulator and synthetic player
+        working-directory: tools/autocar-device
+        run: |
+          set -euo pipefail
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager --install 'platform-tools' 'build-tools;36.0.0' 'platforms;android-36' 'emulator' "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd -n car -k "$image" -d pixel_6
+          bash fixture.sh
+      - name: Launch emulator and exercise the signed build
+        working-directory: tools/autocar-device
+        run: |
+          set -euo pipefail
+          if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          trap 'adb emu kill >/dev/null || true' EXIT
+          timeout 180 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..90}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          adb shell wm density 200
+          adb shell wm size 750x3700
+          adb install -g ../../build/*.apk
+          adb install "$RUNNER_TEMP/player-dex/player.apk"
+          python3 -u smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          path: tools/autocar-device/*.png
+          name: emulator-views
+          if-no-files-found: ignore
+          retention-days: 2
