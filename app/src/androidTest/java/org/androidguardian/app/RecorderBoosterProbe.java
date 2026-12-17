@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inspector.WindowInspector;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import java.util.concurrent.Callable;
@@ -91,7 +92,12 @@ public final class RecorderBoosterProbe extends Instrumentation {
                 View check=control(root,"Entendo os riscos");
                 if(accept==null||check==null||!accept.isShown())continue;
                 require(!accept.isEnabled(),"gain enabled before consent");
-                require(check.performClick()&&accept.isEnabled(),"consent not recognized");
+                require(check instanceof CheckBox && !((CheckBox)check).isChecked(),
+                        "consent checkbox not initially clear");
+                // CompoundButton can toggle successfully while performClick returns false
+                // when no OnClickListener is installed. Assert the actual UI state instead.
+                check.performClick();
+                require(((CheckBox)check).isChecked()&&accept.isEnabled(),"consent not recognized");
                 require(accept.performClick(),"could not activate");
                 return null;
             }
