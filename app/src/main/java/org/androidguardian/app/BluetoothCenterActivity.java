@@ -14,6 +14,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -37,6 +38,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -55,6 +58,8 @@ public final class BluetoothCenterActivity extends Activity {
     private BluetoothProfile mediaProfile,callProfile;
     private boolean started,registered,profilesRequested,discoveryOwned,discoveredOnce;
     private int theme,accent,secondary;
+    private SharedPreferences prefs;
+    private ScrollView screen;
     private String notice="";
     private BluetoothDevice pairingDevice;
     private final LinkedHashMap<String,BluetoothDevice> found=new LinkedHashMap<>();
@@ -74,22 +79,122 @@ public final class BluetoothCenterActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
-        android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
+        prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
         language=GuardianCopy.Lang.from(prefs.getString("language",null));
-        theme=GuardianPanel.index(GuardianPanel.upgrade(prefs.getInt("appearance",GuardianPanel.FIRST)));
-        accent=GuardianPanel.accent(theme);secondary=theme==2?0xff45eaff:accent;
+        setThemeColors(BluetoothPanelStyle.resolve(prefs.getInt(BluetoothPanelStyle.KEY,-1),
+            prefs.getInt("appearance",GuardianPanel.FIRST)));
         BluetoothManager manager=getSystemService(BluetoothManager.class);
         adapter=manager==null?null:manager.getAdapter();
         buildScreen();
         refresh();
     }
-    private GradientDrawable surface(boolean bright,int radius){
-        int base=GuardianPanel.base(theme);
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{
-            NxGlass.blend(base,accent,bright?.48f:.30f),base,
-            NxGlass.blend(base,secondary,bright?.42f:.20f)});
-        g.setCornerRadius(dp(radius));g.setStroke(dp(1),NxGlass.blend(accent,secondary,.5f));
+    private void setThemeColors(int selected){
+        theme=selected;accent=GuardianPanel.accent(theme);secondary=BluetoothPanelStyle.secondary(theme);
+    }
+    private GradientDrawable surface(int style,boolean bright,int radius){
+        int base=GuardianPanel.base(style),primary=GuardianPanel.accent(style);
+        int edge=BluetoothPanelStyle.secondary(style);
+        // Bright rims, a dark glass body, and a second light at the opposite edge.
+        GradientDrawable g=new GradientDrawable(
+            style==2?GradientDrawable.Orientation.TL_BR:GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{NxGlass.blend(base,primary,bright?.46f:.29f),
+                NxGlass.blend(base,primary,bright?.17f:.08f),
+                NxGlass.blend(base,edge,bright?.11f:.045f),
+                NxGlass.blend(base,edge,bright?.35f:.22f)});
+        g.setCornerRadius(dp(radius));
+        g.setStroke(dp(1),NxGlass.blend(base,edge,bright?.70f:.44f));
         return g;
+    }
+    private GradientDrawable surface(boolean bright,int radius){return surface(theme,bright,radius);}
+
+    private void chooseAppearance(int selected){
+        // Rebuild only the controls. Keep adapter, profile proxies, search and pairing state alive.
+        prefs.edit().putInt(BluetoothPanelStyle.KEY,GuardianPanel.preference(selected)).apply();
+        if(selected==theme)return;
+        int previousScroll=screen==null?0:screen.getScrollY();
+        setThemeColors(selected);
+        buildScreen();
+        refresh();
+        ScrollView current=screen;
+        current.post(()->{if(screen==current)current.scrollTo(0,previousScroll);});
+    }
+
+    private Drawable preview(int style){
+        // A small native preview of the same glass surfaces and approved NX car artwork.
+        Drawable frame=surface(style,false,8),top=surface(style,true,5),
+            bottom=surface(style,true,5),car=getDrawable(NxGlass.carArt(style));
+        return new Drawable(){
+            @Override protected void onBoundsChange(Rect b){
+                int x=b.left+dp(4),r=b.right-dp(4),y=b.top+dp(4);
+                frame.setBounds(b);
+                top.setBounds(x,y,r,y+dp(10));
+                bottom.setBounds(x,y+dp(14),r,b.bottom-dp(4));
+                if(car!=null){
+                    int width=Math.min(r-x-dp(4),dp(58)),height=Math.round(width*104f/214f);
+                    int left=x+(r-x-width)/2,mid=(y+dp(14)+b.bottom-dp(4))/2;
+                    car.setBounds(left,mid-height/2,left+width,mid+(height+1)/2);
+                }
+            }
+            @Override public void draw(Canvas canvas){
+                frame.draw(canvas);top.draw(canvas);bottom.draw(canvas);
+                if(car!=null)car.draw(canvas);
+            }
+            @Override public void setAlpha(int alpha){
+                frame.setAlpha(alpha);top.setAlpha(alpha);bottom.setAlpha(alpha);
+                if(car!=null)car.setAlpha(alpha);invalidateSelf();
+            }
+            @Override public void setColorFilter(ColorFilter filter){
+                frame.setColorFilter(filter);top.setColorFilter(filter);bottom.setColorFilter(filter);
+                if(car!=null)car.setColorFilter(filter);invalidateSelf();
+            }
+            @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+        };
+    }
+    private void addAppearanceChooser(LinearLayout body){
+        LinearLayout appearance=card(body);
+        label(appearance,tr("Aparência da Central","Center appearance","Apariencia del centro"),17,WHITE,true);
+        boolean vertical=getResources().getConfiguration().screenWidthDp<360
+            ||getResources().getConfiguration().fontScale>1.2f;
+        RadioGroup choices=new RadioGroup(this);choices.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        choices.setGravity(Gravity.CENTER_VERTICAL);
+        appearance.addView(choices,-1,-2);
+        int checkedId=View.NO_ID;
+        for(int style:BluetoothPanelStyle.ORDER){
+            boolean active=style==theme;
+            RadioButton button=new RadioButton(this);
+            button.setId(View.generateViewId());button.setTag(style);
+            button.setButtonDrawable((Drawable)null);
+            button.setAllCaps(false);button.setTextSize(12);button.setTextColor(WHITE);
+            button.setGravity(vertical?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
+            button.setMinHeight(dp(vertical?72:112));
+            button.setMinimumWidth(0);button.setMinWidth(0);
+            if(!vertical)button.setMinLines(2);
+            // Names stay readable on narrow screens; radio semantics expose selection to TalkBack.
+            button.setText((active?"✓  ":"")+GuardianPanel.NAMES[style]);
+            button.setContentDescription(GuardianPanel.NAMES[style]);
+            button.setBackgroundTintList(null);
+            GradientDrawable tile=surface(style,active,13);
+            if(active)tile.setStroke(dp(2),BluetoothPanelStyle.secondary(style));
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),tile,null));
+            button.setPadding(dp(4),dp(9),dp(4),dp(9));
+            int availableWidth=vertical?dp(75):dp(Math.max(44,Math.min(75,
+                (getResources().getConfiguration().screenWidthDp-112)/3)));
+            Drawable example=preview(style);example.setBounds(0,0,availableWidth,dp(52));
+            if(vertical)button.setCompoundDrawablesRelative(example,null,null,null);
+            else button.setCompoundDrawables(null,example,null,null);
+            button.setCompoundDrawablePadding(dp(vertical?12:5));
+            // Tapping the already active inherited style also makes the choice explicit.
+            button.setOnClickListener(v->{if(style==theme)chooseAppearance(style);});
+            RadioGroup.LayoutParams params=vertical?new RadioGroup.LayoutParams(-1,-2):new RadioGroup.LayoutParams(0,-2,1f);
+            params.setMargins(dp(3),dp(5),dp(3),dp(5));
+            choices.addView(button,params);
+            if(active)checkedId=button.getId();
+        }
+        choices.check(checkedId);
+        choices.setOnCheckedChangeListener((group,id)->{
+            View selected=group.findViewById(id);
+            if(selected!=null&&selected.getTag() instanceof Integer)chooseAppearance((Integer)selected.getTag());
+        });
     }
     private void key(Button button,int radius){
         button.setAllCaps(false);button.setTextColor(WHITE);
@@ -120,6 +225,7 @@ public final class BluetoothCenterActivity extends Activity {
     }
     private void buildScreen(){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        screen=scroll;
         scroll.setBackground(NxGlass.backdrop(theme));
         scroll.setOnApplyWindowInsetsListener((view,insets)->{
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -141,6 +247,7 @@ public final class BluetoothCenterActivity extends Activity {
         power=action(header,tr("Ativar Bluetooth","Turn on Bluetooth","Activar Bluetooth"),this::powerAction);
         authorize=action(header,tr("Autorizar dispositivos próximos","Allow nearby devices","Autorizar dispositivos cercanos"),this::requestNearby);
         info=label(header,"",13,SUB,false);
+        addAppearanceChooser(body);
 
         LinearLayout device=card(body);
         label(device,tr("Nome do dispositivo","Device name","Nombre del dispositivo"),14,SUB,false);
@@ -338,8 +445,9 @@ public final class BluetoothCenterActivity extends Activity {
     }
     private boolean carDevice(BluetoothDevice device){
         try{BluetoothClass kind=device.getBluetoothClass();
-            return kind!=null&&kind.getDeviceClass()==BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO;
-        }catch(RuntimeException e){return false;}
+            if(kind!=null&&kind.getDeviceClass()==BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO)return true;
+        }catch(RuntimeException ignored){}
+        return BluetoothPanelStyle.looksLikeCar(nameOf(device));
     }
     private void renderDevices(){
         if(savedRows==null)return;
@@ -382,6 +490,7 @@ public final class BluetoothCenterActivity extends Activity {
     private void deviceRow(LinearLayout parent,BluetoothDevice d,String subtitle,Runnable callback){
         Button b=new Button(this);key(b,15);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         b.setTextSize(16);b.setMinHeight(dp(72));
+        NxGlass.glow(b,secondary,3);
         String name=nameOf(d);
         SpannableString description=new SpannableString(name+"\n"+subtitle);
         description.setSpan(new StyleSpan(Typeface.BOLD),0,name.length(),0);
@@ -390,7 +499,7 @@ public final class BluetoothCenterActivity extends Activity {
         b.setText(description);
         boolean car=carDevice(d);
         Drawable icon=car?getDrawable(NxGlass.carArt(theme)):symbol(accent);
-        if(icon!=null)icon.setBounds(0,0,dp(car?65:35),dp(35));
+        if(icon!=null)icon.setBounds(0,0,dp(car?78:35),dp(car?38:35));
         GuardianGlyph arrow=new GuardianGlyph(GuardianGlyph.Kind.FORWARD,secondary);arrow.setBounds(0,0,dp(20),dp(20));
         b.setCompoundDrawablesRelative(icon,null,arrow,null);b.setCompoundDrawablePadding(dp(10));
         b.setOnClickListener(v->callback.run());
@@ -441,3 +550,4 @@ public final class BluetoothCenterActivity extends Activity {
         };
     }
 }
+
