@@ -23,7 +23,7 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  buildTypes {
   debug {
    if (stableSigning) signingConfig signingConfigs.guardianTrial
-   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.test0204')
+   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.watch47trial')
    // The installer label uses the same version as the manifest, not a manually updated XML.
    resValue 'string', 'guardian_app_label', "Guardian Teste ${android.defaultConfig.versionName}"
   }
