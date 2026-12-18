@@ -1011,15 +1011,9 @@ public class MainActivity extends Activity {
    b.setContentDescription(description);b.setOnClickListener(v->action.run());return b;
  }
  private void renderNxHeader(LinearLayout root){
-   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
    top.setPadding(dp(8),dp(4),dp(3),dp(4));
-   top.setBackground(NxGlass.surface(this,nxTheme,true,5));
-   ImageView logo=new ImageView(this);logo.setImageDrawable(new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,GREEN));
-   logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-   top.addView(logo,new LinearLayout.LayoutParams(dp(28),dp(28)));
-   TextView title=new TextView(this);title.setText("Android Guardian");title.setTextColor(FG);
-   title.setTextSize(18);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(5),0,0,0);
-   top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+   top.setBackgroundColor(android.graphics.Color.TRANSPARENT);
    top.addView(nxIconButton(GuardianGlyph.Kind.NX_BELL,"Histórico de monitoramento",this::showHistory),new LinearLayout.LayoutParams(dp(48),dp(48)));
    top.addView(nxIconButton(GuardianGlyph.Kind.NX_PROFILE,"Minha conta Guardian",this::openGuardianProfile),new LinearLayout.LayoutParams(dp(48),dp(48)));
    top.addView(nxIconButton(GuardianGlyph.Kind.NX_GEAR,"Configurações e aparência",this::openNxSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));
