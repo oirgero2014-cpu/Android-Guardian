@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Scalable light, glass and line art for the universal remote. */
 final class EmeraldSurface extends Drawable {
-    enum Style { BACK, HEADER, CARD, KEY, ACTIVE, ORB, PLAY, COVER, CAR, RADIO, SPEAKER, BOX, SHUFFLE, REPEAT, SOUND, MUTE, EXTRA }
+    enum Style { BACK, HEADER, CARD, KEY, TRANSPORT, ACTIVE, ORB, PLAY, COVER, CAR, RADIO, SPEAKER, BOX, SHUFFLE, REPEAT, SOUND, MUTE, EXTRA }
     private final Style style;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -33,7 +33,7 @@ final class EmeraldSurface extends Drawable {
         if(b.isEmpty())return;
         float w=b.width(), h=b.height();
         area.set(0,0,w,h);
-        boolean circle=style==Style.ORB||style==Style.PLAY;
+        boolean circle=style==Style.ORB||style==Style.TRANSPORT||style==Style.PLAY;
         if(circle){
             float r=Math.min(w,h)*.45f;
             area.set(w/2-r,h/2-r,w/2+r,h/2+r);
@@ -48,12 +48,12 @@ final class EmeraldSurface extends Drawable {
             return;
         }
         boolean bright=style==Style.ACTIVE||style==Style.PLAY;
-        int top=style==Style.ORB?0xff00f4d6:bright?0xff1ddc49:0xff008352;
-        int middle=style==Style.ORB?0xff003c38:bright?0xff00591d:0xff003120;
-        int bottom=bright?0xff00b02d:0xff005731;
+        int top=style==Style.ORB?0xff00d9b0:bright?0xff1ddc49:0xff00a653;
+        int middle=style==Style.ORB?0xff004333:bright?0xff006020:0xff003420;
+        int bottom=bright?0xff00bd32:0xff006632;
         fill=new LinearGradient(0,area.top,0,area.bottom,new int[]{top,middle,0xff00170e,0xff000b07,bottom},
-                new float[]{0,.15f,.40f,.74f,1},Shader.TileMode.CLAMP);
-        edge=new LinearGradient(0,0,w,h,new int[]{0xff54ff64,0xffbefffd,0xff00c66c,0xff04ff64,0xff93ffe6},
+                new float[]{0,.105f,.38f,.82f,1},Shader.TileMode.CLAMP);
+        edge=new LinearGradient(0,0,w,h,new int[]{0xff54ff64,0xff8affdf,0xff00a25b,0xff04ff64,0xff93ffe6},
                 null,Shader.TileMode.CLAMP);
         flare=new RadialGradient(w*.48f,area.bottom,w*.45f,new int[]{0xffeeffff,0xff1dff61,0x000aff67},
                 new float[]{0,.22f,1},Shader.TileMode.CLAMP);
@@ -64,15 +64,15 @@ final class EmeraldSurface extends Drawable {
         int save=c.save();
         c.translate(b.left,b.top);
         float w=b.width(),h=b.height();
-        p.setShader(null);
+        p.setShader(null);p.setAlpha(255);
         p.setStyle(Paint.Style.FILL);
         if(style==Style.BACK||style==Style.HEADER){
             if(style==Style.BACK){p.setShader(fill);c.drawRect(0,0,w,h,p);p.setShader(null);}
             float y=style==Style.BACK?Math.min(132*unit,h*.22f):h*.87f;
             path.reset();
             if(style==Style.BACK){
-                path.moveTo(-w*.1f,y*1.24f);path.cubicTo(w*.21f,y*.23f,w*.24f,y*.36f,w*.65f,y*.35f);
-                path.moveTo(w*.77f,y);path.cubicTo(w*.91f,y*.56f,w*.91f,y*.77f,w*1.07f,y*.27f);
+                path.moveTo(-w*.1f,y*1.56f);path.cubicTo(w*.08f,y*.93f,w*.18f,y*.67f,w*.41f,y*.67f);
+                path.moveTo(w*.94f,y*1.27f);path.cubicTo(w*.98f,y*1.1f,w*.96f,y*1.03f,w*1.10f,y*.66f);
             }else{
                 path.moveTo(0,y*.47f);path.cubicTo(w*.06f,y*1.24f,w*.93f,y*1.14f,w,y*.49f);
             }
@@ -88,6 +88,7 @@ final class EmeraldSurface extends Drawable {
                 p.setColor(0x2807ff5e);p.setStrokeWidth(unit*i*2f);
                 c.drawRoundRect(area,radius,radius,p);
             }
+            p.setAlpha(255);
             p.setStyle(Paint.Style.FILL);p.setShader(fill);
             c.drawRoundRect(area,radius,radius,p);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(unit*(style==Style.PLAY?1.8f:.9f));

@@ -126,6 +126,12 @@ final class BluetoothOutputs {
                 if(!bluetooth(d.getType()))continue;
                 if(current.isEmpty()&&d.getProductName()!=null)name=d.getProductName().toString();
                 status="Saída Bluetooth";
+                for(AudioDeviceInfo connected:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
+                    if(connected.getId()==d.getId()&&connected.getType()==d.getType()){
+                        status="Conectado";
+                        break;
+                    }
+                }
                 detail=d.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_A2DP?"A2DP":"LE Audio";
                 break;
             }

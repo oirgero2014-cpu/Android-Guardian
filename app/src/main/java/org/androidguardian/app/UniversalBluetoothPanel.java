@@ -179,8 +179,9 @@ final class UniversalBluetoothPanel extends ScrollView {
         LinearLayout panel=card(true);
         LinearLayout title=box(panel,false);
         for(int i=0;i<2;i++){
-            TextView wave=label(null,"ı▮ı▏ı▮ı",14,true);wave.setTextColor(0xff4fff7e);
+            TextView wave=label(null,"╶╴ı┃ı╶╴",13,true);wave.setTextColor(0xff4fff7e);
             title.addView(wave,weight(1,-2));
+            if(narrow)wave.setText("");
             if(i==0)title.addView(label(null,"Controle de Reprodução",narrow?14:16,true),-2,-2);
         }
         LinearLayout row=box(panel,false);
@@ -197,7 +198,7 @@ final class UniversalBluetoothPanel extends ScrollView {
     }
     private void playKey(LinearLayout parent,Drawable glyph,String label,Runnable action,boolean play){
         ImageButton b=icon(glyph,label,action);
-        b.setBackground(glass(play?PLAY:ORB));int pad=dp(play?12:13);
+        b.setBackground(glass(play?PLAY:TRANSPORT));int pad=dp(play?12:13);
         b.setPadding(pad,pad,pad,pad);parent.addView(b,weight(play?1.23f:1,dp(play?62:49)));
     }
     private TextView addFader(LinearLayout parent,VerticalVolumeBar slider,String label,EmeraldSurface.Style symbol){
@@ -224,7 +225,7 @@ final class UniversalBluetoothPanel extends ScrollView {
         quieter=key(actions,"−  Diminuir",()->step(-1));quieter.setContentDescription("Diminuir volume");
         mute=key(actions,"Mudo",this::mute);
         Drawable silent=new EmeraldSurface(owner,MUTE);silent.setBounds(0,0,dp(24),dp(24));
-        mute.setCompoundDrawables(silent,null,null,null);mute.setPadding(dp(12),0,dp(12),0);
+        mute.setCompoundDrawables(silent,null,null,null);mute.setPadding(dp(24),0,dp(24),0);
     }
     private void categories(){
         LinearLayout row=card(false);
@@ -243,6 +244,13 @@ final class UniversalBluetoothPanel extends ScrollView {
     }
     void output(int selected,String name,String status,String description,boolean automatic){
         set(device,name);set(connection,status);set(route,description);
+        boolean connected=status.equals("Conectado");
+        if(connection.isActivated()!=connected){
+            connection.setActivated(connected);
+            connection.setBackground(connected?new EmeraldSurface(owner,ACTIVE):null);
+            connection.setGravity(connected?Gravity.CENTER:Gravity.START);
+            connection.setTextColor(connected?WHITE:MINT);
+        }
         if(lastProfile!=selected){
             for(int i=0;i<4;i++){
                 profiles[i].setSelected(i==selected);

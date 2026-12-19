@@ -44,6 +44,7 @@ def test():
     device.wait_fixture()
     device.enter()
     tap("Volume opcional")
+    lookup(ui(), ("Controle Bluetooth",))
     picture("nx-universal")
     assert not device.service() and "PLAY command" not in device.player()
     for profile in ("Multimídia","Rádio automotivo","Som residencial","Caixa Bluetooth"):
@@ -86,7 +87,11 @@ def test():
     for label, option, command in [("Aleatório","Embaralhar fila","MODE fixture_shuffle"),
                                    ("Repetir","Repetir faixa","MODE fixture_repeat")]:
         tap(label)
-        tap(option)
+        # AlertDialog delegates clicks on the text row to its parent ListView.
+        row = lookup(ui(),(option,))
+        l,t,r,b = map(int,re.findall(r"\d+",row["bounds"]))
+        assert row["enabled"]=="true",row
+        shell("input","tap",(l+r)//2,(t+b)//2)
         delivered(command)
     print("PASS: separate player received play, previous, next, shuffle and repeat commands")
     slide(EXTRA,.29)

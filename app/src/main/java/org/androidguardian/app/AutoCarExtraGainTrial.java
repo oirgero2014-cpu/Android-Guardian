@@ -2,6 +2,7 @@ package org.androidguardian.app;
 
 import android.media.AudioManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioPlaybackConfiguration;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.DynamicsProcessing;
@@ -116,6 +117,17 @@ final class AutoCarExtraGainTrial {
     }
 
     private BoosterStage stage;
+    private final AudioAttributes music=new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+    private final HashSet<Integer> outputIds=new HashSet<>();
+
+    // Dropping a car connection can leave a player running on the handset or headphones.
+    // Never carry a user's amplification consent across a detected route change.
+    private HashSet<Integer> outputs(AudioManager audio) {
+        HashSet<Integer> ids=new HashSet<>();
+        for(AudioDeviceInfo device:audio.getAudioDevicesForAttributes(music))ids.add(device.getId());
+        return ids;
+    }
     private boolean global, limited, stereo;
     boolean active() { return stage != null; }
     boolean globalMix() { return active() && global; }
@@ -194,6 +206,8 @@ final class AutoCarExtraGainTrial {
         for (int id : sessions)
             if (id <= 0 || !ids.add(id)) throw new IllegalStateException("Invalid session");
         if (!guard.allows(sessions.length == 0)) throw new IllegalStateException("Recorder needs a media session");
+        outputIds.clear();
+        outputIds.addAll(outputs(audio));
         global = sessions.length == 0;
         if (global) {
             attach(new int[]{0}, false);
@@ -211,6 +225,7 @@ final class AutoCarExtraGainTrial {
 
     boolean valid(AudioManager audio) {
         if (!active() || !guard.allows(global) || !allowed(audio)) return false;
+        if(!outputIds.equals(outputs(audio)))return false;
         stage.check();
         return true;
     }
@@ -227,6 +242,7 @@ final class AutoCarExtraGainTrial {
     void close() {
         if (stage != null) stage.close();
         stage = null;
+        outputIds.clear();
         global = limited = stereo = false;
     }
 }

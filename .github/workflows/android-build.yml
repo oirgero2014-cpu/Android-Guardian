@@ -121,7 +121,7 @@ jobs:
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | avdmanager create avd --force -n car -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/car.avd"
           test -f "$ANDROID_AVD_HOME/car.avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/car.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/car.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/car.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/car.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -w car
       - name: Launch emulator and exercise the signed build
         run: |
@@ -131,7 +131,7 @@ jobs:
             sudo chmod g+rw /dev/kvm
           fi
           graphics=(-gpu swiftshader_indirect)
-          if [[ "${{ matrix.mode }}" == external ]]; then
+          if [[ "${{ matrix.mode }}" == external || "${{ matrix.mode }}" == android13 ]]; then
             graphics=(-gpu swiftshader -feature -Vulkan)
           fi
           "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio "${graphics[@]}" -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
