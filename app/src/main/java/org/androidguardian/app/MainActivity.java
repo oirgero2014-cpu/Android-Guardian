@@ -1063,20 +1063,20 @@ public class MainActivity extends Activity {
    displayedShizukuState=null;updateShizukuStatus();
  }
  private void renderNxHome(LinearLayout l){
-   ImageView hero=new ImageView(this);hero.setImageResource(R.drawable.nx_shield_a);
+   ImageView hero=new ImageView(this);hero.setImageResource(R.drawable.guardian_blue_shield);
    hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
    hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
    l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
    label(l,text("Central de proteção e desempenho","Protection and performance center","Centro de protección y rendimiento"),24,FG,true,Gravity.CENTER);
    label(l,text("Monitoramento de acessibilidade","Accessibility monitoring","Monitoreo de accesibilidad"),16,SUB,false,Gravity.CENTER);
    boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
-   nxFeature(l,NxGlass.accessArt(nxTheme),narrow?66:81,narrow?64:79,
+   nxFeature(l,NxGlass.accessArt(0),narrow?66:81,narrow?64:79,
        text("Acessibilidade","Accessibility","Accesibilidad"),text("Monitorar aplicativos","Monitor apps","Monitorear aplicaciones"),this::showAccessibilityCatalog);
    homeStatus=label(l,"",12,SUB,false,Gravity.CENTER);
    homeStatus.setMinHeight(dp(48));homeStatus.setGravity(Gravity.CENTER);homeStatus.setFocusable(true);
    homeStatus.setBackground(NxGlass.button(this,nxTheme,12));homeStatus.setOnClickListener(v->navigate(GuardianNavigation.Screen.WATCH));
    homeStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-   nxFeature(l,NxGlass.carArt(nxTheme),narrow?88:122,narrow?43:60,"AutoCAR 3D","Volume Booster",this::openAutoCar);
+   nxFeature(l,NxGlass.carArt(0),narrow?88:122,narrow?43:60,"AutoCAR 3D","Volume Booster",this::openAutoCar);
    bluetoothShortcut(l);
    renderNxConnections(l);updateMonitorUi();updateShizukuStatus();
  }
