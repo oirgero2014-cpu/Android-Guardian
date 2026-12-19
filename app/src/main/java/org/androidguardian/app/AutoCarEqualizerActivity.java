@@ -148,6 +148,7 @@ public class AutoCarEqualizerActivity extends Activity {
     protected final void addSoundOptions(LinearLayout body){
         cabin=new AutoCarCabin(this);
         body.addView(cabin,-1,-2);
+        body.addView(new UniversalBluetoothPanel(this),-1,-2);
         LinearLayout bassPanel=panel(body);
         BassGlass.card(bassPanel,true);
         text(bassPanel,"Graves extras",19,true);
