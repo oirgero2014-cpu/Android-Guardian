@@ -66,6 +66,22 @@ def test_home():
     print("PASS: both Esmeralda artworks persist after process restart without capture")
 
 
+def check_launcher():
+    # Check what the OS displays for the installed package, independently of the home banner.
+    label = "Guardian Escudo 0.22.49-dev"
+    device.shell("am", "start", "-W", "-a", "android.settings.APPLICATION_DETAILS_SETTINGS",
+                 "-d", "package:" + device.PKG)
+    time.sleep(2)
+    device.lookup(screen(), (label,))
+    device.picture("nx-app-info")
+    print("PASS: Android Settings identified the installed build", label)
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(3)
+    device.shell("input", "swipe", 450, 1600, 450, 240, 450)
+    time.sleep(2)
+    device.picture("nx-launcher")
+
+
 try:
     test_home()
     for shortcut, target in [
@@ -89,6 +105,8 @@ try:
                 device.lookup(nodes, (control,))
         device.picture("nx-" + shortcut.lower().replace(" ", "-"))
         print("PASS: 360dp shortcut", shortcut, "opened", target, "without starting capture")
+    if legacy:
+        check_launcher()
 except Exception:
     device.picture("nx-phone-error")
     raise
