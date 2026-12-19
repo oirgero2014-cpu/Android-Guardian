@@ -6,6 +6,10 @@ pkg=org.androidguardian.app.nx49volume
 adb shell pm path "$pkg" | grep '^package:'
 adb shell settings put system screen_off_timeout 900000
 case "$1" in
+  android13)
+    [[ "$(adb shell getprop ro.build.version.sdk)" == 33 ]]
+    python3 -u tools/nx_phone_test.py
+    ;;
   bluetooth)
     adb shell wm density 300
     adb shell wm size 900x3500

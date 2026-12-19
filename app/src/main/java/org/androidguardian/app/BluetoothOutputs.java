@@ -70,12 +70,31 @@ final class BluetoothOutputs {
         return type==AudioDeviceInfo.TYPE_BLUETOOTH_A2DP||type==AudioDeviceInfo.TYPE_BLE_SPEAKER
             ||type==AudioDeviceInfo.TYPE_BLE_HEADSET;
     }
+    private int outputType(MediaRoute2Info route){
+        if(android.os.Build.VERSION.SDK_INT>=35)return route.getType();
+        // On older phones accept only a uniquely matching Android audio output.
+        // A generic "Default" route must never become a saved Bluetooth target.
+        if(!route.isSystemRoute()||audio==null)return 0;
+        int type=0;
+        for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
+            if(d.getProductName()==null||!route.getName().toString().contentEquals(d.getProductName()))continue;
+            if(type!=0||!bluetooth(d.getType()))return 0;
+            type=d.getType();
+        }
+        return type;
+    }
     private List<MediaRoute2Info> available(boolean selected){
         List<MediaRoute2Info> devices=new ArrayList<>();
         if(router!=null)try{
             MediaRouter2.RoutingController control=router.getSystemController();
-            for(MediaRoute2Info r:selected?control.getSelectedRoutes():control.getTransferableRoutes())
-                if(bluetooth(r.getType()))devices.add(r);
+            List<MediaRoute2Info> active=control.getSelectedRoutes();
+            List<MediaRoute2Info> candidates=active;
+            if(!selected)candidates=android.os.Build.VERSION.SDK_INT>=35
+                ?control.getTransferableRoutes():router.getRoutes();
+            for(MediaRoute2Info r:candidates){
+                if(!selected&&match(active,r.getId())!=null)continue;
+                if(bluetooth(outputType(r)))devices.add(r);
+            }
         }catch(RuntimeException ignored){}
         return devices;
     }
@@ -100,7 +119,7 @@ final class BluetoothOutputs {
                 MediaRoute2Info r=current.get(0);
                 name=r.getName().toString();
                 status="Saída Bluetooth";
-                detail=r.getType()==MediaRoute2Info.TYPE_BLUETOOTH_A2DP?"A2DP":"LE Audio";
+                detail=outputType(r)==AudioDeviceInfo.TYPE_BLUETOOTH_A2DP?"A2DP":"LE Audio";
             }else if(speaker)detail="Alto-falante";
             else if(!outputs.isEmpty())detail="Outra saída";
             for(AudioDeviceInfo d:outputs){

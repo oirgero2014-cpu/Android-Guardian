@@ -27,6 +27,9 @@ jobs:
           cache-read-only: ${{ github.ref_name != 'development/guardian-0.22.49-dev' }}
       - run: python3 -m unittest discover -s backend -v
       - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Report Android lint failures
+        if: failure()
+        run: grep -A3 'Error:' app/build/reports/lint-results-debug.txt || true
       - name: Check JUnit results
         run: |
           python3 - <<'PY'
@@ -82,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [normal, original, external, bluetooth, universal]
+        mode: [normal, original, external, bluetooth, universal, android13]
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -106,10 +109,12 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator'
-      - name: Prepare Android 16 emulator
+      - name: Prepare Android emulator
         run: |
           set -euo pipefail
-          image='system-images;android-36;google_apis;x86_64'
+          api=36
+          if [[ "${{ matrix.mode }}" == android13 ]]; then api=33; fi
+          image="system-images;android-$api;google_apis;x86_64"
           sdkmanager --install "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 600 "$RUNNER_TEMP/sdk.log"; exit 1; }
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
