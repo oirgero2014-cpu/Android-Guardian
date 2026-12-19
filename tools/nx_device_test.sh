@@ -15,7 +15,7 @@ case "$1" in
     ;;
   external)
     adb shell wm density 200
-    adb shell wm size 750x4500
+    adb shell wm size 750x3700
     (cd tools/youtube-test && bash fixture.sh)
     adb install "$RUNNER_TEMP/player-dex/player.apk"
     python3 -u tools/booster_device_test.py "$pkg"

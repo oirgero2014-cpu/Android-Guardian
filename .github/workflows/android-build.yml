@@ -24,6 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-read-only: ${{ github.ref_name != 'development/guardian-0.22.49-dev' }}
       - run: python3 -m unittest discover -s backend -v
       - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Check JUnit results
@@ -140,7 +141,10 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install verified/*.apk
-          bash tools/nx_device_test.sh "${{ matrix.mode }}"
+          bash tools/nx_device_test.sh "${{ matrix.mode }}" || {
+            tail -40 "$RUNNER_TEMP/emu.log"
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
