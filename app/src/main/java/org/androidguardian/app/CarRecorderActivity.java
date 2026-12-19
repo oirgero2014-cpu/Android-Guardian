@@ -40,6 +40,7 @@ public final class CarRecorderActivity extends Activity {
     private int theme,accent;
     private TextView status,music,clock,playStatus;
     private Button play,minimize;
+    private SensitivityPanel sensitivity;
     private CheckBox classicFocus;
     private boolean classicFocusChoice;
     private final Runnable poll=new Runnable(){
@@ -134,6 +135,10 @@ public final class CarRecorderActivity extends Activity {
             requested=false;playPending=false;keepRunning=false;ownsStart=false;closing=true;
             stopService(new Intent(this,CarMicService.class));finish();
         });
+        sensitivity=new SensitivityPanel(this);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=dp(12);
+        body.addView(sensitivity,lp);
         setContentView(scroll);refresh();
     }
     private void requestPlay(){
@@ -195,6 +200,7 @@ public final class CarRecorderActivity extends Activity {
     }
     private void refresh(){
         if(status==null||closing)return;
+        sensitivity.refresh();
         boolean running=CarMicService.running,ready=CarMicService.ready&&running;
         String elapsed=RecorderPresentationPolicy.clock(SystemClock.elapsedRealtime(),CarMicService.sessionStartedElapsedMs,running);
         if(!elapsed.contentEquals(clock.getText()))clock.setText(elapsed);

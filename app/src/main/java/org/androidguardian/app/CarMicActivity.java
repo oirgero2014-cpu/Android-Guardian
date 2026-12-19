@@ -26,6 +26,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private String micUiMessage;
     private CheckBox backgroundMic;
     private TextView micStatus;
+    private SensitivityPanel sensitivity;
     private Button viewRecorder;
     private static final int REQUEST_MIC=183;
     private final AutoCarPlayPolicy recorderPlay=new AutoCarPlayPolicy();
@@ -127,6 +128,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         }
         armed=state!=null&&state.getBoolean("micArmed");
         addMediaControls(body);
+        sensitivity=new SensitivityPanel(this);
+        LinearLayout.LayoutParams meterParams=new LinearLayout.LayoutParams(-1,-2);
+        meterParams.topMargin=dp(12);
+        body.addView(sensitivity,meterParams);
         if(state!=null&&!CarMicService.running)originalFocus.setChecked(state.getBoolean("originalFocus"));
         addSoundOptions(body);
         addAutoCarThemePicker(body,scroll);
@@ -1192,6 +1197,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private void refreshMicUi(){
         if(backgroundMic==null||micStatus==null)return;
         advancePlay();
+        if(sensitivity!=null)sensitivity.refresh();
         boolean running=CarMicService.running;
         if(!running)stoppingMic=false;
         if(running){

@@ -22,6 +22,12 @@ public final class CarMicService extends Service {
     static volatile long sessionTicket;
     static volatile boolean originalFocusSelected;
     static volatile boolean running, ready, waiting;
+    private static volatile MicLevel meter;
+    static MicLevel.Reading inputLevel(){
+        MicLevel current=meter;
+        return current!=null && running && ready && !waiting
+            ? current.current(SystemClock.elapsedRealtime()) : null;
+    }
     // Monotonic session clock; never stored in a recording or persistent file.
     static volatile long sessionStartedElapsedMs=-1;
     // Both focus trials are opt-in. The ordinary microphone path leaves focus with the player.
@@ -159,7 +165,9 @@ public final class CarMicService extends Service {
             android.util.Log.i(TRACE,"start original="+originalFocusSelected+" brief="+classicFocusSelected);
             watchCarDisconnect();
             if(originalFocusSelected)requestOriginalFocus(capture,audio);
-            new Thread(() -> capture(capture, audio, nm), "GuardianBackgroundMic").start();
+            MicLevel levels = new MicLevel();
+            meter = levels;
+            new Thread(() -> capture(capture, audio, nm, levels), "GuardianBackgroundMic").start();
         } catch (RuntimeException e) {
             finishCapture("Não foi possível iniciar o gravador em segundo plano.");
         }
@@ -318,18 +326,20 @@ public final class CarMicService extends Service {
         else if(!ready)state="Testando foco de áudio clássico…";
         else state=focusResult.isEmpty()?message:message+" · "+focusResult;
     }
-    private void capture(AutoCarMicPolicy capture, AudioManager audio, NotificationManager nm) {
+    private AudioRecord openPreferredMic(AutoCarMicPolicy capture, AudioManager audio) {
+        try {
+            return openMic(AudioFormat.CHANNEL_IN_STEREO, capture, audio);
+        } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException unsupported) {
+            return openMic(AudioFormat.CHANNEL_IN_MONO, capture, audio);
+        }
+    }
+    private void capture(AutoCarMicPolicy capture, AudioManager audio, NotificationManager nm, MicLevel levels) {
         AudioRecord recorder = null;
         short[] buffer = new short[1920];
         String reason = STOPPED;
         try {
             if (session != capture) return;
-            try {
-                recorder = openMic(AudioFormat.CHANNEL_IN_STEREO, capture, audio);
-            } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException unsupported) {
-                if (session != capture) return;
-                recorder = openMic(AudioFormat.CHANNEL_IN_MONO, capture, audio);
-            }
+            recorder = openPreferredMic(capture, audio);
             long nextCheck = 0, lastRead = SystemClock.elapsedRealtime();
             long began=lastRead, lastSample=began, nextTrace=began+1000, samples=0, maxGap=0;
             AutoCarMicPolicy.State previous = null;
@@ -343,7 +353,7 @@ public final class CarMicService extends Service {
                     if (result == AutoCarMicPolicy.State.TIMED_OUT) { reason = TIMEOUT; break; }
                     if (result != previous) {
                         boolean wait = result == AutoCarMicPolicy.State.WAITING;
-                        if(wait)reportedFrame=false;
+                        if(wait){reportedFrame=false;levels.reset();}
                         report(capture, !wait, wait, wait?
                                 "Aguardando liberação do microfone pelo Android…":
                                 "Gravador ativado · áudio não armazenado");
@@ -355,6 +365,8 @@ public final class CarMicService extends Service {
                 // No output stream, no file, no upload.
                 // The only PCM buffer is erased immediately after every non-blocking read.
                 int n = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_NON_BLOCKING);
+                if(n>0 && previous==AutoCarMicPolicy.State.ACTIVE && session==capture)
+                    levels.accept(buffer,n,now,recorder.getChannelCount(),recorder.getSampleRate());
                 Arrays.fill(buffer, (short) 0);
                 if(n>0){
                     samples+=n;
@@ -389,11 +401,12 @@ public final class CarMicService extends Service {
                 }
                 android.util.Log.i(TRACE,"reopening dead recorder");
                 report(capture, false, true, "Restabelecendo a captura de áudio…");
+                levels.reset();
                 recorder.release(); recorder = null;
                 SystemClock.sleep(250);
                 if (session != capture) break;
                 if (!allowed(audio) || !notificationsEnabled(nm)) { reason = BLOCKED; break; }
-                recorder = openMic(AudioFormat.CHANNEL_IN_MONO, capture, audio);
+                recorder = openPreferredMic(capture, audio);
                 nextCheck = 0; previous = null; reportedFrame=false; lastRead=SystemClock.elapsedRealtime();
             }
         } catch (SecurityException blocked) {
@@ -413,6 +426,7 @@ public final class CarMicService extends Service {
         if(session!=null)android.util.Log.i(TRACE,"stop elapsedMs="+
             (SystemClock.elapsedRealtime()-sessionStartedElapsedMs)+" reason="+message);
         session = null;
+        meter = null;
         releaseFocus();
         sessionTicket=0L;originalFocusSelected=false;
         classicFocusSelected=captureConfirmed=firstFrame=focusStarted=focusDone=focusFinishing=false;
