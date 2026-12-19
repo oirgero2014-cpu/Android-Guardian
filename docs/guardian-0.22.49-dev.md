@@ -1,6 +1,12 @@
 # Guardian 0.22.49-dev · código 110
 
-A ramificação de teste parte de `d4269f9` da 47. O fluxo **Android development build** gera o APK de depuração `org.androidguardian.app.nx49volume`, verifica a assinatura, lê o manifesto compilado e grava a soma SHA-256. Os provedores usam o identificador da instalação de teste. O APK não herda permissões ou dados de outras versões.
+A ramificação de teste parte de `d4269f9` da 47. O fluxo **Android development build** gera o APK de depuração `org.androidguardian.app.nx49escudo`, verifica a assinatura, lê o manifesto compilado e grava a soma SHA-256. Os provedores usam o identificador da instalação de teste. O APK não herda permissões ou dados de outras versões.
+
+## Escudo na tela inicial
+
+O painel Esmeralda NX abre com o escudo verde e a letra A, recriado a partir da referência enviada. Toque na imagem ou entre em **Aparência** para alternar entre **Escudo A** e **Raio**. As duas imagens usam a mesma paleta Esmeralda. A escolha é local e a arte dos outros temas permanece disponível.
+
+O pacote de teste **Guardian Escudo** é separado da 48 e do teste Guardian Volume. O instalador deve oferecer uma nova instalação.
 
 ## Referências e limites
 

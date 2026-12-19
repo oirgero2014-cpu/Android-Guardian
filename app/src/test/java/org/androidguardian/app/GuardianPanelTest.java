@@ -33,6 +33,21 @@ public class GuardianPanelTest {
         assertEquals(6,GuardianPanel.upgrade(2));
         for(int i=5;i<=7;i++)assertEquals(i,GuardianPanel.upgrade(i));
     }
+    @Test public void shieldAndLightningKeepEveryPaletteAndSelection(){
+        int[] expected={5,5,6,7,0,1,2,3,4};
+        for(int row=0;row<expected.length;row++){
+            assertEquals(expected[row],GuardianPanel.homePreference(row));
+            for(boolean shield:new boolean[]{false,true}){
+                int matches=0;
+                for(int i=0;i<expected.length;i++){
+                    if(GuardianPanel.homeSelected(i,expected[row],shield))matches++;
+                }
+                assertEquals(1,matches);
+            }
+        }
+        assertTrue(GuardianPanel.homeSelected(0,GuardianPanel.upgrade(-1),true));
+        assertTrue(GuardianPanel.homeSelected(1,GuardianPanel.FIRST,false));
+    }
     @Test public void liquidChoicesComeFirst(){
         int[] expected={5,6,7,0,1,2,3,4};
         for(int i=0;i<expected.length;i++)assertEquals(expected[i],GuardianPanel.choice(i));

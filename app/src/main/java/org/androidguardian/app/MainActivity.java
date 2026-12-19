@@ -858,17 +858,24 @@ public class MainActivity extends Activity {
  private void chooseAppearance(){
    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
        text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black",GuardianPanel.NAMES[0],GuardianPanel.NAMES[1],GuardianPanel.NAMES[2]};
-   int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",GuardianPanel.FIRST);
-   String[] ordered=new String[choices.length];
+   android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
+   int current=prefs.getInt("appearance",GuardianPanel.FIRST);
+   boolean shield=prefs.getBoolean(GuardianPanel.SHIELD_KEY,true);
+   String[] ordered=new String[choices.length+1];
    int selected=0;
    for(int i=0;i<ordered.length;i++){
-     int id=GuardianPanel.choice(i);
+     int id=GuardianPanel.homePreference(i);
      ordered[i]=choices[id];
-     if(id==current)selected=i;
+     if(id==GuardianPanel.FIRST)ordered[i]+=" · "+(i==0
+         ?text("Escudo A","A shield","Escudo A"):text("Raio","Lightning","Rayo"));
+     if(GuardianPanel.homeSelected(i,current,shield))selected=i;
    }
    new AlertDialog.Builder(this).setTitle(text("Aparência da tela principal","Main screen appearance","Apariencia de la pantalla principal"))
        .setSingleChoiceItems(ordered,selected,(d,n)->{
-         getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putInt("appearance",GuardianPanel.choice(n)).apply();
+         int id=GuardianPanel.homePreference(n);
+         android.content.SharedPreferences.Editor update=prefs.edit().putInt("appearance",id);
+         if(id==GuardianPanel.FIRST)update.putBoolean(GuardianPanel.SHIELD_KEY,n==0);
+         update.apply();
          d.dismiss();recreate();
        }).setNegativeButton(text("Cancelar","Cancel","Cancelar"),null).show();
  }
@@ -1064,9 +1071,16 @@ public class MainActivity extends Activity {
    displayedShizukuState=null;updateShizukuStatus();
  }
  private void renderNxHome(LinearLayout l){
-   ImageView hero=new ImageView(this);hero.setImageResource(NxGlass.heroArt(nxTheme));
+   boolean shield=nxTheme==0&&getSharedPreferences("guardian_ui",MODE_PRIVATE)
+       .getBoolean(GuardianPanel.SHIELD_KEY,true);
+   ImageView hero=new ImageView(this);
+   hero.setImageResource(shield?R.drawable.nx_shield_a:NxGlass.heroArt(nxTheme));
    hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
-   hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   String artwork=shield?text("Escudo A","A shield","Escudo A"):text("Raio","Lightning","Rayo");
+   hero.setContentDescription(artwork+" · "+GuardianPanel.NAMES[nxTheme]+" · "+
+       text("Escolher aparência","Choose appearance","Elegir apariencia"));
+   hero.setFocusable(true);
+   hero.setOnClickListener(v->chooseAppearance());
    l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
    label(l,text("Central de proteção","Protection center","Centro de protección"),28,FG,true,Gravity.CENTER);
    label(l,text("Monitoramento de acessibilidade","Accessibility monitoring","Monitoreo de accesibilidad"),16,SUB,false,Gravity.CENTER);

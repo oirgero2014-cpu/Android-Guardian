@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Only run inside a disposable Android AVD. No physical device is targeted.
 set -euo pipefail
-pkg=org.androidguardian.app.nx49volume
+pkg=org.androidguardian.app.nx49escudo
 [[ "$(adb shell getprop ro.boot.qemu)" == 1 || "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
+if [[ "$1" == external ]] && adb shell pm path org.androidguardian.app.nx49volume | grep -q '^package:'; then
+    pkg=org.androidguardian.app.nx49volume
+fi
 adb shell pm path "$pkg" | grep '^package:'
 adb shell settings put system screen_off_timeout 900000
 case "$1" in

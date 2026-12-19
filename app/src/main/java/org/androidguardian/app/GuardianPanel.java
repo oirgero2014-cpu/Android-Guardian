@@ -26,6 +26,15 @@ final class GuardianPanel {
     static int choice(int row){
         return row<NAMES.length?preference(row):row-NAMES.length;
     }
+    // Two distinct home artworks share the existing Esmeralda palette and preference ID.
+    // Watch, Bluetooth and all the other theme lists keep their original numbering.
+    static final String SHIELD_KEY="home_shield_a";
+    static int homePreference(int row){
+        return row==0?FIRST:choice(row-1);
+    }
+    static boolean homeSelected(int row,int preference,boolean shield){
+        return homePreference(row)==preference && (preference!=FIRST || (row==0)==shield);
+    }
     static int base(int theme){return new int[]{0xff001810,0xff03172e,0xff160c30}[theme];}
     static int accent(int theme){return new int[]{0xff53fbb1,0xff52d8ff,0xffe0a0ff}[theme];}
     private GuardianPanel(){}

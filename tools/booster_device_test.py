@@ -9,8 +9,8 @@ import playback as device
 from playback import ui, tap, lookup, picture, shell
 
 device.PKG = sys.argv[1] if len(sys.argv)>1 else "org.androidguardian.app.autocar107r2"
-assert device.PKG in ("org.androidguardian.app.autocar107r2","org.androidguardian.app.nx49volume")
-NX = device.PKG.endswith("nx49volume")
+assert device.PKG in ("org.androidguardian.app.autocar107r2","org.androidguardian.app.nx49volume","org.androidguardian.app.nx49escudo")
+NX = device.PKG.endswith(("nx49volume","nx49escudo"))
 EXTRA="Ganho adicional de áudio"
 NORMAL="Volume de mídia do telefone"
 UP="Aumentar ganho extra"

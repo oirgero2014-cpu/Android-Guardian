@@ -52,12 +52,12 @@ def idle(nodes):
 def test():
     assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
     package=sys.argv[1] if len(sys.argv)>1 else shell("pm","list","packages","org.androidguardian.app.autocar").split("package:")[-1]
-    assert re.fullmatch(r"org\.androidguardian\.app\.(autocar\d+r2|nx49volume)",package)
+    assert re.fullmatch(r"org\.androidguardian\.app\.(autocar\d+r2|nx49escudo)",package)
     shell("am","start","-W","-n",package+"/org.androidguardian.app.MainActivity")
     time.sleep(2)
     tap(find(ui(),"Universal Bluetooth","Bluetooth Universal","Bluetooth center","Central Bluetooth"))
     before=ui()
-    if package.endswith("nx49volume"):
+    if package.endswith("nx49escudo"):
         find(before,"Controle Bluetooth")
         find(before,"Volume vertical de mídia")
         find(before,"Extra vertical de áudio")

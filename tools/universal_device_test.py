@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent / "youtube-test"))
 import playback as device
 from playback import ui, tap, shell, picture, lookup
 
-device.PKG = "org.androidguardian.app.nx49volume"
+device.PKG = "org.androidguardian.app.nx49escudo"
 assert "1" in (shell("getprop", "ro.kernel.qemu"),shell("getprop", "ro.boot.qemu"))
 NORMAL = "Volume vertical de mídia"
 EXTRA = "Extra vertical de áudio"

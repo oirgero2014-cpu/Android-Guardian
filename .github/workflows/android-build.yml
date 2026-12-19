@@ -60,20 +60,20 @@ jobs:
           version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           test -n "$version"
           if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.49-dev ]]; then
-            grep -F "package: name='org.androidguardian.app.nx49volume' versionCode='110' versionName='0.22.49-dev'" <<< "$badging"
-            apk=Android-Guardian-0.22.49-dev-110-Volume.apk
+            grep -F "package: name='org.androidguardian.app.nx49escudo' versionCode='110' versionName='0.22.49-dev'" <<< "$badging"
+            apk=Android-Guardian-0.22.49-dev-110-Escudo.apk
             cp app/build/outputs/apk/debug/app-debug.apk "$apk"
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
             sha256sum "$apk" | tee "$apk.sha256"
           fi
-          grep -Fx "application-label:'Guardian Volume $version'" <<< "$badging"
+          grep -Fx "application-label:'Guardian Escudo $version'" <<< "$badging"
           grep '^package:' <<< "$badging"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: github.ref_name == 'development/guardian-0.22.49-dev'
         with:
-          name: Android-Guardian-0.22.49-dev-110-Volume
-          path: Android-Guardian-0.22.49-dev-110-Volume.apk*
+          name: Android-Guardian-0.22.49-dev-110-Escudo
+          path: Android-Guardian-0.22.49-dev-110-Escudo.apk*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: github.ref_name == 'development/guardian-0.22.49-dev'
@@ -110,7 +110,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Android-Guardian-0.22.49-dev-110-Volume
+          # Archived Guardian Volume APKs remain eligible for external player retests.
+          pattern: 'Android-Guardian-0.22.49-dev-110-{Escudo,Volume}'
+          merge-multiple: true
           path: verified
           github-token: ${{ github.token }}
           run-id: ${{ inputs.external_run_id || github.run_id }}
