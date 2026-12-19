@@ -1,7 +1,7 @@
 name: Android development build
 on:
   push:
-    branches: [main, 'development/guardian-ui-v2', 'development/guardian-v021-localization', 'development/guardian-0.22.47-watch']
+    branches: [main, 'development/guardian-ui-v2', 'development/guardian-v021-localization', 'development/guardian-0.22.47-watch', 'development/guardian-0.22.49-dev']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -24,7 +24,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - run: python3 -m unittest discover -s backend -v
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Check JUnit results
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml')]
+          totals = {k: sum(int(s.get(k,0)) for s in suites) for k in ('tests','skipped','errors','failures')}
+          print(totals)
+          assert totals['tests'] > totals['skipped'] and not totals['errors'] and not totals['failures']
+          PY
       - name: Verify test APK version and installer label
         id: verify
         shell: bash
@@ -33,10 +44,24 @@ jobs:
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk)
           version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           test -n "$version"
+          if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.49-dev ]]; then
+            grep -F "package: name='org.androidguardian.app.nx49trial' versionCode='110' versionName='0.22.49-dev'" <<< "$badging"
+            apk=Android-Guardian-0.22.49-dev-110.apk
+            cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+            sha256sum "$apk" | tee "$apk.sha256"
+          fi
           grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
           grep '^package:' <<< "$badging"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'development/guardian-0.22.49-dev'
+        with:
+          name: Android-Guardian-0.22.49-dev-110
+          path: Android-Guardian-0.22.49-dev-110.apk*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name != 'development/guardian-0.22.49-dev'
         with:
           name: Android-Guardian-development
           path: app/build/outputs/apk/debug/app-debug.apk

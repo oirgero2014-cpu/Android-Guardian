@@ -77,10 +77,21 @@ def wait_fixture():
     raise AssertionError(player()[-500:])
 
 def assert_playing(expected):
-    time.sleep(2)
-    log=player()
+    # Emulators can dispatch media keys asynchronously. Never press Play again:
+    # wait for the one real command and advancing audio, or fail with diagnostics.
+    deadline=time.monotonic()+8
+    log=""
+    live=[]
+    while time.monotonic()<deadline:
+        log=player()
+        count=log.count("PLAY command")
+        assert count<=expected, "Unexpected duplicate PLAY command: "+log[-800:]
+        if count==expected:
+            live=re.findall(r"state=(\d+) head=(\d+)",log.split("PLAY command")[-1])
+            if len({pos for state,pos in live if state=="3"})>1:
+                break
+        time.sleep(.5)
     assert log.count("PLAY command")==expected, log[-800:]
-    live=re.findall(r"state=(\d+) head=(\d+)",log.split("PLAY command")[-1])
     assert len({pos for state,pos in live if state=="3"})>1,live
     assert not service()
 

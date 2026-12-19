@@ -22,6 +22,8 @@ public class Player extends Activity {
         private MediaSession session;
         private AudioTrack track;
         private AudioFocusRequest request;
+        private boolean destroyed;
+        private int audioAttempts;
         @Override public IBinder onBind(Intent intent) {return null;}
         @Override public void onCreate(){
             super.onCreate();
@@ -34,14 +36,36 @@ public class Player extends Activity {
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
             request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs)
                 .setOnAudioFocusChangeListener(change->{ if(change<0)pause(); },main).build();
+            initializeAudio(attrs);
+        }
+        private void initializeAudio(AudioAttributes attrs){
+            if(destroyed)return;
             short[] signal=new short[48000];
             for(int i=0;i<signal.length;i++)signal[i]=(short)(20*Math.sin(2*Math.PI*440*i/48000.0));
-            track=new AudioTrack.Builder().setAudioAttributes(attrs)
-                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setSampleRate(48000).build())
-                .setBufferSizeInBytes(signal.length*2).setTransferMode(AudioTrack.MODE_STATIC).build();
-            if(track.write(signal,0,signal.length)!=signal.length||track.setLoopPoints(0,signal.length,-1)!=0)
-                throw new IllegalStateException("No loop");
+            AudioTrack candidate=null;
+            try{
+                candidate=new AudioTrack.Builder().setAudioAttributes(attrs)
+                    .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setSampleRate(48000).build())
+                    .setBufferSizeInBytes(signal.length*2).setTransferMode(AudioTrack.MODE_STATIC).build();
+                // A static AudioTrack starts in STATE_NO_STATIC_DATA until
+                // the first successful write; validate it after loading PCM.
+                if(candidate.write(signal,0,signal.length)!=signal.length
+                        ||candidate.getState()!=AudioTrack.STATE_INITIALIZED
+                        ||candidate.setLoopPoints(0,signal.length,-1)!=0)
+                    throw new IllegalStateException("Fixture audio unavailable");
+                track=candidate;
+            }catch(UnsupportedOperationException|IllegalStateException error){
+                if(candidate!=null)candidate.release();
+                if(++audioAttempts>=12){
+                    Log.e(TAG,"Fixture audio unavailable after retries",error);
+                    stopSelf();
+                }else{
+                    Log.w(TAG,"Fixture audio not ready; retry "+audioAttempts);
+                    main.postDelayed(()->initializeAudio(attrs),750);
+                }
+                return;
+            }
             session=new MediaSession(this,"GuardianFixture");
             session.setCallback(new MediaSession.Callback(){
                 @Override public void onPlay(){ Log.i(TAG,"PLAY command"); play(); }
@@ -72,8 +96,12 @@ public class Player extends Activity {
             track.pause();state(PlaybackState.STATE_PAUSED);audio.abandonAudioFocusRequest(request);
         }
         @Override public void onDestroy(){
+            destroyed=true;
             main.removeCallbacksAndMessages(null);
-            pause();track.release();session.release();super.onDestroy();
+            if(track!=null&&session!=null)pause();
+            if(track!=null)track.release();
+            if(session!=null)session.release();
+            super.onDestroy();
         }
     }
 }
