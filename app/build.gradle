@@ -9,7 +9,7 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  buildFeatures { aidl true; buildConfig true; resValues true }
  defaultConfig {
    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 112; versionName '0.22.51-dev' }
+   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 113; versionName '0.22.52-dev' }
  signingConfigs {
   if (stableSigning) {
    guardianTrial {
@@ -23,7 +23,7 @@ android { namespace 'org.androidguardian.app'; compileSdk 36
  buildTypes {
   debug {
    if (stableSigning) signingConfig signingConfigs.guardianTrial
-   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.guardian51')
+   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.guardian52')
    // The installer label uses the same version as the manifest, not a manually updated XML.
    resValue 'string', 'guardian_app_label', "Guardian ${android.defaultConfig.versionName}"
   }
