@@ -1063,7 +1063,7 @@ public class MainActivity extends Activity {
    displayedShizukuState=null;updateShizukuStatus();
  }
  private void renderNxHome(LinearLayout l){
-   ImageView hero=new ImageView(this);hero.setImageResource(NxGlass.heroArt(nxTheme));
+   ImageView hero=new ImageView(this);hero.setImageResource(R.drawable.nx_shield_a);
    hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
    hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
    l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
