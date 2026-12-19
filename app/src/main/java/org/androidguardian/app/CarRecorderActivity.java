@@ -122,10 +122,8 @@ public final class CarRecorderActivity extends Activity {
         classicFocus.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
         classicFocus.setMinHeight(dp(48));classicFocus.setChecked(classicFocusChoice);
         classicFocus.setOnCheckedChangeListener((b,checked)->classicFocusChoice=checked);
-        panel.addView(classicFocus,-1,-2);
-        label(panel,"Este modo devolve o foco antes do Play. Para testar o foco original, use o controle de música do Auto Car.",12,SUB,false);
         play=button(panel,"▶  Play",this::requestPlay);
-        label(panel,"O Play inicia a sessão e, quando o microfone estiver liberado, envia Tocar ao player. Depois você pode minimizar.",13,WHITE,false);
+        label(panel,"O Play inicia o gravador sem enviar comandos ao player. Depois você pode minimizar.",13,WHITE,false);
         minimize=button(panel,"Colocar em segundo plano",()->{
             if(playPending||playConnecting||!RecorderPresentationPolicy.mayMinimize(CarMicService.running,CarMicService.ready)){refresh();return;}
             keepRunning=true;closing=true;finish();
@@ -139,7 +137,7 @@ public final class CarRecorderActivity extends Activity {
     private void requestPlay(){
         if(!resumed||closing||playPending||playConnecting)return;
         playPending=true;
-        playStatus.setText("Aguardando liberação da captura para enviar Play…");
+        playStatus.setText("Aguardando liberação do microfone…");
         if(!CarMicService.running){
             requested=true;ownsStart=true;keepRunning=false;localMessage=null;
             maybeStart();
@@ -187,7 +185,7 @@ public final class CarRecorderActivity extends Activity {
         try{
             ownsStart=true;previousState=CarMicService.state;startUntil=SystemClock.elapsedRealtime()+6000;
             startForegroundService(new Intent(this,CarMicService.class).setAction(CarMicService.ACTION_START)
-                .putExtra(CarMicService.EXTRA_CLASSIC_FOCUS,classicFocusChoice));
+                .putExtra(CarMicService.EXTRA_CLASSIC_FOCUS,false));
         }catch(RuntimeException blocked){
             startUntil=0;localMessage="O Android impediu o início do gravador.";
         }
@@ -206,7 +204,7 @@ public final class CarRecorderActivity extends Activity {
         if(running&&classicFocus.isChecked()!=CarMicService.classicFocusSelected)
             classicFocus.setChecked(CarMicService.classicFocusSelected);
         classicFocus.setEnabled(!running&&!starting&&!playPending&&!playConnecting);
-        if(playPending&&RecorderPresentationPolicy.maySendPlay(true,resumed,hasWindowFocus(),running,ready))dispatchPlay();
+        if(playPending&&RecorderPresentationPolicy.maySendPlay(true,resumed,hasWindowFocus(),running,ready)){playPending=false;playStatus.setText("Gravador ativado");}
         else if(playPending&&!running&&!starting){
             playPending=false;playStatus.setText("Captura não confirmada. Toque em Play para tentar novamente.");
         }

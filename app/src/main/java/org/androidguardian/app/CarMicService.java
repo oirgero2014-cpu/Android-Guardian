@@ -24,6 +24,8 @@ public final class CarMicService extends Service {
     static volatile boolean running, ready, waiting;
     // Monotonic session clock; never stored in a recording or persistent file.
     static volatile long sessionStartedElapsedMs=-1;
+    static volatile boolean paused = false;
+    static volatile long pausedAtElapsedMs = -1;
     // Both focus trials are opt-in. The ordinary microphone path leaves focus with the player.
     static volatile boolean usingFocus,classicFocusSelected;
     private boolean captureConfirmed,firstFrame,focusStarted,focusDone,focusFinishing;
@@ -421,6 +423,8 @@ public final class CarMicService extends Service {
         main.removeCallbacksAndMessages(null);
         running = ready = waiting = usingFocus = false;
         sessionStartedElapsedMs = -1;
+        paused = false;
+        pausedAtElapsedMs = -1;
         state = message;
     }
     private void finishCapture(String message) {
