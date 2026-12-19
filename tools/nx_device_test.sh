@@ -25,9 +25,9 @@ case "$1" in
     python3 -u tools/universal_device_test.py
     ;;
   external)
-    # Keep the entire audio panel in view using the shortcut instead of a tall GPU surface.
-    adb shell wm density 160
-    adb shell wm size 540x2400
+    # Same 540x2400 dp layout, 36% fewer pixels for the software renderer.
+    adb shell wm density 128
+    adb shell wm size 432x1920
     (cd tools/youtube-test && bash fixture.sh)
     adb install "$RUNNER_TEMP/player-dex/player.apk"
     python3 -u tools/booster_device_test.py "$pkg"

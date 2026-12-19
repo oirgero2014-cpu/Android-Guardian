@@ -5,10 +5,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      external_run_id:
+        description: "Optional previous Guardian 110 build run ID for external player verification"
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
   build:
+    if: ${{ !inputs.external_run_id }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.verify.outputs.version }}
@@ -80,12 +86,17 @@ jobs:
 
 
   android-device:
-    if: github.ref_name == 'development/guardian-0.22.49-dev'
+    if: >-
+      !cancelled() && github.ref_name == 'development/guardian-0.22.49-dev' &&
+      (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.external_run_id != ''))
     needs: build
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        mode: [normal, original, external, bluetooth, universal, android13]
+        mode: ${{ fromJSON(inputs.external_run_id && '["external"]' || '["normal","original","external","bluetooth","universal","android13"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -96,7 +107,9 @@ jobs:
         with:
           name: Android-Guardian-0.22.49-dev-110-Volume
           path: verified
-      - run: cd verified && sha256sum -c *.apk.sha256
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.external_run_id || github.run_id }}
+      - run: cd verified && sha256sum -c *.apk.sha256 && sha256sum *.apk
       - uses: actions/download-artifact@v4
         if: matrix.mode == 'normal' || matrix.mode == 'original'
         with:
@@ -131,7 +144,7 @@ jobs:
             sudo chmod g+rw /dev/kvm
           fi
           graphics=(-gpu swiftshader_indirect)
-          if [[ "${{ matrix.mode }}" == external || "${{ matrix.mode }}" == android13 ]]; then
+          if [[ "${{ matrix.mode }}" == android13 ]]; then
             graphics=(-gpu swiftshader -feature -Vulkan)
           fi
           "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio "${graphics[@]}" -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
