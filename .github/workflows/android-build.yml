@@ -46,20 +46,20 @@ jobs:
           version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           test -n "$version"
           if [[ "$GITHUB_REF_NAME" == development/guardian-0.22.49-dev ]]; then
-            grep -F "package: name='org.androidguardian.app.nx49trial' versionCode='110' versionName='0.22.49-dev'" <<< "$badging"
-            apk=Android-Guardian-0.22.49-dev-110.apk
+            grep -F "package: name='org.androidguardian.app.nx49volume' versionCode='110' versionName='0.22.49-dev'" <<< "$badging"
+            apk=Android-Guardian-0.22.49-dev-110-Volume.apk
             cp app/build/outputs/apk/debug/app-debug.apk "$apk"
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
             sha256sum "$apk" | tee "$apk.sha256"
           fi
-          grep -Fx "application-label:'Guardian Teste $version'" <<< "$badging"
+          grep -Fx "application-label:'Guardian Volume $version'" <<< "$badging"
           grep '^package:' <<< "$badging"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: github.ref_name == 'development/guardian-0.22.49-dev'
         with:
-          name: Android-Guardian-0.22.49-dev-110
-          path: Android-Guardian-0.22.49-dev-110.apk*
+          name: Android-Guardian-0.22.49-dev-110-Volume
+          path: Android-Guardian-0.22.49-dev-110-Volume.apk*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: github.ref_name == 'development/guardian-0.22.49-dev'
@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [normal, original, external, bluetooth]
+        mode: [normal, original, external, bluetooth, universal]
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Android-Guardian-0.22.49-dev-110
+          name: Android-Guardian-0.22.49-dev-110-Volume
           path: verified
       - run: cd verified && sha256sum -c *.apk.sha256
       - uses: actions/download-artifact@v4

@@ -68,6 +68,9 @@ public class Player extends Activity {
             }
             session=new MediaSession(this,"GuardianFixture");
             session.setCallback(new MediaSession.Callback(){
+                @Override public void onSkipToNext(){ Log.i(TAG,"NEXT command"); }
+                @Override public void onSkipToPrevious(){ Log.i(TAG,"PREVIOUS command"); }
+                @Override public void onCustomAction(String action, Bundle extras){ Log.i(TAG,"MODE "+action); }
                 @Override public void onPlay(){ Log.i(TAG,"PLAY command"); play(); }
                 @Override public void onPause(){ Log.i(TAG,"PAUSE command"); pause(); }
             },main);
@@ -83,7 +86,10 @@ public class Player extends Activity {
         }
         private void state(int value){
             session.setPlaybackState(new PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PLAY_PAUSE)
+                .setActions(PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PLAY_PAUSE
+                    |PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                .addCustomAction("fixture_shuffle","Embaralhar fila",android.R.drawable.ic_media_play)
+                .addCustomAction("fixture_repeat","Repetir faixa",android.R.drawable.ic_media_play)
                 .setState(value,0,value==PlaybackState.STATE_PLAYING?1f:0f).build());
         }
         private void play(){

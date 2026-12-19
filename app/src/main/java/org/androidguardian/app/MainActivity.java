@@ -923,13 +923,15 @@ public class MainActivity extends Activity {
    b.setOnClickListener(v->run.run());return b;
  }
  private void openAutoCar(){startActivity(new Intent(this,CarMicActivity.class));}
- private void openBluetoothCenter(){startActivity(new Intent(this,BluetoothCenterActivity.class));}
+ private void openBluetoothCenter(){
+   startActivity(new Intent(this,CarMicActivity.class).putExtra(CarMicActivity.OPEN_UNIVERSAL,true));
+ }
  private void bluetoothShortcut(LinearLayout parent){
    Button b=new Button(this);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(20);
    b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMinHeight(dp(glassTheme?96:66));
    b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setCompoundDrawablePadding(dp(12));
    String title=text("Bluetooth Universal","Universal Bluetooth","Bluetooth Universal");
-   String sub=text("Dispositivos e saída de mídia","Devices and media output","Dispositivos y salida de audio");
+   String sub=text("Volume opcional, reprodução e dispositivos","Optional volume, playback and devices","Volumen opcional, reproducción y dispositivos");
    android.text.SpannableString words=new android.text.SpannableString(title+"\n"+sub);
    words.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),0);
    words.setSpan(new android.text.style.RelativeSizeSpan(.70f),title.length()+1,words.length(),0);

@@ -27,6 +27,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private CheckBox backgroundMic;
     private TextView micStatus;
     private SensitivityPanel sensitivity;
+    static final String OPEN_UNIVERSAL="universalBluetooth";
+    private FrameLayout screens;
+    private ScrollView dashboard;
+    private UniversalBluetoothPanel universal;
+    private boolean universalOpen, directUniversal;
+    private final android.window.OnBackInvokedCallback closeUniversal=()->{
+        if(directUniversal)finish();
+        else showDashboard();
+    };
     private Button viewRecorder;
     private static final int REQUEST_MIC=183;
     private final AutoCarPlayPolicy recorderPlay=new AutoCarPlayPolicy();
@@ -87,6 +96,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             refreshMicUi();
             if(android.os.SystemClock.elapsedRealtime()-lastVolumeAt>=2000L&&!draggingVolume)refreshVolume();
             checkExtraGain();
+            if(universalOpen)universal.poll();
             refreshExtraEligibility();
             ui.postDelayed(this,400);
         }
@@ -121,13 +131,14 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         back.setText("‹   Android Guardian");back.setTextColor(GREEN);back.setTextSize(16);
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
         back.setTextColor(0xff91d7ff);
+        dashboardButton(body,"Volume opcional",AudioGlass.MINT,this::showUniversal);
         LinearLayout shortcuts=new LinearLayout(this);
         boolean narrow=getResources().getConfiguration().screenWidthDp<370||getResources().getConfiguration().fontScale>1.16f;
         shortcuts.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         body.addView(shortcuts,-1,-2);
         dashboardButton(shortcuts,"Booster",AudioGlass.MINT,()->jumpTo(scroll,boosterShell));
         dashboardButton(shortcuts,"Sensibilidade",AudioGlass.MINT,()->jumpTo(scroll,sensitivity));
-        dashboardButton(shortcuts,"Bluetooth",AudioGlass.MINT,()->startActivity(new Intent(this,BluetoothCenterActivity.class)));
+        dashboardButton(shortcuts,"Bluetooth",AudioGlass.MINT,this::showUniversal);
         addEqualizer(body,state);
         addVolumeControls(body);
         armed=state!=null&&state.getBoolean("micArmed");
@@ -145,8 +156,54 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addAudioTools(body);
         addUniversalPanel(body);
         addCarCompatibility(body);
-        setContentView(scroll);refreshMicUi();
+        screens=new FrameLayout(this);
+        dashboard=scroll;screens.addView(scroll,-1,-1);
+        setContentView(screens);refreshMicUi();
+        directUniversal=state==null?getIntent().getBooleanExtra(OPEN_UNIVERSAL,false):state.getBoolean("directUniversal");
+        if(state==null?directUniversal:state.getBoolean(OPEN_UNIVERSAL))showUniversal();
         Shizuku.addRequestPermissionResultListener(boosterPermission);
+    }
+    private void showUniversal(){
+        if(universalOpen)return;
+        if(universal==null){
+            universal=new UniversalBluetoothPanel(this);
+            screens.addView(universal,-1,-1);
+        }
+        universalOpen=true;
+        dashboard.setVisibility(View.GONE);universal.setVisibility(View.VISIBLE);
+        universal.scrollTo(0,0);universal.requestApplyInsets();
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,closeUniversal);
+        if(resumed){universal.resumePanel();refreshExtraEligibility();}
+    }
+    void showDashboard(){
+        if(!universalOpen)return;
+        directUniversal=false;universalOpen=false;
+        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(closeUniversal);
+        universal.pausePanel();universal.setVisibility(View.GONE);
+        dashboard.setVisibility(View.VISIBLE);dashboard.requestApplyInsets();refreshVolume();
+    }
+    void setUniversalVolume(int value){
+        setMediaVolume(value,false);universal.readVolume();
+    }
+    void setUniversalExtra(int value){
+        chooseExtraGain(value,false);refreshExtraEligibility();
+    }
+    void toggleUniversalGain(){extraToggle.performClick();}
+    void beforeOutputChange(){
+        if(extraGain.active()||activation.pending())stopExtraGain("Extra zerado por mudança de saída ou mudo.");
+    }
+    void universalTransport(AutoCarMediaKeys.Command command,String label){
+        if(!resumed)return;
+        if(command==AutoCarMediaKeys.Command.PAUSE){
+            cancelPendingPlay();
+            if(extraGain.active()||activation.pending())stopExtraGain("Música pausada. O ganho foi zerado.");
+        }
+        try{
+            AudioManager audio=getSystemService(AudioManager.class);
+            AutoCarMediaKeys.send(command,(action,key)->audio.dispatchMediaKeyEvent(new KeyEvent(action,key)));
+            universal.message(label+"  •  Comando enviado ao Android.");
+        }catch(RuntimeException refused){universal.message("Controle de mídia indisponível.");}
     }
     private void jumpTo(ScrollView scroll,View target){
         android.graphics.Rect bounds=new android.graphics.Rect();
@@ -705,6 +762,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         String action=activation.pending()?"Cancelar ativação":extraGain.active()?"Desativar Booster":"Ativar Booster";
         if(!action.contentEquals(extraToggle.getText()))extraToggle.setText(action);
         updateGainButtons(eligible);
+        if(universalOpen)universal.gain(chosenExtraGain(),Math.max(extraGain.confirmedLeft(),extraGain.confirmedRight()),
+            extraGain.active(),activation.pending(),extraToggle.isEnabled(),
+            eligible?extraStatus.getText().toString():title);
         refreshBoosterDial();
         if(cabin!=null)cabin.showBooster(extraGain.active(),extraGain.stereo(),gainPlan.requested(0),gainPlan.requested(1),extraToggle.isEnabled(),activation.pending(),
             activation.pending()||extraGain.active()||eligible?extraStatus.getText():title);
@@ -1091,7 +1151,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             .setNegativeButton("Cancelar",null).create();
         youtubeChoice.show();
     }
-    private void openMediaSettings(){
+    void openMediaSettings(){
         if(!resumed||isFinishing()||isDestroyed())return;
         Intent detail=new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
@@ -1260,6 +1320,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     }
     @Override protected void onResume(){
         super.onResume();resumed=true;openingRecorder=false;refreshMicUi();
+        if(universalOpen)universal.resumePanel();
         if(returningFromMediaSettings){
             returningFromMediaSettings=false;
             mediaStatus.setText(MediaSessionAccess.enabled(this)
@@ -1269,17 +1330,21 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         refreshPlayerShortcuts();refreshVolume();ui.removeCallbacks(refresh);refresh.run();
     }
     @Override protected void onSaveInstanceState(Bundle out){
+        out.putBoolean(OPEN_UNIVERSAL,universalOpen);
+        out.putBoolean("directUniversal",directUniversal);
         out.putBoolean("micArmed",armed&&!CarMicService.running);
         out.putBoolean("originalFocus",originalFocus.isChecked());
         if(lastOpenedPlayer!=null)out.putString("lastOpenedPlayer",lastOpenedPlayer.pkg);
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
+        if(universalOpen)getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(closeUniversal);
         Shizuku.removeRequestPermissionResultListener(boosterPermission);
         super.onDestroy();
     }
     @Override protected void onPause(){
         resumed=false;
+        if(universalOpen)universal.pausePanel();
         if(boostConfirmation!=null){boostConfirmation.dismiss();boostConfirmation=null;}
         if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
         if(!permissionPending)cancelPendingPlay();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Only run inside a disposable Android 16 AVD. No physical device is targeted.
 set -euo pipefail
-pkg=org.androidguardian.app.nx49trial
+pkg=org.androidguardian.app.nx49volume
 [[ "$(adb shell getprop ro.boot.qemu)" == 1 || "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
 adb shell pm path "$pkg" | grep '^package:'
 adb shell settings put system screen_off_timeout 900000
@@ -12,6 +12,13 @@ case "$1" in
     adb shell svc bluetooth enable
     python3 -u tools/bluetooth_device_test.py "$pkg"
     python3 -u tools/nx_phone_test.py
+    ;;
+  universal)
+    adb shell wm density 400
+    adb shell wm size 900x1950
+    (cd tools/youtube-test && bash fixture.sh)
+    adb install "$RUNNER_TEMP/player-dex/player.apk"
+    python3 -u tools/universal_device_test.py
     ;;
   external)
     # Keep the entire audio panel in view using the shortcut instead of a tall GPU surface.

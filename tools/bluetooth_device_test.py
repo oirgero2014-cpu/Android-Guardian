@@ -52,12 +52,18 @@ def idle(nodes):
 def test():
     assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
     package=sys.argv[1] if len(sys.argv)>1 else shell("pm","list","packages","org.androidguardian.app.autocar").split("package:")[-1]
-    assert re.fullmatch(r"org\.androidguardian\.app\.(autocar\d+r2|nx49trial)",package)
+    assert re.fullmatch(r"org\.androidguardian\.app\.(autocar\d+r2|nx49volume)",package)
     shell("am","start","-W","-n",package+"/org.androidguardian.app.MainActivity")
     time.sleep(2)
     tap(find(ui(),"Universal Bluetooth","Bluetooth Universal","Bluetooth center","Central Bluetooth"))
     before=ui()
-    if package.endswith("nx49trial"):
+    if package.endswith("nx49volume"):
+        find(before,"Controle Bluetooth")
+        find(before,"Volume vertical de mídia")
+        find(before,"Extra vertical de áudio")
+        capture("universal")
+        tap(find(before,"Configurações Bluetooth"))
+        before=ui()
         find(before,"ESMERALDA NX 2027")
         find(before,"EXPECTED MEDIA OUTPUT","SAÍDA PREVISTA PARA MÍDIA")
         find(before,"Android sound panel","Painel de áudio do Android")
