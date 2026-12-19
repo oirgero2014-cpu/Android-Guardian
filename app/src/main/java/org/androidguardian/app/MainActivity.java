@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
      prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
    }
    if(page==GuardianNavigation.Screen.WATCH)style=GuardianPanel.preference(NxWatchStyle.theme(prefs.getInt("watch_appearance",-1),style));
+   if(page==GuardianNavigation.Screen.HOME)style=GuardianPanel.preference(1);
    int themeIndex=GuardianPanel.index(style);
    glassTheme=themeIndex>=0;nxTheme=themeIndex;
    lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
@@ -1066,7 +1067,7 @@ public class MainActivity extends Activity {
    hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
    hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
    l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
-   label(l,text("Central de proteção","Protection center","Centro de protección"),28,FG,true,Gravity.CENTER);
+   label(l,text("Central de proteção e desempenho","Protection and performance center","Centro de protección y rendimiento"),24,FG,true,Gravity.CENTER);
    label(l,text("Monitoramento de acessibilidade","Accessibility monitoring","Monitoreo de accesibilidad"),16,SUB,false,Gravity.CENTER);
    boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;
    nxFeature(l,NxGlass.accessArt(nxTheme),narrow?66:81,narrow?64:79,
