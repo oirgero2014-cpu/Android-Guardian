@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only run inside a disposable Android 16 AVD. No physical device is targeted.
+# Only run inside a disposable Android AVD. No physical device is targeted.
 set -euo pipefail
 pkg=org.androidguardian.app.nx49volume
 [[ "$(adb shell getprop ro.boot.qemu)" == 1 || "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
@@ -25,9 +25,10 @@ case "$1" in
     python3 -u tools/universal_device_test.py
     ;;
   external)
-    # Same 540x2400 dp layout, 36% fewer pixels for the software renderer.
-    adb shell wm density 128
-    adb shell wm size 432x1920
+    # Keep both the Booster and microphone controls visible with 1:1 input coordinates.
+    adb shell wm density 160
+    adb shell wm size 540x2400
+    sleep 5
     (cd tools/youtube-test && bash fixture.sh)
     adb install "$RUNNER_TEMP/player-dex/player.apk"
     python3 -u tools/booster_device_test.py "$pkg"

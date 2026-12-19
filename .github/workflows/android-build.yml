@@ -10,6 +10,11 @@ on:
         description: "Optional previous Guardian 110 build run ID for external player verification"
         type: string
         required: false
+      external_api:
+        description: "Android API for the external player test"
+        type: choice
+        default: '35'
+        options: ['33', '35', '36']
 permissions:
   contents: read
 jobs:
@@ -123,10 +128,16 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator'
       - name: Prepare Android emulator
+        env:
+          EXTERNAL_API: ${{ inputs.external_api || '35' }}
         run: |
           set -euo pipefail
           api=36
           if [[ "${{ matrix.mode }}" == android13 ]]; then api=33; fi
+          if [[ "${{ matrix.mode }}" == external ]]; then
+            [[ "$EXTERNAL_API" =~ ^(33|35|36)$ ]]
+            api="$EXTERNAL_API"
+          fi
           image="system-images;android-$api;google_apis;x86_64"
           sdkmanager --install "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 600 "$RUNNER_TEMP/sdk.log"; exit 1; }
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
@@ -147,16 +158,22 @@ jobs:
           if [[ "${{ matrix.mode }}" == android13 ]]; then
             graphics=(-gpu swiftshader -feature -Vulkan)
           fi
+          # The host SwiftShader process can crash on the full-height audio surface.
+          # Render this one test in the guest and keep all playback assertions intact.
+          if [[ "${{ matrix.mode }}" == external ]]; then
+            graphics=(-gpu off -feature -Vulkan)
+          fi
           "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio "${graphics[@]}" -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
           trap 'adb emu kill >/dev/null || true' EXIT
           sleep 4
           tail -20 "$RUNNER_TEMP/emu.log"
-          timeout 80 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
-          for i in {1..90}; do
+          timeout 120 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..130}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
           adb shell getprop sys.boot_completed | grep -q 1
+          adb shell getprop ro.build.version.sdk
           adb shell wm dismiss-keyguard
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
