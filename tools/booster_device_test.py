@@ -53,6 +53,8 @@ def test():
     shell("settings","put","system","screen_off_timeout","900000")
     device.enter()
     if NX:
+        tap("Booster")
+        picture("booster-panel")
         lookup(ui(),("Microfone desligado",))
         slide("Sensibilidade de detecção",.85)
         threshold=lookup([n for n in ui() if "Limiar" in n["text"]],tuple(str(i)+"%" for i in range(75,101)))

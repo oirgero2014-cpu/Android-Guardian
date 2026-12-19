@@ -14,8 +14,9 @@ case "$1" in
     python3 -u tools/nx_phone_test.py
     ;;
   external)
-    adb shell wm density 200
-    adb shell wm size 750x3700
+    # Keep the entire audio panel in view using the shortcut instead of a tall GPU surface.
+    adb shell wm density 160
+    adb shell wm size 540x2400
     (cd tools/youtube-test && bash fixture.sh)
     adb install "$RUNNER_TEMP/player-dex/player.apk"
     python3 -u tools/booster_device_test.py "$pkg"

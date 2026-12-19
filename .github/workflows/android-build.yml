@@ -125,7 +125,11 @@ jobs:
             sudo chgrp "$(id -gn)" /dev/kvm
             sudo chmod g+rw /dev/kvm
           fi
-          "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          graphics=(-gpu swiftshader_indirect)
+          if [[ "${{ matrix.mode }}" == external ]]; then
+            graphics=(-gpu swiftshader -feature -Vulkan)
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio "${graphics[@]}" -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
           trap 'adb emu kill >/dev/null || true' EXIT
           sleep 4
           tail -20 "$RUNNER_TEMP/emu.log"
