@@ -18,18 +18,18 @@ final class BoosterSkin extends Drawable {
         density=view.getResources().getDisplayMetrics().density;
         this.theme=theme;this.bright=bright;this.radius=radius;
     }
-    static int primary(int theme){return theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
-    static int secondary(int theme){return theme==2?0xff46eaff:theme==1?0xff70dcff:0xff69ffbe;}
+    static int primary(int theme){return theme==2?0xffdc5dff:theme==1?0xff39baff:0xff23efa2;}
+    static int secondary(int theme){return theme==2?0xff46eaff:theme==1?0xff70dcff:0xff8effd9;}
     static int tint(int rgb,int opacity){return (rgb&0xffffff)|(opacity<<24);}
     @Override protected void onBoundsChange(Rect b){
         if(b.isEmpty())return;
         int a=primary(theme),z=secondary(theme);
-        int slate=NxGlass.blend(0xff26343e,GuardianPanel.base(theme),.22f);
+        int slate=theme==0?0xff0a3129:NxGlass.blend(0xff26343e,GuardianPanel.base(theme),.22f);
         face=new LinearGradient(b.left,b.top,b.right,b.bottom,
-            new int[]{NxGlass.blend(slate,a,bright?.22f:.045f),0xff172630,NxGlass.blend(slate,z,bright?.20f:.04f)},
+            new int[]{NxGlass.blend(slate,a,bright?.22f:.045f),theme==0?0xff031914:0xff172630,NxGlass.blend(slate,z,bright?.20f:.04f)},
             new float[]{0,.56f,1},Shader.TileMode.CLAMP);
         rim=new LinearGradient(b.left,b.top,b.right,b.bottom,
-            new int[]{0xffb1cbd2,tint(a,bright?225:100),0xff39545f,tint(z,bright?225:100),0xff9cb6be},
+            new int[]{theme==0?0xffcaffeb:0xffb1cbd2,tint(a,bright?225:100),theme==0?0xff15493a:0xff39545f,tint(z,bright?225:100),0xff9cb6be},
             new float[]{0,.25f,.50f,.81f,1},Shader.TileMode.CLAMP);
         sheen=new LinearGradient(b.left,b.top,b.left,b.bottom,
             new int[]{0x80ebffff,0x15ffffff,0x00ffffff,0x08ffffff,0x60e0f9ff},

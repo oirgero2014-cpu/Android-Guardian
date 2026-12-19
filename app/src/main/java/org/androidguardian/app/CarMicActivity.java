@@ -38,7 +38,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
     private TextView boosterProtection;
     private BoosterInstrument normalDial,extraDial;
     private LinearLayout boosterShell,boosterControls,boosterNormalPanel,boosterExtraPanel,boosterProtectionPanel;
-    private TextView boosterProtectionTitle;
+    private TextView boosterProtectionTitle,boosterEdition,appliedGain;
+    private Button bypass;
     private Button boosterPicker;
     private int boosterTheme;
     private TextView volumePercent(LinearLayout row){
@@ -120,6 +121,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         back.setText("‹   Android Guardian");back.setTextColor(GREEN);back.setTextSize(16);
         back.setAllCaps(false);back.setOnClickListener(v->finish());body.addView(back,-2,dp(48));
         back.setTextColor(0xff91d7ff);
+        LinearLayout shortcuts=new LinearLayout(this);
+        boolean narrow=getResources().getConfiguration().screenWidthDp<370||getResources().getConfiguration().fontScale>1.16f;
+        shortcuts.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        body.addView(shortcuts,-1,-2);
+        dashboardButton(shortcuts,"Booster",AudioGlass.MINT,()->jumpTo(scroll,boosterShell));
+        dashboardButton(shortcuts,"Sensibilidade",AudioGlass.MINT,()->jumpTo(scroll,sensitivity));
+        dashboardButton(shortcuts,"Bluetooth",AudioGlass.MINT,()->startActivity(new Intent(this,BluetoothCenterActivity.class)));
         addEqualizer(body,state);
         addVolumeControls(body);
         if(cabin!=null){
@@ -140,6 +148,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         addCarCompatibility(body);
         setContentView(scroll);refreshMicUi();
         Shizuku.addRequestPermissionResultListener(boosterPermission);
+    }
+    private void jumpTo(ScrollView scroll,View target){
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        target.getDrawingRect(bounds);
+        scroll.offsetDescendantRectToMyCoords(target,bounds);
+        scroll.scrollTo(0,bounds.top-scroll.getPaddingTop()-dp(6));
     }
     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
         android.content.SharedPreferences prefs=getSharedPreferences("autocar_appearance",MODE_PRIVATE);
@@ -363,7 +377,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         LinearLayout box=new LinearLayout(this);boosterShell=box;box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(7),dp(9),dp(7),dp(10));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);parent.addView(box,p);
-        text(box,"Volume Booster",23,true);
+        boosterEdition=text(box,"",12,true);
+        boosterEdition.setGravity(Gravity.CENTER);
+        boosterEdition.setLetterSpacing(.12f);
+        TextView title=text(box,"Volume Booster",25,true);
+        title.setGravity(Gravity.CENTER);
+        title.setAccessibilityHeading(true);
         boosterPicker=new Button(this);boosterPicker.setAllCaps(false);
         boosterPicker.setMinHeight(dp(44));boosterPicker.setTextSize(13);
         boosterPicker.setPadding(dp(16),0,dp(16),0);
@@ -373,8 +392,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         LinearLayout globes=new LinearLayout(this);globes.setGravity(Gravity.CENTER);
         normalDial=new BoosterInstrument(this,boosterTheme,false);
         extraDial=new BoosterInstrument(this,boosterTheme,true);
-        globes.addView(normalDial,new LinearLayout.LayoutParams(0,-2,1));
-        globes.addView(extraDial,new LinearLayout.LayoutParams(0,-2,1));
+        boolean stacked=getResources().getConfiguration().screenWidthDp<335||getResources().getConfiguration().fontScale>1.3f;
+        if(stacked)globes.setOrientation(LinearLayout.VERTICAL);
+        for(View dial:new View[]{normalDial,extraDial})
+            globes.addView(dial,stacked?new LinearLayout.LayoutParams(dp(202),-2):new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);
         dialParams.topMargin=dp(10);dialParams.bottomMargin=dp(9);
         box.addView(globes,dialParams);
@@ -442,7 +463,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         protectionParams.topMargin=dp(9);box.addView(protection,protectionParams);
         boosterProtectionTitle=text(protection,"Proteção sonora",16,true);
         boosterProtectionTitle.setTextColor(accent);
+        appliedGain=text(protection,"",14,true);
+        bypass=new Button(this);
+        bypass.setText("Zerar ganho extra");
+        bypass.setMinHeight(dp(48));bypass.setAllCaps(false);
+        bypass.setOnClickListener(v->chooseExtraGain(0,false));
         boosterProtection=text(protection,"Booster desativado · sem amplificação",13,false);
+        protection.addView(bypass,-1,-2);
         refreshExtraGainControls();
         extraToggle=new Button(this);extraToggle.setAllCaps(false);extraToggle.setText("Ativar Booster");
         boosterKey(extraToggle,18);
@@ -562,10 +589,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         menu.show();
     }
     private void applyBoosterAppearance(){
+        boosterEdition.setText(boosterTheme==0?"ESMERALDA NX 2027":GuardianPanel.NAMES[boosterTheme]);
+        boosterEdition.setTextColor(boosterSecondary());
+        appliedGain.setTextColor(boosterSecondary());
+        boosterKey(bypass,24);
         GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            boosterTheme==0?new int[]{0xff0e4337,0xff021310,0xff05251e}:
             new int[]{NxGlass.blend(0xff0b151e,GuardianPanel.base(boosterTheme),.52f),
                 0xff0b1720,NxGlass.blend(0xff10212b,GuardianPanel.base(boosterTheme),.46f)});
-        backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),0xff2f4852);
+        backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),boosterTheme==0?0xff38cd98:0xff2f4852);
         boosterShell.setBackground(backdrop);
         boosterNormalPanel.setBackground(boosterSurface(boosterNormalPanel,false,16));
         boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
@@ -633,6 +665,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         int percent=active?gainPlan.maxRequested():activation.selected();
         int confirmed=active?Math.max(extraGain.confirmedLeft(),extraGain.confirmedRight()):0;
         extraDial.updateExtra(percent,confirmed,active,activation.pending());
+        bypass.setEnabled(percent>0||confirmed>0);
+        String values=!active?"Ganho aplicado  ·  0 dB":
+            extraGain.stereo()?String.format(java.util.Locale.getDefault(),"Esquerda  +%.2f dB    Direita  +%.2f dB",
+                extraGain.confirmedLeft()/100f,extraGain.confirmedRight()/100f):
+            String.format(java.util.Locale.getDefault(),"Ganho aplicado  ·  +%.2f dB",confirmed/100f);
+        if(!values.contentEquals(appliedGain.getText()))appliedGain.setText(values);
         boolean limited=active&&extraGain.ceiling()==AutoCarExtraGainPolicy.MAX_GAIN_MB;
         String protection=!active?(activation.pending()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
             :limited?(confirmed>0?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
@@ -745,6 +783,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
             int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
             extraGain.adjust(getSystemService(AudioManager.class),left,right);
             gainPlan.confirm(left,right);
+            refreshBoosterDial();
             boolean rising=gainPlan.pending();
             if(!rising||Math.max(left,right)%10==0){
                 if(left==0&&right==0)showBypass(false);

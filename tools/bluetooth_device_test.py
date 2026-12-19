@@ -1,5 +1,6 @@
 """Tap the real controls of the standalone APK on a disposable Android emulator."""
 import re
+import sys
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -50,12 +51,16 @@ def idle(nodes):
 
 def test():
     assert "1" in (shell("getprop","ro.kernel.qemu"),shell("getprop","ro.boot.qemu"))
-    package=shell("pm","list","packages","org.androidguardian.app.autocar").split("package:")[-1]
-    assert re.fullmatch(r"org.androidguardian.app.autocar\d+r2",package)
+    package=sys.argv[1] if len(sys.argv)>1 else shell("pm","list","packages","org.androidguardian.app.autocar").split("package:")[-1]
+    assert re.fullmatch(r"org\.androidguardian\.app\.(autocar\d+r2|nx49trial)",package)
     shell("am","start","-W","-n",package+"/org.androidguardian.app.MainActivity")
     time.sleep(2)
-    tap(find(ui(),"Bluetooth center","Central Bluetooth"))
+    tap(find(ui(),"Universal Bluetooth","Bluetooth Universal","Bluetooth center","Central Bluetooth"))
     before=ui()
+    if package.endswith("nx49trial"):
+        find(before,"ESMERALDA NX 2027")
+        find(before,"EXPECTED MEDIA OUTPUT","SAÍDA PREVISTA PARA MÍDIA")
+        find(before,"Android sound panel","Painel de áudio do Android")
     find(before,"Waiting for permission","Aguardando autorização")
     tap(idle(before))
     dialog=ui()

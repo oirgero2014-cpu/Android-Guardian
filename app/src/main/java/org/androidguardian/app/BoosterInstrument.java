@@ -12,7 +12,7 @@ final class BoosterInstrument extends View {
     private final RectF arc=new RectF();
     private final boolean extra;
     private int accent,secondary,base,percent=-1,confirmed=-1;
-    private boolean available=true,preview;
+    private boolean available=true,preview,emerald;
     private String gainState="DESLIGADO";
     private float level;
     private ValueAnimator motion;
@@ -23,6 +23,7 @@ final class BoosterInstrument extends View {
         if(extra)updateExtra(0,0);else updateNormal(0,false,false);
     }
     void setTheme(int theme){
+        emerald=theme==0;
         base=GuardianPanel.base(theme);
         accent=BoosterSkin.primary(theme);secondary=BoosterSkin.secondary(theme);invalidate();
     }
@@ -81,10 +82,48 @@ final class BoosterInstrument extends View {
         float measured=p.measureText(value);if(measured>maxWidth&&measured>0)p.setTextSize(size*maxWidth/measured);
         p.setColor(color);c.drawText(value,x,y,p);
     }
+    private void drawEmerald(Canvas c,float x,float y,float r){
+        circle(c,x,y,r*1.06f,new RadialGradient(x,y,r*1.06f,
+            new int[]{0xff0d3b30,0xff031811,0x8824d799,0x0024d799},
+            new float[]{0,.76f,.90f,1},Shader.TileMode.CLAMP));
+        outline(c,x,y,r*.95f,r*.008f,0xa589f6ce);
+        circle(c,x,y,r*.9f,new RadialGradient(x-r*.2f,y-r*.6f,r*1.25f,
+            new int[]{0xff206453,0xff062920,0xff021711},null,Shader.TileMode.CLAMP));
+        float track=r*.82f;
+        arc.set(x-track,y-track,x+track,y+track);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(r*.087f);
+        p.setColor(0xff255549);
+        c.drawArc(arc,135,270,false,p);
+        if(available && level>0){
+            p.setShader(new LinearGradient(x-r,y,x+r,y,0xff15df90,secondary,Shader.TileMode.CLAMP));
+            c.drawArc(arc,135,2.7f*level,false,p);
+            p.setShader(null);
+        }
+        for(int i=0;i<=40;i++){
+            double angle=Math.toRadians(135+6.75*i);
+            float dx=(float)Math.cos(angle),dy=(float)Math.sin(angle),end=i%5==0?.64f:.69f;
+            p.setColor(available && i*2.5f<=level && level>0?secondary:0xff538376);
+            p.setStrokeWidth(i%5==0?.019f*r:.01f*r);
+            c.drawLine(x+dx*.73f*r,y+dy*.73f*r,x+dx*end*r,y+dy*end*r,p);
+        }
+        label(c,extra?"EXTRA":"NORMAL",x,y-r*.26f,r*.14f,r*.95f,secondary,true);
+        label(c,available?percent+"%":"—",x,y+r*.16f,r*.46f,r*1.18f,0xfff4fffa,true);
+        String detail=extra?String.format(java.util.Locale.getDefault(),"+%.2f dB",confirmed/100f)
+            :!available?"INDISPONÍVEL":preview?"ESCOLHIDO":"ANDROID";
+        label(c,detail,x,y+r*.42f,r*(extra?.20f:.14f),r*1.08f,secondary,true);
+        label(c,extra?gainState:"MÍDIA",x,y+r*.73f,r*.11f,r*.9f,0xffcde6dc,true);
+    }
+
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
         float w=getWidth(),h=getHeight(),cx=w/2,cy=h*.437f,r=Math.min(w*.465f,h*.412f);
         if(r<2)return;
+        if(emerald){
+            drawEmerald(c,cx,h*.5f,r);
+            return;
+        }
         // Soft ambient glow and layered, translucent metallic rim.
         circle(c,cx,cy,r*1.065f,new RadialGradient(cx,cy,r*1.065f,
             new int[]{0,0,BoosterSkin.tint(accent,65),BoosterSkin.tint(accent,0)},new float[]{0,.68f,.91f,1},Shader.TileMode.CLAMP));

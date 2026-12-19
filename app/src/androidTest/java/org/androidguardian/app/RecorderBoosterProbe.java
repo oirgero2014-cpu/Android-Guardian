@@ -148,6 +148,11 @@ public final class RecorderBoosterProbe extends Instrumentation {
             track.play();
             SystemClock.sleep(700);
             require(AutoCarExtraGainTrial.mediaPlaying(audio),"player not active");
+            MicLevel.Reading level=CarMicService.inputLevel();
+            require(level!=null && level.sampleRate==48000 && (level.channels==1 || level.channels==2),
+                    "missing or invalid live PCM format");
+            report.putInt("input_channels",level.channels);
+            report.putInt("input_hz",level.sampleRate);
             final int session=track.getAudioSessionId();
             require(session>0,"invalid test session");
             // Substitute discovery only. The real signed APK owns the controls,
@@ -239,6 +244,7 @@ public final class RecorderBoosterProbe extends Instrumentation {
             long until=SystemClock.elapsedRealtime()+4000;
             while(CarMicService.running&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(50);
             require(!CarMicService.running,"recorder did not shut down");
+            require(CarMicService.inputLevel()==null,"meter outlived recording");
         }
     }
 }

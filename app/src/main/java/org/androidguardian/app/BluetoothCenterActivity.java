@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothHeadset;
+import android.bluetooth.BluetoothLeAudio;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
@@ -61,7 +62,7 @@ public final class BluetoothCenterActivity extends Activity {
     private android.widget.ImageButton scanOrb;
     private static final int WHITE=0xfff4faff, SUB=0xffb9c9d7;
     private BluetoothAdapter adapter;
-    private BluetoothProfile mediaProfile,callProfile;
+    private BluetoothProfile mediaProfile,callProfile,leProfile;
     private boolean started,registered,profilesRequested,discoveryOwned,discoveredOnce;
     private int theme,accent,secondary;
     private SharedPreferences prefs;
@@ -71,6 +72,7 @@ public final class BluetoothCenterActivity extends Activity {
     private boolean appearanceOpen;
     private String notice="";
     private BluetoothDevice pairingDevice;
+    private final java.util.HashMap<BluetoothDevice,Short> strength=new java.util.HashMap<>();
     private final LinkedHashMap<String,BluetoothDevice> found=new LinkedHashMap<>();
     private TextView stateLine,deviceName,info,scanState;
     private Button power,authorize,scan,settings;
@@ -209,9 +211,9 @@ public final class BluetoothCenterActivity extends Activity {
             button.setMinimumWidth(0);button.setMinWidth(0);
             if(!vertical)button.setMinLines(2);
             // Names stay readable on narrow screens; radio semantics expose selection to TalkBack.
-            button.setText(GuardianPanel.NAMES[style]);
+            button.setText(style==0?"Esmeralda NX 2027":GuardianPanel.NAMES[style]);
             button.setTextColor(active?BluetoothPanelStyle.secondary(style):SUB);
-            button.setContentDescription(GuardianPanel.NAMES[style]);
+            button.setContentDescription(button.getText());
             button.setBackgroundTintList(null);
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),null,surface(style,false,13)));
             button.setPadding(dp(2),dp(4),dp(2),dp(4));
@@ -306,7 +308,10 @@ public final class BluetoothCenterActivity extends Activity {
         LinearLayout hero=new LinearLayout(this);hero.setGravity(Gravity.CENTER_VERTICAL);header.addView(hero,-1,-2);
         LinearLayout titleColumn=new LinearLayout(this);titleColumn.setOrientation(LinearLayout.VERTICAL);
         hero.addView(titleColumn,new LinearLayout.LayoutParams(0,-2,1));
-        TextView title=label(titleColumn,tr("Central\nBluetooth","Bluetooth\ncenter","Centro\nBluetooth"),narrow?28:34,accent,true);
+        TextView edition=label(titleColumn,theme==0?"ESMERALDA NX 2027":GuardianPanel.NAMES[theme],12,secondary,true);
+        edition.setLetterSpacing(.08f);
+        TextView title=label(titleColumn,tr("Bluetooth\nUniversal","Universal\nBluetooth","Bluetooth\nUniversal"),narrow?22:28,accent,true);
+        title.setAccessibilityHeading(true);
         title.setLineSpacing(0,1.0f);
         title.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(b>t){title.getPaint().setShader(new LinearGradient(0,0,0,b-t,
@@ -329,6 +334,9 @@ public final class BluetoothCenterActivity extends Activity {
         authorize=heroAction(controls,tr("Autorizar dispositivos próximos","Allow nearby devices","Autorizar dispositivos cercanos"),this::requestNearby,
             new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,secondary),narrow);
         addAppearanceChooser(body);
+        LinearLayout.LayoutParams routeParams=new LinearLayout.LayoutParams(-1,-2);
+        routeParams.topMargin=dp(10);
+        body.addView(new MediaRoutePanel(this,language,theme),routeParams);
 
         LinearLayout device=card(body);
         label(device,tr("Nome do dispositivo","Device name","Nombre del dispositivo"),17,WHITE,true);
@@ -409,11 +417,13 @@ public final class BluetoothCenterActivity extends Activity {
             }
             if(profile==BluetoothProfile.A2DP)mediaProfile=proxy;
             if(profile==BluetoothProfile.HEADSET)callProfile=proxy;
+            if(profile==BluetoothProfile.LE_AUDIO)leProfile=proxy;
             renderDevices();
         }
         @Override public void onServiceDisconnected(int profile){
             if(profile==BluetoothProfile.A2DP)mediaProfile=null;
             if(profile==BluetoothProfile.HEADSET)callProfile=null;
+            if(profile==BluetoothProfile.LE_AUDIO)leProfile=null;
             if(started)renderDevices();
         }
     };
@@ -421,14 +431,16 @@ public final class BluetoothCenterActivity extends Activity {
         if(!started||!enabled()||profilesRequested)return;
         profilesRequested=true;
         try{adapter.getProfileProxy(this,profiles,BluetoothProfile.A2DP);}catch(RuntimeException ignored){}
+        try{adapter.getProfileProxy(this,profiles,BluetoothProfile.LE_AUDIO);}catch(RuntimeException ignored){}
         try{adapter.getProfileProxy(this,profiles,BluetoothProfile.HEADSET);}catch(RuntimeException ignored){}
     }
     private void closeProfiles(){
         if(adapter!=null){
             try{if(mediaProfile!=null)adapter.closeProfileProxy(BluetoothProfile.A2DP,mediaProfile);}catch(RuntimeException ignored){}
+            try{if(leProfile!=null)adapter.closeProfileProxy(BluetoothProfile.LE_AUDIO,leProfile);}catch(RuntimeException ignored){}
             try{if(callProfile!=null)adapter.closeProfileProxy(BluetoothProfile.HEADSET,callProfile);}catch(RuntimeException ignored){}
         }
-        mediaProfile=callProfile=null;profilesRequested=false;
+        mediaProfile=callProfile=leProfile=null;profilesRequested=false;
     }
     private final BroadcastReceiver receiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -437,7 +449,11 @@ public final class BluetoothCenterActivity extends Activity {
             if(BluetoothDevice.ACTION_FOUND.equals(event)&&discoveryOwned&&canConnect()&&canScan()){
                 BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,BluetoothDevice.class);
                 if(device!=null){
-                    try{found.put(device.getAddress(),device);}catch(RuntimeException ignored){}
+                    try{
+                        found.put(device.getAddress(),device);
+                        short dbm=intent.getShortExtra(BluetoothDevice.EXTRA_RSSI,Short.MIN_VALUE);
+                        if(dbm!=Short.MIN_VALUE)strength.put(device,dbm);
+                    }catch(RuntimeException ignored){}
                     renderDevices();
                 }
             }else if(BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(event)&&discoveryOwned){
@@ -445,7 +461,7 @@ public final class BluetoothCenterActivity extends Activity {
                 notice=tr("Busca concluída.","Search complete.","Búsqueda completada.");refresh();
             }else if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(event)){
                 if(!enabled()){
-                    discoveryOwned=false;discoveredOnce=false;found.clear();closeProfiles();
+                    discoveryOwned=false;discoveredOnce=false;found.clear();strength.clear();closeProfiles();
                 }
                 ensureProfiles();refresh();
             }else if(BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(event)){
@@ -462,6 +478,7 @@ public final class BluetoothCenterActivity extends Activity {
                 }
                 refresh();
             }else if(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(event)
+                    ||BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED.equals(event)
                     ||BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(event)){
                 refresh();
             }
@@ -476,6 +493,7 @@ public final class BluetoothCenterActivity extends Activity {
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
+        filter.addAction(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED);
         // Bluetooth broadcasts originate in the privileged Bluetooth process.
         // Re-query platform state instead of trusting suggested connection state from an Intent.
         try{registerReceiver(receiver,filter,Context.RECEIVER_EXPORTED);registered=true;}
@@ -503,7 +521,7 @@ public final class BluetoothCenterActivity extends Activity {
                 notice=tr("O Android já está buscando. Aguarde e tente novamente.",
                     "Android is already searching. Wait and try again.","Android ya está buscando. Espera e inténtalo de nuevo.");
             }else{
-                found.clear();discoveredOnce=false;discoveryOwned=adapter.startDiscovery();
+                found.clear();strength.clear();discoveredOnce=false;discoveryOwned=adapter.startDiscovery();
                 notice=discoveryOwned?tr("Buscando dispositivos…","Searching for devices…","Buscando dispositivos…"):
                     tr("Busca indisponível. Tente novamente nas configurações do Android.","Search unavailable. Try Android settings.","Búsqueda no disponible. Prueba los ajustes de Android.");
             }
@@ -590,6 +608,7 @@ public final class BluetoothCenterActivity extends Activity {
                 media?tr("Conectado · áudio de mídia","Connected · media audio","Conectado · audio multimedia"):
                 calls?tr("Conectado · chamadas","Connected · calls","Conectado · llamadas"):
                 tr("Salvo · gerenciar conexão","Saved · manage connection","Guardado · gestionar conexión");
+            if(connected(leProfile,d))state=(media||calls?state+" · ":tr("Conectado · ","Connected · ","Conectado · "))+"LE Audio";
             deviceRow(savedRows,d,state,this::openSettings);
         }
         List<BluetoothDevice> available=new ArrayList<>();
@@ -600,8 +619,11 @@ public final class BluetoothCenterActivity extends Activity {
         available.sort(order);
         for(BluetoothDevice d:available){
             boolean bonding=false;try{bonding=d.getBondState()==BluetoothDevice.BOND_BONDING;}catch(RuntimeException ignored){}
-            deviceRow(availableRows,d,bonding?tr("Pareando…","Pairing…","Emparejando…"):
-                tr("Toque para parear","Tap to pair","Toca para emparejar"),()->pair(d));
+            String description=bonding?tr("Pareando…","Pairing…","Emparejando…"):
+                tr("Toque para parear","Tap to pair","Toca para emparejar");
+            Short dbm=strength.get(d);
+            if(dbm!=null)description+=" · "+dbm+" dBm";
+            deviceRow(availableRows,d,description,()->pair(d));
         }
         if(available.isEmpty())label(availableRows,discoveryOwned?tr("Aguardando resultados…","Waiting for results…","Esperando resultados…"):
             discoveredOnce?tr("Nenhum novo dispositivo encontrado.","No new devices found.","No se encontraron nuevos dispositivos."):

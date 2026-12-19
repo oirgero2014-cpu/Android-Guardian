@@ -61,11 +61,96 @@ jobs:
           path: Android-Guardian-0.22.49-dev-110.apk*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'development/guardian-0.22.49-dev'
+        with:
+          name: recorder-probe-test-only
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
         if: github.ref_name != 'development/guardian-0.22.49-dev'
         with:
           name: Android-Guardian-development
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+
+  android-device:
+    if: github.ref_name == 'development/guardian-0.22.49-dev'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, original, external, bluetooth]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-Guardian-0.22.49-dev-110
+          path: verified
+      - run: cd verified && sha256sum -c *.apk.sha256
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'normal' || matrix.mode == 'original'
+        with:
+          name: recorder-probe-test-only
+          path: probe
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator'
+      - name: Prepare Android 16 emulator
+        run: |
+          set -euo pipefail
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager --install "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 600 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | avdmanager create avd --force -n car -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/car.avd"
+          test -f "$ANDROID_AVD_HOME/car.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/car.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/car.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -w car
+      - name: Launch emulator and exercise the signed build
+        run: |
+          set -euo pipefail
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          trap 'adb emu kill >/dev/null || true' EXIT
+          sleep 4
+          tail -20 "$RUNNER_TEMP/emu.log"
+          timeout 80 adb wait-for-device || { tail -40 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..90}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install verified/*.apk
+          bash tools/nx_device_test.sh "${{ matrix.mode }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          path: |
+            bluetooth-*.png
+            booster-*.png
+            nx-*.png
+          name: android-emulator-views-${{ matrix.mode }}
+          if-no-files-found: ignore
+          retention-days: 7
 
   publish-test-apk:
     # The public pre-release is created only for tested development pushes.

@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).parent/"youtube-test"))
 import playback as device
 from playback import ui, tap, lookup, picture, shell
 
-device.PKG = "org.androidguardian.app.autocar107r2"
+device.PKG = sys.argv[1] if len(sys.argv)>1 else "org.androidguardian.app.autocar107r2"
+assert device.PKG in ("org.androidguardian.app.autocar107r2","org.androidguardian.app.nx49trial")
+NX = device.PKG.endswith("nx49trial")
 EXTRA="Ganho adicional de áudio"
 NORMAL="Volume de mídia do telefone"
 UP="Aumentar ganho extra"
@@ -50,6 +52,15 @@ def test():
     device.wait_fixture()
     shell("settings","put","system","screen_off_timeout","900000")
     device.enter()
+    if NX:
+        lookup(ui(),("Microfone desligado",))
+        slide("Sensibilidade de detecção",.85)
+        threshold=lookup([n for n in ui() if "Limiar" in n["text"]],tuple(str(i)+"%" for i in range(75,101)))
+        assert not device.service(), "Sensitivity started recording"
+        print("Threshold before reset",threshold["text"])
+        tap("Restaurar 50%")
+        lookup(ui(),("50%  ·  Limiar -42 dBFS",))
+        print("PASS: sensitivity changes and resets without opening the microphone")
     # Reproduce the screenshot with no playback. No high-volume playback in the test.
     slide(NORMAL,.995)
     time.sleep(1)
@@ -94,6 +105,12 @@ def test():
     assert level(higher)[0]==selected+1 and level(higher)[1]>db and normal(higher)==prior
     tap(DOWN)
     assert level(ui())==(selected,db)
+    if NX:
+        tap("Zerar ganho extra")
+        assert level(ui())==(0,0.) and normal(ui())==prior
+        tap(UP)
+        assert level(ui())[0]==1
+        print("PASS: bypass cleared the effect without changing stream volume")
     slide(EXTRA,.01)
     assert level(ui())==(0,0.)
     tap("Desativar Booster")
@@ -120,6 +137,9 @@ def test():
     time.sleep(3)
     assert device.service(),options(ui())
     ready=ui()
+    if NX:
+        lookup(ready,("Pico  ·  48000 Hz  ·  PCM16",))
+        print("PASS: live microphone format visible")
     lookup(ready,("Gravador ativado",))
     for label in [UP,EXTRA,"Ativar Booster"]:
         assert lookup(ready,(label,))["enabled"]=="true",label
