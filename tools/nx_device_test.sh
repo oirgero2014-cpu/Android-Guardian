@@ -11,6 +11,7 @@ case "$1" in
     adb shell wm size 900x3500
     adb shell svc bluetooth enable
     python3 -u tools/bluetooth_device_test.py "$pkg"
+    python3 -u tools/nx_phone_test.py
     ;;
   external)
     adb shell wm density 200

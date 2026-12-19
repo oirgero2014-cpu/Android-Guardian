@@ -25,7 +25,10 @@ final class AutoCarCabin extends LinearLayout {
     private int mode;
     private boolean narrow;
     private TextView description, gainInfo;
-    private Button booster;
+    private Button booster, editDiagram;
+    private boolean editing = true;
+    private static final String IDLE = "Ganho desligado. Ative o Booster para ajustar os canais disponíveis no Android.";
+    private static final String EDIT = "Editor do diagrama • Valores visuais salvos neste aparelho, sem efeito no áudio.";
     private boolean boosting;
     private boolean stereo;
     private int gainLeft, gainRight;
@@ -33,6 +36,10 @@ final class AutoCarCabin extends LinearLayout {
 
     void bindBooster(Runnable toggle, java.util.function.BiConsumer<Integer,Integer> adjust){
         changeGain=adjust;
+        editing=false;
+        editDiagram.setVisibility(VISIBLE);
+        description.setText(IDLE);
+        build(mode);
         booster.setVisibility(VISIBLE);
         booster.setOnClickListener(v->toggle.run());
     }
@@ -48,12 +55,15 @@ final class AutoCarCabin extends LinearLayout {
         gainInfo.setText(status);
         gainInfo.setVisibility(active||!available||status.length()>0?VISIBLE:GONE);
         if(switching){
+            editing=false;
+            editDiagram.setVisibility(active?GONE:VISIBLE);
+            editDiagram.setText("Editar diagrama");
             description.setText(active?(stereo?"Booster estéreo • Os três controles de cada lado ajustam o mesmo canal E ou D. A central distribui o som; não há ajuste físico por porta."
-                :"Booster ligado • Todos os controles ajustam o mesmo ganho. Não há ajuste físico por porta."):"Simulação visual • Os ajustes não alteram o som da central.");
+                :"Booster ligado • Todos os controles ajustam o mesmo ganho. Não há ajuste físico por porta."):IDLE);
             build(mode);
         }else if(active)render();
     }
-    private int displayed(int i){return boosting?(i%2==0?gainLeft:gainRight):levels.shown(i);}
+    private int displayed(int i){return boosting?(i%2==0?gainLeft:gainRight):editing?levels.shown(i):0;}
 
     AutoCarCabin(Context c){
         super(c);
@@ -64,7 +74,7 @@ final class AutoCarCabin extends LinearLayout {
         levels.muted=prefs.getBoolean("muted",false);
         setPadding(dp(5),dp(8),dp(5),dp(8));
         label(this,"AutoCar 3D",22,0xff64f9b0).setGravity(Gravity.START);
-        description=label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade);
+        description=label(this,EDIT,13,0xffc7dade);
         description.setGravity(Gravity.START);
         LinearLayout selector=row(this);
         for(int i=0;i<3;i++){
@@ -78,6 +88,13 @@ final class AutoCarCabin extends LinearLayout {
         }
         booster=button(row(this),"Ativar Volume Booster",v->{});
         booster.setVisibility(GONE);
+        editDiagram=button(row(this),"Editar diagrama",v->{
+            editing=!editing;
+            description.setText(editing?EDIT:IDLE);
+            editDiagram.setText(editing?"Fechar editor":"Editar diagrama");
+            build(mode);
+        });
+        editDiagram.setVisibility(GONE);
         gainInfo=label(this,"",13,0xffffd18a);
         gainInfo.setVisibility(GONE);
         content=column();
@@ -124,10 +141,11 @@ final class AutoCarCabin extends LinearLayout {
         setBackground(glass(mode==0?0xff030405:mode==1?0xff0a3235:0xff101d29,
             mode==1?0xff0d202c:0xff060b12,0xff233d46,18));
         diagram=new Diagram(getContext());content.addView(diagram,-1,-2);
+        if(!boosting&&!editing)return;
         LinearLayout host=content;
         if(mode==0){
             LinearLayout header=row(content);
-            label(header,boosting?(stereo?"Ganho E/D":"Ganho conjunto"):"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+            label(header,boosting?(stereo?"Ganho E/D":"Ganho conjunto"):"Níveis do diagrama",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
             sync(header,-1);
             if(narrow){
                 HorizontalScrollView scroller=new HorizontalScrollView(getContext());
@@ -251,6 +269,7 @@ final class AutoCarCabin extends LinearLayout {
         if(!sliders[index].isPressed())save();
     }
     private void render(){
+        if(!boosting&&!editing){ diagram.invalidate(); return; }
         for(int i=0;i<6;i++){
             int value=displayed(i);
             sliders[i].setProgress(value);
@@ -310,7 +329,7 @@ final class AutoCarCabin extends LinearLayout {
                 c.drawText(NAMES[i],center,y[i]-7,paint);
                 paint.setTextSize(34);
                 paint.setColor(n==0?0xff91a9b1:0xff60f8b1);
-                c.drawText(n+"%",center,y[i]+30,paint);
+                c.drawText(boosting||editing?n+"%":"—",center,y[i]+30,paint);
                 if(n==0){
                     paint.setColor(0xd0001017);
                     c.drawRect(left?150:390,y[i]-45,left?270:510,y[i]+45,paint);

@@ -130,10 +130,6 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         dashboardButton(shortcuts,"Bluetooth",AudioGlass.MINT,()->startActivity(new Intent(this,BluetoothCenterActivity.class)));
         addEqualizer(body,state);
         addVolumeControls(body);
-        if(cabin!=null){
-            cabin.bindBooster(()->extraToggle.performClick(),this::setSpeakerGainProgress);
-            refreshExtraEligibility();
-        }
         armed=state!=null&&state.getBoolean("micArmed");
         addMediaControls(body);
         sensitivity=new SensitivityPanel(this);
@@ -142,6 +138,9 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
         body.addView(sensitivity,meterParams);
         if(state!=null&&!CarMicService.running)originalFocus.setChecked(state.getBoolean("originalFocus"));
         addSoundOptions(body);
+        // addSoundOptions constructs the cabin. Earlier binding silently skipped it.
+        cabin.bindBooster(()->extraToggle.performClick(),this::setSpeakerGainProgress);
+        refreshExtraEligibility();
         addAutoCarThemePicker(body,scroll);
         addAudioTools(body);
         addUniversalPanel(body);

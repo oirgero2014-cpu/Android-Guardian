@@ -107,8 +107,12 @@ public final class RecorderBoosterProbe extends Instrumentation {
     }
 
     private void setSlider(Activity screen,int step) throws Exception {
+        setSlider(screen,"Ganho adicional de áudio",step);
+    }
+
+    private void setSlider(Activity screen,String label,int step) throws Exception {
         onUi(()->{
-            View v=control(screen.getWindow().getDecorView(),"Ganho adicional de áudio");
+            View v=control(screen.getWindow().getDecorView(),label);
             require(v instanceof SeekBar&&v.isEnabled(),"slider inactive");
             Bundle args=new Bundle();
             args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,(float)step);
@@ -130,6 +134,7 @@ public final class RecorderBoosterProbe extends Instrumentation {
         try{
             waitForIdleSync();
             SystemClock.sleep(500);
+            require(onUi(()->control(screen.cabin,"Ativar Volume Booster").isShown()),"cabin not bound");
             app.startForegroundService(mic);
             long deadline=SystemClock.elapsedRealtime()+7000;
             while(!CarMicService.ready&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(100);
@@ -195,6 +200,19 @@ public final class RecorderBoosterProbe extends Instrumentation {
                     onUi(()->{previous.callback.accept(new int[0]);return null;});
                 }else if(stage==6&&t>=44000){
                     setSlider(screen,8);requested=8;stage++;updated=now;
+                }else if(stage==7&&t>=50000){
+                    boolean stereo=onUi(()->screen.extraGain.stereo());
+                    if(stereo){
+                        setSlider(screen,"Ganho do canal esquerdo • Motorista",5);
+                        SystemClock.sleep(300);
+                        require(onUi(()->screen.extraGain.confirmedLeft()<screen.extraGain.confirmedRight()),
+                                "left cabin adjustment changed both channels");
+                        setSlider(screen,"Ganho do canal direito • Carona",5);
+                    }else{
+                        setSlider(screen,"Ganho conjunto • Motorista",5);
+                    }
+                    report.putString("cabin",stereo?"stereo":"joint");
+                    requested=5;stage++;updated=now;
                 }
                 require(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING,"player paused");
                 int head=track.getPlaybackHeadPosition();
@@ -218,7 +236,7 @@ public final class RecorderBoosterProbe extends Instrumentation {
                     peak=Math.max(peak,confirmed);
                 }
                 if(t>=121000){
-                    require(changes>300&&stage==7&&peak>0,"incomplete exercise");
+                    require(changes>300&&stage==8&&peak>0,"incomplete exercise");
                     report.putLong("duration_ms",t);
                     report.putInt("head_changes",changes);
                     report.putInt("peak_millibels",peak);
