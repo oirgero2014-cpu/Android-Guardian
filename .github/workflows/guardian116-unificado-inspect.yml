@@ -1,0 +1,50 @@
+name: Guardian 48 - Inspecao do painel unificado
+on:
+  push:
+    branches: [ci/guardian48-116-painel-unificado]
+    paths: ['.github/workflows/guardian116-unificado-inspect.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect exact R11 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat ci-source/part-*.b64 | base64 -d > source.zip
+          echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  source.zip' | sha256sum -c -
+          unzip -q source.zip
+          cd Guardian48-Fonte-116-r11-revisada/app/src/main/java/org/androidguardian/app
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('CarMicActivity.java')
+          lines=p.read_text().splitlines()
+          needles=r'UniversalBluetooth|universalBluetooth|refreshUniversal|changeUniversal|testUniversal|addVolumeControls|refreshVolume|stepVolume|setMediaVolume|addExtraGain|chooseExtraGain|refreshExtraGainControls|volumeSync|volumeSeek|volumeDial|volumeValue'
+          for i,line in enumerate(lines,1):
+              if re.search(needles,line): print(f'{i}: {line}')
+          methods=r'\b(?:addVolumeControls|refreshVolume|stepVolume|setMediaVolume|addUniversalBluetoothControls|refreshUniversalBluetooth|changeUniversalVolume|testUniversalSynchronization|addExtraGain|refreshExtraGainControls)\s*\('
+          for i,line in enumerate(lines):
+              if re.search(methods,line) and re.search(r'^\s*(?:private |public |protected )?(?:static )?(?:void|boolean|int|LinearLayout|View) ',line):
+                  print(f'--- method at {i+1} ---')
+                  count=0
+                  opened=False
+                  for j in range(i,min(i+220,len(lines))):
+                      s=lines[j]
+                      print(f'{j+1}: {s}')
+                      count+=s.count('{')-s.count('}')
+                      opened=opened or '{' in s
+                      if opened and count<=0: break
+          for name in ('UniversalBluetoothPanel.java','UniversalMediaVolume.java','BluetoothVolumeRoute.java'):
+              p=Path(name)
+              if p.exists():
+                  print(f'--- {name} ---')
+                  print(p.read_text())
+          PY
