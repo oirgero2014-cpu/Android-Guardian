@@ -22,10 +22,9 @@ jobs:
           echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  source.zip' | sha256sum -c -
           unzip -q source.zip
           cd Guardian48-Fonte-116-r11-revisada/app/src/main/java/org/androidguardian/app
-          sed -n '1,315p;840,920p;1010,1110p' CarMicActivity.java
-          echo '--- related tests ---'
           cd ../../../../../../
-          pwd
-          grep -R -nE 'UniversalBluetoothPanel|universalBluetooth|Controle de volume Bluetooth|CONTROLE DE VOLUME BLUETOOTH|Testar sincronização|Volume Booster' src/screenTest src/test | head -150 || true
-          echo '--- test files ---'
-          find src/screenTest -type f -iname '*Bluetooth*' -o -iname '*Booster*' -o -iname '*Volume*' | head -40 || true
+          grep -R -n 'UniversalBluetoothPanel' src/main | head -50
+          cat src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
+          sed -n '1,65p;145,216p;247,330p' src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
+          sed -n '1,145p' src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+          grep -nE 'onTouchEvent|performClick|updateNormal|setContentDescription' src/main/java/org/androidguardian/app/BoosterInstrument.java
