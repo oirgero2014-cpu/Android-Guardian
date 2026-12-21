@@ -1,0 +1,73 @@
+name: Guardian 48 Build 116 R11 - validacao
+on:
+  push:
+    branches: [ci/guardian48-116-r11-revisada]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Restore exact R11 source checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat ci-source/part-*.b64 | base64 -d > Guardian48-Fonte-116-r11-revisada.zip
+          echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  Guardian48-Fonte-116-r11-revisada.zip' | sha256sum -c -
+          unzip -q Guardian48-Fonte-116-r11-revisada.zip
+      - name: Compile unsigned APK and run unit tests and lint
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Test horizontal controls and settings navigation
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: |
+          gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.UniversalBluetoothPanelTest' --tests 'org.androidguardian.app.AutoCarSettingsNavigationTest' --tests 'org.androidguardian.app.UniversalMediaVolumeSessionTest' --no-daemon
+      - name: Verify package and save unsigned validation artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd Guardian48-Fonte-116-r11-revisada
+          mapfile -t apks < <(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt2" dump badging "$apk" > /tmp/guardian-badging.txt
+          grep -F "package: name='org.androidguardian.app.test0204' versionCode='116' versionName='0.22.48-dev'" /tmp/guardian-badging.txt
+          if "$tools/apksigner" verify "$apk"; then
+            echo 'Unexpected signature; validation artifact must be unsigned.'
+            exit 1
+          fi
+          mkdir -p ../validation
+          cp "$apk" ../validation/Guardian48-116-r11-VALIDACAO-SEM-ASSINATURA.apk
+          cp /tmp/guardian-badging.txt ../validation/package.txt
+          cd ../validation
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guardian48-116-r11-unsigned-validation
+          path: validation/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guardian48-116-r11-test-reports
+          path: |
+            Guardian48-Fonte-116-r11-revisada/app/build/reports/
+            Guardian48-Fonte-116-r11-revisada/app/build/test-results/
+            Guardian48-Fonte-116-r11-revisada/app/build/guardian-screens/
+          if-no-files-found: ignore
