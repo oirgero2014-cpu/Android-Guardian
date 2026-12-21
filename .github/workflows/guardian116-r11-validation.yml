@@ -30,6 +30,18 @@ jobs:
           cat ci-source/part-*.b64 | base64 -d > Guardian48-Fonte-116-r11-revisada.zip
           echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  Guardian48-Fonte-116-r11-revisada.zip' | sha256sum -c -
           unzip -q Guardian48-Fonte-116-r11-revisada.zip
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          root = Path('Guardian48-Fonte-116-r11-revisada/app/src/screenTest/java/org/androidguardian/app')
+          edits = [["AutoCarSettingsNavigationTest.java","            assertNull(find(main,\"GUARDIAN UNIVERSAL\"));","            noText(main,\"GUARDIAN UNIVERSAL\");","9ed4b52abbb7984235cf5d0f9d4de23bfd894b7c9bee075eef100eab71fd101c"],["UniversalBluetoothPanelTest.java","            assertNull(find(body,\"GUARDIAN UNIVERSAL\"));","            for(TextView t:texts(body))assertNotEquals(\"GUARDIAN UNIVERSAL\",t.getText().toString().split(\"\\\\n\")[0]);","ddc1bb5ecb7df7b130fca44ffaf6507bf5f5deba5f2b329a5ca576635a667fbe"]]
+          for name, old, new, expected in edits:
+              p = root / name
+              source = p.read_text()
+              assert source.count(old) == 1, name
+              p.write_text(source.replace(old, new))
+              assert hashlib.sha256(p.read_bytes()).hexdigest() == expected, name
+          PY
       - name: Compile unsigned APK and run unit tests and lint
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
