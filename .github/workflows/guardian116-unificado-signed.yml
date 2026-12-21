@@ -1,0 +1,91 @@
+name: Guardian 48 Build 116 - Painel Unico Teste Assinado
+on:
+  push:
+    branches: [ci/guardian48-116-painel-unificado-teste]
+    paths: ['.github/workflows/guardian116-unificado-signed.yml', 'ci-source/unify-panel.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Restore exact R11 source checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat ci-source/part-*.b64 | base64 -d > Guardian48-Fonte-116-r11-revisada.zip
+          echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  Guardian48-Fonte-116-r11-revisada.zip' | sha256sum -c -
+          unzip -q Guardian48-Fonte-116-r11-revisada.zip
+          python3 ci-source/unify-panel.py
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          p = Path('Guardian48-Fonte-116-r11-revisada/app/build.gradle')
+          source = p.read_text()
+          edits = [["   applicationIdSuffix (autoCarStandalone ? \".autocar${android.defaultConfig.versionCode}r2\" : '.test0204')","   applicationIdSuffix (autoCarStandalone ? \".paneltrial\" : \".test0204\")"],["   resValue 'string', 'guardian_app_label', \"Guardian Teste ${android.defaultConfig.versionName}\"","   resValue 'string', 'guardian_app_label', (autoCarStandalone ? \"Guardian Painel Unico Teste\" : \"Guardian Teste ${android.defaultConfig.versionName}\")"]]
+          for old, new in edits:
+              assert source.count(old) == 1
+              source = source.replace(old, new)
+          p.write_text(source)
+          PY
+      - name: Compile signed trial APK and run unit tests and lint
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=false -PautocarStandalone=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Test unified Booster, original design and settings navigation
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: |
+          gradle -PguardianUnsigned=false -PautocarStandalone=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.UnifiedBoosterPanelTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.AutoCarSettingsNavigationTest' --tests 'org.androidguardian.app.UniversalMediaVolumeSessionTest' --no-daemon
+      - name: Verify separate package and trial signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd Guardian48-Fonte-116-r11-revisada
+          mapfile -t apks < <(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt2" dump badging "$apk" > /tmp/guardian-trial-badging.txt
+          grep -F "package: name='org.androidguardian.app.paneltrial' versionCode='116' versionName='0.22.48-dev'" /tmp/guardian-trial-badging.txt
+          grep -Fx "application-label:'Guardian Painel Unico Teste'" /tmp/guardian-trial-badging.txt
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > /tmp/guardian-trial-cert.txt
+          grep -F 'Signer #1 certificate SHA-256 digest:' /tmp/guardian-trial-cert.txt
+          if grep -Eqi '7e2c63ca9265f312438596fa36e467e1af1b6a1308581aee4eb06fdf29ea1a95|acb7df82c6f4086bae3feb1d510c4b9bc287f4e41a5e692a47872a2c63796303' /tmp/guardian-trial-cert.txt; then
+            echo 'Unexpected original certificate; this test build must use distinct signing.'
+            exit 1
+          fi
+          "$tools/zipalign" -c -v 4 "$apk"
+          mkdir -p ../trial
+          cp "$apk" ../trial/Guardian48-116-Painel-Unificado-Teste.apk
+          cp /tmp/guardian-trial-badging.txt ../trial/package.txt
+          cp /tmp/guardian-trial-cert.txt ../trial/certificate.txt
+          cd ../trial
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guardian48-116-painel-unificado-teste-apk
+          path: trial/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guardian48-116-painel-unificado-teste-reports
+          path: |
+            Guardian48-Fonte-116-r11-revisada/app/build/reports/
+            Guardian48-Fonte-116-r11-revisada/app/build/test-results/
+            Guardian48-Fonte-116-r11-revisada/app/build/guardian-screens/
+          if-no-files-found: ignore
