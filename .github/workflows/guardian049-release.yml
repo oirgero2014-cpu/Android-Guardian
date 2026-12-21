@@ -1,0 +1,94 @@
+name: Guardian 049 - validacao e atualizacao com assinatura original
+on:
+  push:
+    branches: [ci/guardian049-volume-definitivo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Restore verified R11 and apply isolated 049 changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat ci-source/part-*.b64 | base64 -d > base.zip
+          echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  base.zip' | sha256sum -c -
+          unzip -q base.zip
+          cd Guardian48-Fonte-116-r11-revisada
+          git apply --check ../ci-source/guardian049-volume.patch
+          git apply ../ci-source/guardian049-volume.patch
+          grep -F "versionCode 117; versionName '0.22.49'" app/build.gradle
+      - name: Compile unsigned validation, unit tests and lint
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Verify Bluetooth panel, independent volume, booster and settings
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.UniversalBluetoothPanelTest' --tests 'org.androidguardian.app.AutoCarSettingsNavigationTest' --tests 'org.androidguardian.app.UniversalMediaVolumeSessionTest' --tests 'org.androidguardian.app.BluetoothVolumeRouteTest' --no-daemon
+      - name: Build update only with the authorized original key
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.GUARDIAN_KEYSTORE_B64 }}
+          GUARDIAN_STOREPASS: ${{ secrets.GUARDIAN_STOREPASS }}
+          GUARDIAN_KEYPASS: ${{ secrets.GUARDIAN_KEYPASS }}
+          GUARDIAN_KEY_ALIAS: ${{ secrets.GUARDIAN_KEY_ALIAS }}
+          FIREBASE_JSON_B64: ${{ secrets.GUARDIAN_FIREBASE_CONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$GUARDIAN_STOREPASS" || -z "$GUARDIAN_KEYPASS" ]]; then
+            echo 'Release blocked: original authorized signing configuration is unavailable.'
+            exit 1
+          fi
+          umask 077
+          export GUARDIAN_SIGNING_FILE="$RUNNER_TEMP/guardian049-signing.jks"
+          trap 'rm -f "$GUARDIAN_SIGNING_FILE" app/google-services.json' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$GUARDIAN_SIGNING_FILE"
+          unset KEYSTORE_B64
+          if [[ -n "$FIREBASE_JSON_B64" ]]; then
+            printf '%s' "$FIREBASE_JSON_B64" | base64 -d > app/google-services.json
+            python3 -c 'import json; c=json.load(open("app/google-services.json")); assert any(x.get("client_info",{}).get("android_client_info",{}).get("package_name")=="org.androidguardian.app.test0204" for x in c["client"]), "Firebase configuration is not for the installed package"'
+          fi
+          unset FIREBASE_JSON_B64
+          gradle -PguardianUnsigned=false -PautocarStandalone=false :app:assembleDebug --no-daemon
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/guardian049-package.txt"
+          grep -F "package: name='org.androidguardian.app.test0204' versionCode='117' versionName='0.22.49'" "$RUNNER_TEMP/guardian049-package.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/guardian049-certificate.txt"
+          grep -Fix 'Signer #1 certificate SHA-256 digest: acb7df82c6f4086bae3feb1d510c4b9bc287f4e41a5e692a47872a2c63796303' "$RUNNER_TEMP/guardian049-certificate.txt"
+          "$tools/zipalign" -c -v 4 "$apk"
+          mkdir -p ../dist049
+          cp "$apk" ../dist049/Android-Guardian-049.apk
+          cp "$RUNNER_TEMP/guardian049-package.txt" ../dist049/package.txt
+          cp "$RUNNER_TEMP/guardian049-certificate.txt" ../dist049/certificate.txt
+          cd ../dist049
+          sha256sum Android-Guardian-049.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-Guardian-049-assinatura-original
+          path: dist049/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Guardian049-relatorios
+          path: |
+            Guardian48-Fonte-116-r11-revisada/app/build/reports/
+            Guardian48-Fonte-116-r11-revisada/app/build/test-results/
+          if-no-files-found: ignore
