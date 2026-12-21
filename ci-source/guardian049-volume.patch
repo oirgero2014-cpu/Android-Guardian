@@ -1,0 +1,277 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 116; versionName '0.22.48-dev' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 117; versionName '0.22.49' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+@@ -30,7 +30,7 @@
+    else if (stableSigning) signingConfig signingConfigs.guardianTrial
+    applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.test0204')
+    // The installer label uses the same version as the manifest, not a manually updated XML.
+-   resValue 'string', 'guardian_app_label', "Guardian Teste ${android.defaultConfig.versionName}"
++   resValue 'string', 'guardian_app_label', "Android Guardian 049"
+   }
+  }
+ }
+--- a/app/src/main/java/org/androidguardian/app/BluetoothVolumeRoute.java
++++ b/app/src/main/java/org/androidguardian/app/BluetoothVolumeRoute.java
+@@ -20,13 +20,13 @@
+             this.muted=muted;this.selected=selected;this.writer=writer;
+         }
+         static Reading unavailable(){return new Reading("","",0,0,0,false,false,false,null);}
+-        boolean canControl(boolean verified){return writable&&(selected||verified);}
++        boolean canControlIndependently(){return writable&&selected;}
+         boolean valid(){return !key.isEmpty()&&AutoCarVolumePolicy.valid(min,max,current);}
+         int range(){return valid()?max-min:0;}
+         int progress(){return valid()?current-min:0;}
+         boolean same(Reading other){return valid()&&other!=null&&other.valid()&&key.equals(other.key)&&min==other.min&&max==other.max;}
+         void set(int progress){
+-            if(!writable)throw new IllegalStateException("Unavailable output");
++            if(!canControlIndependently())throw new IllegalStateException("Unavailable independent output");
+             writer.set(AutoCarVolumePolicy.target(min,max,progress));
+         }
+         void step(int direction){set(progress()+(direction>0?1:-1));}
+@@ -116,6 +116,7 @@
+                         MediaRouter2.RoutingController active=r.getSystemController();
+                         List<MediaRoute2Info> actual=active.getSelectedRoutes();
+                         if(actual.size()!=1||!id.equals(actual.get(0).getId())
++                            ||!btRoute(actual.get(0).getType())
+                             ||active.getVolumeHandling()!=MediaRoute2Info.PLAYBACK_VOLUME_VARIABLE
+                             ||actual.get(0).getVolumeHandling()!=MediaRoute2Info.PLAYBACK_VOLUME_VARIABLE
+                             ||actual.get(0).getVolumeMax()!=active.getVolumeMax()
+@@ -126,19 +127,15 @@
+             }
+         }catch(RuntimeException unavailable){}
+         // Some OEMs expose only a generic system route. A unique predicted media device
+-        // can still use Android's media stream, but the receiver's own volume is not proven.
++        // is diagnostic only; do not change the phone media stream.
+         if(audio!=null)try{
+             AudioDeviceInfo device=uniquePredicted();
+             if(device==null)return Reading.unavailable();
+             int id=device.getId();
+             int min=audio.getStreamMinVolume(AudioManager.STREAM_MUSIC),max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+             int current=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+-            return new Reading("media:"+id,device.getProductName().toString(),min,max,current,!audio.isVolumeFixed(),
+-                audio.isStreamMute(AudioManager.STREAM_MUSIC)||current==min,false,value->{
+-                    AudioDeviceInfo now=uniquePredicted();
+-                    if(now==null||now.getId()!=id||audio.isVolumeFixed())throw new IllegalStateException("Output changed");
+-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC,value,AudioManager.FLAG_SHOW_UI);
+-                });
++            return new Reading("media:"+id,device.getProductName().toString(),min,max,current,false,
++                audio.isStreamMute(AudioManager.STREAM_MUSIC)||current==min,false,null);
+         }catch(RuntimeException unavailable){}
+         return Reading.unavailable();
+     }
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -178,54 +178,41 @@
+             startActivity(new Intent(CarMicActivity.this,BluetoothCenterActivity.class));
+         }
+     }
+-    // Follow Android's media stream, just like the phone's physical volume keys.
+-    // A physical receiver's reported volume is a separate diagnostic, not a prerequisite.
++    // The universal control targets the selected Bluetooth receiver, not STREAM_MUSIC.
++    // Android may link its media indicator to absolute Bluetooth volume; never issue a
++    // direct phone stream-volume command from this panel.
++    private BluetoothVolumeRoute.Reading shownUniversalRoute;
+     private void refreshUniversalBluetooth(){
+         if(universalBluetooth==null||universalRoute==null)return;
+         BluetoothVolumeRoute.Reading receiver=universalRoute.read();
+         boolean verified=volumeSync.observe(receiver);
++        shownUniversalRoute=receiver;
+         if(!receiver.key.equals(mutedRoute)){mutedRoute="";mutedRestore=-1;}
+-        UniversalMediaVolume.State media=UniversalMediaVolume.read(getSystemService(AudioManager.class),null);
+         universalBluetooth.showReceiver(receiver.name,receiver.selected);
+-        if(media.valid&&(!media.fixed||!receiver.canControl(verified)||!verified)){
+-            universalBluetooth.setVolumePath(media.path(),false);
+-            universalBluetooth.sync(media.range(),media.progress(),media.writable(),media.seekable(),
+-                media.mutable(),media.muted);
+-        }else if(receiver.canControl(verified)&&verified){
+-            universalBluetooth.setVolumePath("Volume da saída confirmado · "+receiver.current+"/"+receiver.max,false);
++        if(receiver.canControlIndependently()){
++            universalBluetooth.setVolumePath((verified?"Volume sincronizado":"Volume da saída Bluetooth")+" · "+receiver.current+"/"+receiver.max,false);
+             universalBluetooth.sync(receiver.range(),receiver.progress(),true,true,true,receiver.muted);
+         }else{
+-            universalBluetooth.setVolumePath("Volume de mídia indisponível",false);
++            universalBluetooth.setVolumePath(receiver.valid()?"Saída sem controle de volume independente":"Selecione uma saída Bluetooth compatível",false);
+             universalBluetooth.sync(0,0,false,false,false,false);
+         }
+         if(extraSlider!=null)universalBluetooth.syncExtra(chosenExtraGain(),extraSlider.isEnabled());
+     }
+     private void changeUniversalVolume(int progress,int delta,boolean toggleMute){
+-        AudioManager audio=getSystemService(AudioManager.class);
+-        UniversalMediaVolume.State media=UniversalMediaVolume.read(audio,null);
+         BluetoothVolumeRoute.Reading receiver=universalRoute.read();
+-        boolean verified=volumeSync.observe(receiver);
+         try{
+-            if(media.writable()){
+-                if(toggleMute){
+-                    if(!media.muted&&(extraGain.active()||activation.pending()))
+-                        stopExtraGain("Mudo acionado. O ganho foi zerado.");
+-                    UniversalMediaVolume.toggleMute(audio,media,0);
+-                }else if(delta!=0)UniversalMediaVolume.step(audio,media,delta);
+-                else UniversalMediaVolume.set(audio,media,progress);
+-            }else if(receiver.canControl(verified)&&verified){
+-                // Preserve the verified route-specific control for fixed Android media streams.
+-                if(toggleMute){
++            if(!receiver.canControlIndependently()||shownUniversalRoute==null||!shownUniversalRoute.same(receiver)){
++                universalBluetooth.showFeedback("Saída Bluetooth mudou ou não oferece volume independente. Selecione a saída e tente novamente.");
++                return;
++            }
++            if(toggleMute){
++                if(!receiver.muted){
+                     if(extraGain.active()||activation.pending())stopExtraGain("Mudo acionado. O ganho foi zerado.");
+-                    if(!receiver.muted){mutedRoute=receiver.key;mutedRestore=receiver.progress();receiver.set(0);}
+-                    else if(receiver.key.equals(mutedRoute)&&mutedRestore>0)receiver.set(mutedRestore);
+-                    else {universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
+-                }else if(delta!=0)receiver.step(delta);
+-                else receiver.set(progress);
+-            }else{
+-                universalBluetooth.showFeedback("O Android informou volume fixo ou indisponível. Use o controle do equipamento.");
+-                return;
+-            }
++                    mutedRoute=receiver.key;mutedRestore=receiver.progress();receiver.set(0);
++                }else if(receiver.key.equals(mutedRoute)&&mutedRestore>0)receiver.set(mutedRestore);
++                else {universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
++            }else if(delta!=0)receiver.step(delta);
++            else receiver.set(progress);
+             checkExtraGain();
+         }catch(RuntimeException unavailable){
+             universalBluetooth.showFeedback("O Android não aceitou o comando nesta saída.");
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
+@@ -59,7 +59,7 @@
+             CarMicActivity a=c.get(); ViewGroup main=root(a);
+             for(String label:new String[]{"Personalizar AutoCar","Diagnóstico de áudio","Compatibilidade automotiva","Executar diagnóstico"})noText(main,label);
+             assertNotNull(find(main,"AutoCar 3D"));
+-            assertNull(find(main,"GUARDIAN UNIVERSAL"));
++            noText(main,"GUARDIAN UNIVERSAL");
+             View gear=icon(main,"Configurações do AutoCar");
+             assertNotNull(gear);gear.performClick();
+             Intent intent=shadowOf(a).getNextStartedActivity();
+--- a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
+@@ -150,64 +150,25 @@
+         }
+         return null;
+     }
+-    @Test public void sameActivityControlsActualAndroidMediaAndVolumeInSimulation() {
++    @Test public void universalPanelNeverWritesUnconfirmedPhoneMediaVolume(){
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+             CarMicActivity a=c.get();
+-            shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT);
+             AudioManager audio=a.getSystemService(AudioManager.class);
+-            route(a,AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+             shadowOf(audio).setStreamMaxVolume(15);
+-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,15,0);
++            audio.setStreamVolume(AudioManager.STREAM_MUSIC,8,0);
+             UniversalBluetoothPanel p=locate(root(a),UniversalBluetoothPanel.class);
+-            p.sync(15,15,true,true,true,false);
+-            // The original slider is synchronized by the existing onResume/refresh path.
+-            a.onWindowFocusChanged(true);
+-            c.pause().resume();
+-            // Independently of the top panel's direct player selection, Universal follows Android media.
+-            android.widget.CheckBox system=(android.widget.CheckBox)find(root(a),"Modo Android • controlar o player do sistema");
+-            assertNotNull(system);
+-            system.setChecked(false);
+-            route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+-            // Unlike R10, do not run the receiver-volume verification before using controls.
+-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,8,0);
+-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+-            SeekBar initial=slider(p,"Volume");
+-            assertNotNull(initial);assertTrue(initial.isEnabled());
+-            assertEquals(8,initial.getProgress());
+-            route(a,AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+-            assertTrue(initial.isEnabled());assertEquals(8,initial.getProgress());
+-            route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,15,0);
+-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+-            action(p,"Conectar ou trocar dispositivo Bluetooth").performClick();
+-            android.content.Intent selected=shadowOf(a).getNextStartedActivity();
+-            assertNotNull(selected);
+-            assertEquals(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,selected.getAction());
+-            assertFalse(system.isChecked());
+-            action(p,"− Diminuir").performClick();
+-            assertEquals(14,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            action(p,"＋ Aumentar").performClick();
+-            assertEquals(15,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            SeekBar volume=slider(p,"Volume");assertNotNull(volume);
+-            // Test through the actual panel, not just a native SeekBar method call.
+-            int w=a.getResources().getDisplayMetrics().widthPixels-48;
+-            p.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+-            p.layout(0,0,w,p.getMeasuredHeight());
+-            tapPanel(p,action(p,"− Diminuir"),0.5f); // down, through the image's actual hit region
+-            assertEquals(14,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            tapPanel(p,action(p,"＋ Aumentar"),0.5f); // up
+-            assertEquals(15,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            tapPanel(p,volume,0.25f,0.5f); // horizontal normal slider, lower end
+-            assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC)<15);
+-            // A subsequent physical/API change is not overwritten by stale UI.
+-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,5,0);
+-            tapPanel(p,action(p,"＋ Aumentar"),0.5f);
+-            assertEquals(6,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            tapPanel(p,action(p,"Mudo"),0.5f); // mute
+-            assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC));
+-            tapPanel(p,action(p,"Desmutar"),0.5f); // unmute
+-            assertFalse(audio.isStreamMute(AudioManager.STREAM_MUSIC));
++            for(int type:new int[]{AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP}){
++                route(a,type);
++                org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
++                assertFalse(slider(p,"Volume").isEnabled());
++                assertFalse(action(p,"− Diminuir").isEnabled());
++                assertFalse(action(p,"＋ Aumentar").isEnabled());
++                org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"changeUniversalVolume",
++                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class,2),
++                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class,0),
++                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class,false));
++                assertEquals(8,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
++            }
+         }
+     }
+     @Test public void boosterShortcutIsHorizontalAndIndependentOfNormalVolume(){
+@@ -283,7 +244,7 @@
+             assertNotNull(find(body.getChildAt(3),"GUARDIANEQ"));
+             assertNotNull(find(body.getChildAt(4),"Volume Booster"));
+             assertEquals(5,body.indexOfChild(cabin));
+-            assertNull(find(body,"GUARDIAN UNIVERSAL"));
++            for(TextView t:texts(body))assertNotEquals("GUARDIAN UNIVERSAL",t.getText().toString().split("\\n")[0]);
+             int screenWidth=a.getResources().getDisplayMetrics().widthPixels;
+             int screenHeight=a.getResources().getDisplayMetrics().heightPixels;
+             measure(root(a),screenWidth,screenHeight);
+--- a/app/src/test/java/org/androidguardian/app/BluetoothVolumeRouteTest.java
++++ b/app/src/test/java/org/androidguardian/app/BluetoothVolumeRouteTest.java
+@@ -7,14 +7,25 @@
+     @Test public void selectedRouteCommandsUseTheReceiversReportedScale(){
+         int[] output={5}, phone={15};
+         BluetoothVolumeRoute.Reading r=new BluetoothVolumeRoute.Reading("car","Car BT",0,100,5,true,false,true,v->output[0]=v);
+-        assertTrue(r.canControl(false));
++        assertTrue(r.canControlIndependently());
+         r.step(1);assertEquals(6,output[0]);assertEquals(15,phone[0]);
+         r.set(22);assertEquals(22,output[0]);assertEquals(15,phone[0]);
+     }
+     @Test public void predictedLocalStreamCannotBeUsedAsReceiverWithoutVerification(){
+         BluetoothVolumeRoute.Reading r=new BluetoothVolumeRoute.Reading("bt","Car BT",0,15,15,true,false,false,v->{});
+-        assertFalse(r.canControl(false));assertTrue(r.canControl(true));
+-        assertFalse(BluetoothVolumeRoute.Reading.unavailable().canControl(true));
++        assertFalse(r.canControlIndependently());
++        try{r.step(1);fail("Predicted route must not write phone volume");}catch(IllegalStateException expected){}
++        assertFalse(BluetoothVolumeRoute.Reading.unavailable().canControlIndependently());
++    }
++    @Test public void fixedAndInvalidReceiverNeverWrites(){
++        int[] commands={0};
++        BluetoothVolumeRoute.Reading fixed=new BluetoothVolumeRoute.Reading("car","Radio",0,15,8,false,false,true,v->commands[0]++);
++        BluetoothVolumeRoute.Reading invalid=new BluetoothVolumeRoute.Reading("car","Radio",0,15,16,true,false,true,v->commands[0]++);
++        for(BluetoothVolumeRoute.Reading r:new BluetoothVolumeRoute.Reading[]{fixed,invalid}){
++            assertFalse(r.canControlIndependently());
++            try{r.set(2);fail("Unavailable receiver must not write");}catch(IllegalStateException expected){}
++        }
++        assertEquals(0,commands[0]);
+     }
+     @Test public void syncMustBeObservedOnSameRouteAndScale(){
+         BluetoothVolumeRoute.SyncCheck check=new BluetoothVolumeRoute.SyncCheck();
