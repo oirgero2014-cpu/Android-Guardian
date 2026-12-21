@@ -1,4 +1,4 @@
-name: Guardian 0.22.50 - remover painel de volume Bluetooth
+name: Guardian 0.22.50 - Guardian Universal na engrenagem
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -39,12 +39,14 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-test.patch
           echo 'df0eec99f81ee2dfa7e709acf41399d2b4876eff3861d0021cc856a0c03ab6b5  patches/guardian50-remove-card.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-remove-card.patch
+          echo '3936a0a111c2fc58528dbd4eeaa79ecc346d01951e0a3d9f9b242a5d97cbf19e  patches/guardian50-move-universal.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-move-universal.patch
       - name: Compile and test the independent test package
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify the removed card and adjacent panels
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --no-daemon
+        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --no-daemon
       - name: Verify package identity and APK signature
         shell: bash
         run: |
@@ -53,22 +55,22 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p trial
           "$tools/aapt2" dump badging "$apk" > trial/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='118' versionName='0.22.50'" trial/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='119' versionName='0.22.50'" trial/package.txt
           grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
           "$tools/zipalign" -c -v 4 "$apk"
-          cp "$apk" trial/Guardian-0.22.50-Sem-Painel-Bluetooth-Teste.apk
+          cp "$apk" trial/Guardian-0.22.50-Universal-Engrenagem-Teste.apk
           cd trial
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-0.22.50-sem-painel-bluetooth-apk
+          name: guardian-0.22.50-universal-engrenagem-apk
           path: trial/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.50-sem-painel-bluetooth-reports
+          name: guardian-0.22.50-universal-engrenagem-reports
           path: |
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
