@@ -1,0 +1,438 @@
+diff --git a/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java b/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
+index 35e1e09..7ca354b 100644
+--- a/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
++++ b/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
+@@ -3,124 +3,120 @@ package org.androidguardian.app;
+ import android.Manifest;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
+-import android.media.AudioFormat;
+-import android.media.AudioRecord;
+ import android.media.AudioRecordingConfiguration;
+ import android.media.MediaRecorder;
+ import android.os.Handler;
+ import android.os.Looper;
+-import android.os.SystemClock;
+-import java.util.Arrays;
++import android.system.Os;
++import java.io.FileDescriptor;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.function.BooleanSupplier;
+ 
+-/** Native Android audio input, drained to transient RAM and discarded immediately. */
++/**
++ * Actual Android recorder engine, without launching the external recorder app.
++ * The seekable output is anonymous, bounded temporary memory; no path or
++ * MediaStore entry is created. There is no microphone-to-speaker loopback.
++ */
+ final class EphemeralMicrophone implements MicrophoneSession {
+-    private final Context context;
+-    private final Handler main=new Handler(Looper.getMainLooper());
+-    private final Object lock=new Object();
+-    private AudioRecord record;
+-    private Thread worker;
+-    private boolean closed;
++    private static final ExecutorService ENGINE_THREAD=Executors.newSingleThreadExecutor(r->{
++        Thread t=new Thread(r,"GuardianNativeRecorder");t.setDaemon(true);return t;
++    });
++    private static final int SESSION_LIMIT_MS=60*60*1000;
++    private static final long SESSION_LIMIT_BYTES=32L*1024*1024;
++    private final NativeRecorderLoop loop;
+ 
+-    EphemeralMicrophone(Context context){this.context=context.getApplicationContext();}
+-
+-    @Override public void start(Listener listener){
+-        synchronized(lock){
+-            if(closed||worker!=null)return;
+-            worker=new Thread(()->runCapture(listener),"GuardianMicSession");
+-            worker.start();
+-        }
++    EphemeralMicrophone(Context context){
++        Context app=context.getApplicationContext();
++        Handler main=new Handler(Looper.getMainLooper());
++        loop=new NativeRecorderLoop(ENGINE_THREAD,action->main.post(action),()->new Engine(app));
+     }
+ 
+-    @android.annotation.SuppressLint("MissingPermission") // Permission is checked below before every construction.
+-    private AudioRecord createCapture(){
+-        if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+-            return null;
+-        for(int rate:new int[]{16000,44100,48000}){
+-            AudioRecord candidate=null;
+-            try{
+-                int min=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+-                if(min<=0)continue;
+-                candidate=new AudioRecord.Builder()
+-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+-                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
+-                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+-                    .setBufferSizeInBytes(Math.max(min*2,4096)).build();
+-                if(candidate.getState()==AudioRecord.STATE_INITIALIZED)return candidate;
+-            }catch(RuntimeException unavailable){/* Try a standard supported rate. */}
+-            release(candidate);
+-        }
+-        return null;
+-    }
++    @Override public void start(Listener listener){loop.start(listener);}
++    @Override public void close(){loop.close();}
+ 
+-    private void runCapture(Listener listener){
+-        short[] scratch=new short[2048];
+-        AudioRecord candidate=null;
+-        boolean failed=false;
+-        try{
+-            candidate=createCapture();
+-            if(candidate==null){failed=true;return;}
+-            synchronized(lock){
+-                if(closed)return;
+-                record=candidate;candidate=null;
+-                if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){failed=true;return;}
+-                record.startRecording();
+-                if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING){failed=true;return;}
+-            }
+-            boolean confirmed=false;
+-            long lastData=SystemClock.elapsedRealtime(),lastPolicyCheck=0;
+-            while(true){
+-                int count;
+-                synchronized(lock){
+-                    if(closed||record==null)break;
+-                    long now=SystemClock.elapsedRealtime();
+-                    if(!confirmed||now-lastPolicyCheck>=500){
+-                        AudioRecordingConfiguration cfg=record.getActiveRecordingConfiguration();
+-                        if(cfg!=null&&cfg.isClientSilenced()){failed=true;break;}
+-                        lastPolicyCheck=now;
+-                    }
+-                    count=record.read(scratch,0,scratch.length,AudioRecord.READ_NON_BLOCKING);
++    private static final class Engine implements NativeRecorderLoop.Engine {
++        private final Context context;
++        private volatile MediaRecorder recorder;
++        private FileDescriptor temporary;
++        private volatile boolean ended;
++        private boolean recording;
++
++        Engine(Context context){this.context=context;}
++
++        @android.annotation.SuppressLint("MissingPermission")
++        @Override public void open(BooleanSupplier cancelled) throws Exception{
++            if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
++                throw new SecurityException("Microphone permission missing");
++            // Prefer the same normal recorder path as a recording app. Let the
++            // device select its default microphone/recording preprocessing.
++            Exception failure=null;
++            for(int source:new int[]{MediaRecorder.AudioSource.DEFAULT,MediaRecorder.AudioSource.MIC}){
++                try{
++                    if(cancelled.getAsBoolean())return;
++                    begin(source,cancelled);
++                    return;
++                }catch(Exception unavailable){
++                    failure=unavailable;
++                    close();
++                    ended=false;
+                 }
+-                Arrays.fill(scratch,(short)0);
+-                if(count<0){failed=true;break;}
+-                if(count>0){
+-                    lastData=SystemClock.elapsedRealtime();
+-                    if(!confirmed){confirmed=true;main.post(()->{if(!isClosed())listener.started();});}
+-                }else if(SystemClock.elapsedRealtime()-lastData>=3000L){failed=true;break;}
+-                Thread.sleep(count==0?20:5);
+             }
+-        }catch(InterruptedException stopped){
+-            Thread.currentThread().interrupt();
+-        }catch(RuntimeException unavailable){
+-            failed=true;
+-        }finally{
+-            Arrays.fill(scratch,(short)0);
+-            release(candidate);
+-            boolean report;
+-            synchronized(lock){
+-                report=failed&&!closed;
+-                release(record);record=null;closed=true;worker=null;
+-            }
+-            if(report)main.post(listener::failed);
++            throw failure==null?new IllegalStateException("Recorder unavailable"):failure;
+         }
+-    }
+ 
+-    private boolean isClosed(){synchronized(lock){return closed;}}
++        @android.annotation.SuppressLint("MissingPermission")
++        private void begin(int source,BooleanSupplier cancelled) throws Exception{
++            // Public Android API (API 30+; Guardian's minSdk is 33).
++            // No disk filename, no recording list, no network target.
++            temporary=Os.memfd_create("guardian-temporary-recorder",0);
++            recorder=new MediaRecorder(context);
++            recorder.setOnErrorListener((r,what,extra)->{if(r==recorder)ended=true;});
++            recorder.setOnInfoListener((r,what,extra)->{
++                if(r==recorder&&(what==MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
++                    ||what==MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED))ended=true;
++            });
++            recorder.setAudioSource(source);
++            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
++            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
++            recorder.setAudioChannels(1);
++            recorder.setAudioEncodingBitRate(64000);
++            recorder.setMaxDuration(SESSION_LIMIT_MS);
++            recorder.setMaxFileSize(SESSION_LIMIT_BYTES);
++            recorder.setOutputFile(temporary);
++            recorder.prepare();
++            if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
++                throw new SecurityException("Microphone permission revoked");
++            if(cancelled.getAsBoolean())return;
++            recorder.start();
++            recording=true;
++        }
+ 
+-    @Override public void close(){
+-        Thread running;
+-        synchronized(lock){
+-            closed=true;
+-            release(record);record=null;
+-            running=worker;
++        @Override public boolean active(){
++            if(!recording||ended||recorder==null||
++                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return false;
++            try{
++                AudioRecordingConfiguration config=recorder.getActiveRecordingConfiguration();
++                // Some devices report the configuration asynchronously.
++                // The successful start is the native-engine status, not proof of car audio.
++                return config==null||!config.isClientSilenced();
++            }catch(RuntimeException unavailable){return false;}
+         }
+-        if(running!=null&&running!=Thread.currentThread())running.interrupt();
+-    }
+ 
+-    private static void release(AudioRecord input){
+-        if(input==null)return;
+-        try{if(input.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING)input.stop();}
+-        catch(RuntimeException ignored){}
+-        try{input.release();}catch(RuntimeException ignored){}
++        @Override public void close(){
++            MediaRecorder current=recorder;recorder=null;
++            if(current!=null){
++                try{current.setOnErrorListener(null);current.setOnInfoListener(null);}
++                catch(RuntimeException ignored){}
++                if(recording)try{current.stop();}catch(RuntimeException ignored){}
++                try{current.release();}catch(RuntimeException ignored){}
++            }
++            recording=false;
++            FileDescriptor fd=temporary;temporary=null;
++            if(fd!=null){
++                try{Os.ftruncate(fd,0);}catch(Exception ignored){}
++                try{Os.close(fd);}catch(Exception ignored){}
++            }
++        }
+     }
+ }
+diff --git a/app/src/main/java/org/androidguardian/app/MicrophoneSession.java b/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
+index dc211db..9f3a422 100644
+--- a/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
++++ b/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
+@@ -1,6 +1,6 @@
+ package org.androidguardian.app;
+ 
+-/** One explicit, foreground-only microphone session. No audio is exposed. */
++/** One explicit, foreground-only microphone session. No persisted recording or microphone playback. */
+ interface MicrophoneSession {
+     interface Listener {
+         void started();
+diff --git a/app/src/main/java/org/androidguardian/app/NativeRecorderLoop.java b/app/src/main/java/org/androidguardian/app/NativeRecorderLoop.java
+new file mode 100644
+index 0000000..65c5089
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/NativeRecorderLoop.java
+@@ -0,0 +1,59 @@
++package org.androidguardian.app;
++
++import java.util.concurrent.Executor;
++import java.util.function.BooleanSupplier;
++
++/** Serial lifetime of a recorder engine. No work on the activity/UI thread. */
++final class NativeRecorderLoop implements MicrophoneSession {
++    interface Engine extends AutoCloseable {
++        void open(BooleanSupplier cancelled) throws Exception;
++        boolean active();
++        @Override void close();
++    }
++    interface Factory { Engine create(); }
++    private final Executor worker, callbacks;
++    private final Factory factory;
++    private volatile boolean closed;
++    private boolean submitted;
++
++    NativeRecorderLoop(Executor worker,Executor callbacks,Factory factory){
++        this.worker=worker;this.callbacks=callbacks;this.factory=factory;
++    }
++
++    @Override public synchronized void start(Listener listener){
++        if(closed||submitted)return;
++        submitted=true;
++        try{worker.execute(()->run(listener));}
++        catch(RuntimeException unavailable){report(listener::failed);}
++    }
++
++    private void run(Listener listener){
++        boolean failed=false;
++        try{
++            if(closed)return;
++            try(Engine engine=factory.create()){
++                if(closed)return;
++                engine.open(()->closed);
++                if(closed)return;
++                if(!engine.active()){failed=true;return;}
++                report(listener::started);
++                while(!closed){
++                    if(!engine.active()){failed=true;break;}
++                    Thread.sleep(75);
++                }
++            }
++        }catch(InterruptedException interrupted){
++            Thread.currentThread().interrupt();failed=!closed;
++        }catch(Exception unavailable){
++            failed=true;
++        }finally{
++            if(failed)report(listener::failed);
++        }
++    }
++
++    private void report(Runnable action){
++        callbacks.execute(()->{if(!closed)action.run();});
++    }
++
++    @Override public void close(){closed=true;}
++}
+diff --git a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+index 8504bbf..c6a2853 100644
+--- a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
++++ b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+@@ -122,7 +122,7 @@ final class PhoneRecorderPanel {
+                     starting=false;clock.requested(SystemClock.elapsedRealtime());refreshDisplay();
+                 }
+                 @Override public void failed(){
+-                    if(capture==active)endSession("Microfone indisponível ou interrompido. Toque em PLAY.");
++                    if(capture==active)endSession("Sessão encerrada ou indisponível. Toque em PLAY.");
+                 }
+             });
+         }catch(RuntimeException unavailable){endSession("Microfone indisponível. Tente novamente.");}
+@@ -156,9 +156,9 @@ final class PhoneRecorderPanel {
+     private void render(){
+         panel.update(clock.running(),starting);
+         panel.onResetTime(capture!=null?v->resetSession():null);
+-        if(starting)panel.message.setText("Validando o microfone…\nNenhum áudio será salvo.");
+-        else if(clock.running())panel.message.setText("Microfone ativo · sem salvar áudio.\nPAUSE encerra e zera.");
+-        else panel.message.setText("PLAY ativa o microfone.\nNenhuma gravação será salva.");
++        if(starting)panel.message.setText("Validando o gravador…\nNenhum áudio será salvo.");
++        else if(clock.running())panel.message.setText("Gravador ativo · sem salvar áudio.\nPAUSE encerra e zera.");
++        else panel.message.setText("PLAY ativa o gravador interno.\nNenhuma gravação será salva.");
+         panel.message.setTextColor(0xffc2dfef);
+     }
+ }
+diff --git a/app/src/test/java/org/androidguardian/app/NativeRecorderLoopTest.java b/app/src/test/java/org/androidguardian/app/NativeRecorderLoopTest.java
+new file mode 100644
+index 0000000..1234068
+--- /dev/null
++++ b/app/src/test/java/org/androidguardian/app/NativeRecorderLoopTest.java
+@@ -0,0 +1,72 @@
++package org.androidguardian.app;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.Executor;
++import java.util.function.BooleanSupplier;
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class NativeRecorderLoopTest {
++    static final class Queue implements Executor {
++        final List<Runnable> actions=new ArrayList<>();
++        public void execute(Runnable action){actions.add(action);}
++        void next(){actions.remove(0).run();}
++        void drain(){while(!actions.isEmpty())next();}
++    }
++    static final class FakeEngine implements NativeRecorderLoop.Engine {
++        boolean opened,closed,fail;
++        Runnable duringOpen=()->{};
++        public void open(BooleanSupplier cancelled){opened=true;duringOpen.run();if(fail)throw new IllegalStateException("probe");}
++        public boolean active(){return false;}
++        public void close(){closed=true;}
++    }
++    static final class Events implements MicrophoneSession.Listener {
++        int started,failed;
++        public void started(){started++;}
++        public void failed(){failed++;}
++    }
++    @Test public void pauseBeforeStartDoesNotConstructRecorder(){
++        Queue worker=new Queue(),ui=new Queue(); Events events=new Events();
++        NativeRecorderLoop session=new NativeRecorderLoop(worker,ui,()->{fail("No engine after pause");return null;});
++        session.start(events);session.close();worker.drain();ui.drain();
++        assertEquals(0,events.started);assertEquals(0,events.failed);
++    }
++    @Test public void pauseDuringPrepareClosesEngineAndNeverStartsTimer(){
++        Queue worker=new Queue(),ui=new Queue(); FakeEngine e=new FakeEngine();Events events=new Events();
++        NativeRecorderLoop session=new NativeRecorderLoop(worker,ui,()->e);
++        e.duringOpen=session::close;
++        session.start(events);worker.drain();ui.drain();
++        assertTrue(e.opened);assertTrue(e.closed);assertEquals(0,events.started);assertEquals(0,events.failed);
++    }
++    @Test public void nativeFailureClosesEngineAndReportsError(){
++        Queue worker=new Queue(),ui=new Queue();FakeEngine e=new FakeEngine();Events events=new Events();e.fail=true;
++        NativeRecorderLoop session=new NativeRecorderLoop(worker,ui,()->e);
++        session.start(events);worker.drain();assertTrue(e.closed);ui.drain();
++        assertEquals(0,events.started);assertEquals(1,events.failed);
++    }
++    @Test public void duplicatePlayCannotQueueAnotherEngine(){
++        Queue worker=new Queue(),ui=new Queue();FakeEngine e=new FakeEngine();Events events=new Events();
++        NativeRecorderLoop session=new NativeRecorderLoop(worker,ui,()->e);
++        session.start(events);session.start(events);assertEquals(1,worker.actions.size());
++        worker.drain();assertTrue(e.closed);ui.drain();
++        assertEquals(0,events.started);assertEquals(1,events.failed);
++    }
++    @Test public void successfulStartAndPauseSerializeReleaseBeforeNextSession(){
++        Queue worker=new Queue();Events nextEvents=new Events();
++        FakeEngine first=new FakeEngine(),second=new FakeEngine();
++        NativeRecorderLoop.Engine active=new NativeRecorderLoop.Engine(){
++            public void open(BooleanSupplier cancelled){first.open(cancelled);}
++            public boolean active(){return true;}
++            public void close(){first.close();}
++        };
++        NativeRecorderLoop s1=new NativeRecorderLoop(worker,Runnable::run,()->active);
++        NativeRecorderLoop s2=new NativeRecorderLoop(worker,Runnable::run,()->{assertTrue(first.closed);return second;});
++        s1.start(new MicrophoneSession.Listener(){
++            public void started(){s1.close();s2.start(nextEvents);}
++            public void failed(){fail("Paused session should not fail");}
++        });
++        worker.drain();
++        assertTrue(first.closed);assertTrue(second.opened);assertTrue(second.closed);
++    }
++}
+diff --git a/docs/BUILD-116-GRAVADOR-INTERNO.md b/docs/BUILD-116-GRAVADOR-INTERNO.md
+new file mode 100644
+index 0000000..06d8499
+--- /dev/null
++++ b/docs/BUILD-116-GRAVADOR-INTERNO.md
+@@ -0,0 +1,24 @@
++# Guardian 48 Build 116 — motor de gravação interno (teste)
++
++A evidência de campo em guardian-audio-recovery-0.11.2.md identifica o
++gravador do fabricante como caminho que restaurava o áudio do Android Auto.
++A captura simples com AudioRecord e a versão de monitoração da voz não
++reproduzem necessariamente o comportamento daquele aplicativo.
++
++Esta variante usa a API pública MediaRecorder (MPEG-4/AAC) do Android. Não
++abre nenhuma Activity externa nem tenta comandar o gravador de terceiros.
++O destino é um descritor anônimo seekable (memfd), não um arquivo no
++armazenamento. A sessão é limitada a 60 minutos ou 32 MiB e descartada no
++encerramento. Nenhum retorno do microfone aos alto-falantes, alteração de
++volume, foco, rota Bluetooth ou modo de comunicação é introduzido.
++
++PLAY valida a permissão e começa uma sessão. PAUSE e a saída da Activity
++encerram e zeram a sessão. O backend é serializado para liberar uma sessão
++antes de abrir outra. Erro, captura silenciada e fim do limite encerram a
++sessão; não há reinício automático.
++
++O início do MediaRecorder não prova a recuperação da mídia do Android Auto.
++A compatibilidade com o equipamento e a recuperação sonora continuam
++dependentes do teste físico. Comparar com a versão que abria o gravador
++original, com música tocando e carro estacionado. Não afirmar que o
++comportamento proprietário do fabricante foi reproduzido integralmente.
