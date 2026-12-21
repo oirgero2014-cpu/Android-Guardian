@@ -1,4 +1,4 @@
-name: Guardian 0.22.50 - três estilos das conexões
+name: Guardian 0.22.50 - três estilos e revisão DESLIGAR
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -43,12 +43,14 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-move-universal.patch
           echo 'bd1adcb86ddab0143ea76ee786ee0f969453a0ad9424984f045aa66d373400a3  patches/guardian50-connections.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-connections.patch
+          echo '561c481ad74182c407b4af08676b691b0833c3ff388a1790d927fbbbc97f86d7  patches/guardian50-stop-review.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-review.patch
       - name: Compile and test the independent test package
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify the removed card and adjacent panels
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --no-daemon
+        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --no-daemon
       - name: Verify package identity and APK signature
         shell: bash
         run: |
@@ -57,22 +59,22 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p trial
           "$tools/aapt2" dump badging "$apk" > trial/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='120' versionName='0.22.50'" trial/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='121' versionName='0.22.50'" trial/package.txt
           grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
           "$tools/zipalign" -c -v 4 "$apk"
-          cp "$apk" trial/Guardian-0.22.50-Conexoes-3-Estilos-Teste.apk
+          cp "$apk" trial/Guardian-0.22.50-Conexoes-DESLIGAR-Teste.apk
           cd trial
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-0.22.50-conexoes-3-estilos-apk
+          name: guardian-0.22.50-conexoes-desligar-apk
           path: trial/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.50-conexoes-3-estilos-reports
+          name: guardian-0.22.50-conexoes-desligar-reports
           path: |
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/

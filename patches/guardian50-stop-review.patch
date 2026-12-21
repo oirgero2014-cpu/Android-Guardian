@@ -1,0 +1,242 @@
+diff -ruN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-12-21 20:07:51.773227819 -0300
++++ b/app/build.gradle	2026-12-21 20:07:51.774497791 -0300
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 120; versionName '0.22.50' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 121; versionName '0.22.50' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+diff -ruN a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+--- a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-21 20:07:51.784936975 -0300
++++ b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-21 20:07:51.786126073 -0300
+@@ -25,7 +25,7 @@
+     private final Runnable beforeOpen;
+     private final Runnable check=this::checkVisibility;
+     private final Runnable refresh=this::readStatus;
+-    private boolean resumed,visible,sessionRequested,seenActive,stopping,manualStop;
++    private boolean resumed,visible,sessionRequested,seenActive,stopping,manualStop,waitingForAccess;
+     private long startAt=-1,stopAt=-1,lastLaunch=-1;
+     private Status observed=UNAVAILABLE;
+     private AlertDialog question;
+@@ -69,7 +69,7 @@
+         visible=true;RecorderControlsAccess.attach(this);readStatus();
+     }
+     private void disconnect(){
+-        visible=false;ui.removeCallbacksAndMessages(null);RecorderControlsAccess.detach(this);
++        visible=false;waitingForAccess=false;ui.removeCallbacksAndMessages(null);RecorderControlsAccess.detach(this);
+     }
+     boolean mayBeRecording(){
+         return sessionRequested||seenActive||stopping||observed.state==State.RECORDING
+@@ -121,17 +121,37 @@
+         render();
+     }
+     private void stop(){
+-        checkVisibility();if(!ready()||stopping||!mayBeRecording())return;
+-        readStatus();if(!mayBeRecording())return;
++        checkVisibility();if(!ready()||stopping||waitingForAccess)return;
++        readStatus();
++        if(!mayBeRecording()&&observed.state==State.IDLE)return;
++        if(allowed(host)&&!RecorderControlsAccess.isConnected(this)){
++            waitingForAccess=true;notice="Reconectando ao controle do Gravador…";render();
++            RecorderControlsAccess.attach(this);
++            ui.postDelayed(()->{
++                if(!waitingForAccess)return;
++                waitingForAccess=false;
++                if(ready())dispatchStop();
++                else render();
++            },1600);
++            return;
++        }
++        dispatchStop();
++    }
++    private void dispatchStop(){
++        if(!ready())return;
+         if(RecorderControlsAccess.requestStop(this)){
+-            stopping=true;stopAt=SystemClock.elapsedRealtime();
++            manualStop=false;stopping=true;stopAt=SystemClock.elapsedRealtime();
+             notice="Parada solicitada. Aguardando confirmação do Gravador.";
+             ui.removeCallbacks(refresh);ui.postDelayed(refresh,350);
+             render();return;
+         }
+         // The native app did not expose an authenticated stop action.
+         // Preserve all files, and let the user finish from its own screen.
+-        manualStop=true;notice="Finalize a gravação no Gravador. Nenhum arquivo será excluído.";
++        manualStop=true;
++        if(!allowed(host)&&recorderUid(host)>=0){
++            notice="Autorize o controle para DESLIGAR o Gravador.";render();askForAccess();return;
++        }
++        notice="Parada direta indisponível. Finalize no Gravador. Nenhum arquivo será excluído.";
+         render();
+         if(!openNative())notice="Abra o Gravador e finalize a gravação. Nenhum arquivo será excluído.";
+         render();
+@@ -148,15 +168,24 @@
+             }).create();
+         question.setOnDismissListener(d->question=null);question.show();
+     }
+-    void recorderChanged(){if(visible){ui.removeCallbacks(refresh);ui.post(refresh);}}
++    void recorderChanged(){
++        if(!visible)return;
++        ui.removeCallbacks(refresh);
++        ui.post(()->{
++            if(waitingForAccess&&RecorderControlsAccess.isConnected(this)&&ready()){
++                waitingForAccess=false;dispatchStop();
++            }
++            readStatus();
++        });
++    }
+     private void clearSession(){
+-        sessionRequested=seenActive=stopping=manualStop=false;startAt=stopAt=-1;
++        sessionRequested=seenActive=stopping=manualStop=waitingForAccess=false;startAt=stopAt=-1;
+     }
+     private void readStatus(){
+         if(!visible)return;
+         observed=current(this);
+         if(observed.state==State.RECORDING||observed.state==State.PAUSED){
+-            if(!stopping)notice=null;
++            if(!stopping&&!waitingForAccess&&!manualStop)notice=null;
+             sessionRequested=seenActive=true;
+         }else if(observed.state==State.IDLE&&(seenActive||stopping||manualStop)){
+             clearSession();notice="Gravador desligado. PLAY inicia outra gravação.";
+@@ -173,7 +202,7 @@
+         render();
+     }
+     private void render(){
+-        panel.update(mayBeRecording(),stopping);
++        panel.update(mayBeRecording(),stopping||waitingForAccess);
+         String message=notice;
+         if(message==null){
+             if(observed.state==State.RECORDING)message="Gravando · DESLIGAR para finalizar.";
+diff -ruN a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:07:51.779651972 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:07:51.780967591 -0300
+@@ -138,17 +138,18 @@
+                     ||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+             if(found!=IDLE||Notification.CATEGORY_TRANSPORT.equals(n.category)
+                     ||(n.extras!=null&&n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)))return UNKNOWN;
+-            boolean recording=false,paused=false;
++            boolean recording=false,paused=false,stopAvailable=false;
+             if(n.actions!=null)for(Notification.Action b:n.actions){
+                 if(b==null)continue;
+                 recording|=indicatesRecording(b.title);
+                 paused|=indicatesPause(b.title);
++                stopAvailable|=RecorderStopPolicy.explicitStop(b.title) && authenticated(b.actionIntent,nativeUid);
+             }
+             boolean timed=n.extras!=null&&n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)
+                 &&!n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN,false)
+                 &&n.when>0&&n.when<=wallTime;
+             if(paused)found=recording?UNKNOWN:PAUSED;
+-            else if(recording)found=new Status(State.RECORDING,timed?wallTime-n.when:-1);
++            else if(recording||stopAvailable)found=new Status(State.RECORDING,timed?wallTime-n.when:-1);
+             else found=UNKNOWN;
+         }
+         return found;
+@@ -161,6 +162,15 @@
+         } catch (RuntimeException unavailable) { return false; }
+     }
+ 
++    private static boolean authenticated(PendingIntent token,int uid) {
++        return token!=null && PACKAGE.equals(token.getCreatorPackage())
++            && uid==token.getCreatorUid() && Process.myUserHandle().equals(token.getCreatorUserHandle());
++    }
++
++    static boolean isConnected(PhoneRecorderPanel a) {
++        return screen.get()==a && connected!=null && allowed(a.host);
++    }
++
+     // Called only by a visible, unlocked panel after the user taps DESLIGAR.
+     // Never guess a private intent, invoke a pause/delete action, or retain a token.
+     static boolean requestStop(PhoneRecorderPanel a) {
+@@ -182,8 +192,7 @@
+                 for(Notification.Action action:n.actions) {
+                     if(action==null || !RecorderStopPolicy.explicitStop(action.title)) continue;
+                     PendingIntent token=action.actionIntent;
+-                    if(stop!=null || token==null || !PACKAGE.equals(token.getCreatorPackage())
+-                        || uid!=token.getCreatorUid() || !Process.myUserHandle().equals(token.getCreatorUserHandle()))
++                    if(stop!=null || !authenticated(token,uid))
+                         return false;
+                     stop=token;
+                 }
+diff -ruN a/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java b/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java	2026-12-21 20:07:51.790421131 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java	2026-12-21 20:07:51.791496955 -0300
+@@ -11,7 +11,9 @@
+             case "parar": case "parar gravação": case "parar a gravação":
+             case "finalizar": case "finalizar gravação": case "finalizar a gravação":
+             case "encerrar": case "encerrar gravação": case "encerrar a gravação":
+-            case "stop": case "stop recording": case "finish recording":
++            case "concluir gravação": case "concluir a gravação":
++            case "terminar gravação": case "terminar a gravação":
++            case "stop": case "stop recording": case "finish recording": case "end recording":
+             case "detener grabación": case "finalizar grabación": return true;
+             default: return false;
+         }
+diff -ruN a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 20:07:51.795856248 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 20:07:51.797062601 -0300
+@@ -200,6 +200,8 @@
+ 
+     @Test public void ignoreAmbiguousForeignAndPlaybackNotifications(){
+         Notification.Action pause=button("Pausar",4),stop=button("Parar",5);
++        assertEquals(State.RECORDING,pick(note(PACKAGE,UID,stop)).state);
++        shadowOf(stop.actionIntent).setCreatorUid(UID+1);
+         assertSame(UNKNOWN,pick(note(PACKAGE,UID,stop)));
+         assertSame(UNKNOWN,pick(note(PACKAGE,UID,pause,button("Continuar",6))));
+         assertSame(UNKNOWN,pick(note(PACKAGE,UID,pause),note(PACKAGE,UID,pause)));
+@@ -453,11 +455,36 @@
+             assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+             assertTrue(p.pause.isEnabled());
+             tap((ScrollView)root(a),p.pause);
+-            Intent request=shadowOf(a).getNextStartedActivity();
+-            assertNotNull(request);
+-            assertEquals(PACKAGE,request.getPackage());
+-            assertEquals(Intent.ACTION_MAIN,request.getAction());
+-            assertTrue(p.message.getText().toString().contains("Nenhum arquivo será excluído"));
++            assertNull(shadowOf(a).getNextStartedActivity());
++            AlertDialog dialog=(AlertDialog)ShadowDialog.getLatestDialog();
++            assertNotNull(dialog);
++            assertTrue(p.message.getText().toString().contains("Autorize"));
++            dialog.dismiss();
++        }
++    }
++
++    @Test public void stopOnlyNotificationDispatchesRealNativeActionAndWaitsForConfirmation() {
++        storeRecorder();
++        NotificationManager nm=app().getSystemService(NotificationManager.class);
++        shadowOf(nm).setNotificationListenerAccessGranted(component(app()),true);
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity a=c.get();
++            RecorderPanel p=scrollToPanel(c);
++            RecorderControlsAccess svc=Robolectric.buildService(RecorderControlsAccess.class).create().get();
++            StatusBarNotification active=note(PACKAGE,UID,button("Parar",50),button("Excluir",51));
++            String key=shadowOf(svc).addActiveNotification(active);
++            svc.onListenerConnected();idle();
++            assertTrue(p.pause.isEnabled());
++            tap((ScrollView)root(a),p.pause);
++            assertTrue(sent("TEST_50"));
++            assertFalse(sent("TEST_51"));
++            assertFalse(p.play.isEnabled());
++            assertNull(shadowOf(a).getNextStartedActivity());
++            assertTrue(p.message.getText().toString().contains("Parada solicitada"));
++            svc.cancelNotification(key);svc.onNotificationRemoved(active);idle();
++            assertTrue(p.play.isEnabled());
++            assertFalse(p.pause.isEnabled());
++            c.pause();svc.onDestroy();
+         }
+     }
+ 
+diff -ruN a/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java b/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java
+--- a/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java	2026-12-21 20:07:51.801495089 -0300
++++ b/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java	2026-12-21 20:07:51.802849381 -0300
+@@ -6,7 +6,7 @@
+ public class RecorderStopPolicyTest {
+     @Test public void acceptsOnlyExplicitEndOfRecording() {
+         for (String title : new String[]{"Parar"," PARAR ","Parar gravação","Finalizar a gravação",
+-                "Encerrar","STOP","Stop recording","Finish recording","detener grabación"})
++                "Encerrar","STOP","Stop recording","Finish recording","detener grabación","concluir gravação","terminar a gravação","end recording"})
+             assertTrue(title,RecorderStopPolicy.explicitStop(title));
+     }
+     @Test public void neverAcceptsPauseDeleteOrUnrelatedActions() {
