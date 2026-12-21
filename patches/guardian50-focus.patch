@@ -1,0 +1,206 @@
+diff -ruN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-12-21 20:36:54.858812017 -0300
++++ b/app/build.gradle	2026-12-21 20:36:54.860103322 -0300
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 121; versionName '0.22.50' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 122; versionName '0.22.50' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+diff -ruN a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml	2026-12-21 20:36:54.864886780 -0300
++++ b/app/src/main/AndroidManifest.xml	2026-12-21 20:36:54.866064566 -0300
+@@ -33,8 +33,8 @@
+       <action android:name="android.service.notification.NotificationListenerService"/>
+     </intent-filter>
+     <meta-data android:name="android.service.notification.default_autobind_listenerservice" android:value="false"/>
+-    <meta-data android:name="android.service.notification.default_filter_types" android:value="ongoing"/>
+-    <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|silent"/>
++    <meta-data android:name="android.service.notification.default_filter_types" android:value="ongoing|silent|alerting"/>
++    <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations"/>
+   </service>
+   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+   <activity android:name=".GuardianAssistantActivity" android:exported="false"/>
+diff -ruN a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+--- a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-21 20:36:54.876485484 -0300
++++ b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-21 20:36:54.877639246 -0300
+@@ -152,8 +152,7 @@
+             notice="Autorize o controle para DESLIGAR o Gravador.";render();askForAccess();return;
+         }
+         notice="Parada direta indisponível. Finalize no Gravador. Nenhum arquivo será excluído.";
+-        render();
+-        if(!openNative())notice="Abra o Gravador e finalize a gravação. Nenhum arquivo será excluído.";
++        // Leave the Guardian on screen; never open the other app automatically.
+         render();
+     }
+     private void confirmManualStop(){
+@@ -216,6 +215,13 @@
+         panel.message.setOnClickListener(setup?v->askForAccess():null);
+         panel.message.setClickable(setup);panel.message.setFocusable(setup);
+     }
++    private boolean launchSettingsFromDialog(Intent intent){
++        // This is called by the user's explicit confirmation. The alert has
++        // window focus until it dismisses, so ready() cannot be used here.
++        if(!visible||!resumed||host.isFinishing()||host.isDestroyed()||!unlocked(host))return false;
++        try{host.startActivity(intent);return true;}
++        catch(RuntimeException blocked){return false;}
++    }
+     private void askForAccess(){
+         if(!ready()||question!=null)return;
+         question=new AlertDialog.Builder(host).setTitle("Controle do Gravador")
+@@ -224,7 +230,7 @@
+             .setPositiveButton("Abrir ajustes",(d,w)->{
+                 Intent i=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                     .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,component(host).flattenToString());
+-                if(!launch(i)&&!launch(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
++                if(!launchSettingsFromDialog(i)&&!launchSettingsFromDialog(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
+                     panel.message.setText(R.string.recorder_no_settings);
+             }).create();
+         question.setOnDismissListener(d->question=null);question.show();
+diff -ruN a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:36:54.870531291 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:36:54.871959501 -0300
+@@ -10,6 +10,7 @@
+ import android.content.pm.InstallSourceInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Process;
++import android.os.Bundle;
+ import android.service.notification.NotificationListenerService;
+ import android.service.notification.StatusBarNotification;
+ 
+@@ -125,10 +126,60 @@
+     @Override public void onNotificationPosted(StatusBarNotification item) { changed(item); }
+     @Override public void onNotificationRemoved(StatusBarNotification item) { changed(item); }
+ 
++    // Xiaomi Recorder 7.8.1 puts the two native focus controls in a Bundle,
++    // separate from Notification.actions. Use only the authenticated stop token,
++    // not a guessed broadcast or click on a coordinate.
++    private static boolean nativeItem(StatusBarNotification item,int uid) {
++        return item!=null && PACKAGE.equals(item.getPackageName()) && uid==item.getUid()
++            && Process.myUserHandle().equals(item.getUser());
++    }
++    private static Notification.Action focusAction(Notification n,String key) {
++        if(n==null||n.extras==null)return null;
++        try {
++            Bundle actions=n.extras.getBundle("miui.focus.actions");
++            return actions==null?null:actions.getParcelable(key,Notification.Action.class);
++        }catch(RuntimeException unavailable){return null;}
++    }
++    private static String focusIcon(Notification.Action action) {
++        if(action==null||action.getExtras()==null)return "";
++        try{return action.getExtras().getString("icon_name","");}
++        catch(RuntimeException invalid){return "";}
++    }
++    private static boolean nonPlayback(Notification n) {
++        return n!=null&&(n.flags&Notification.FLAG_GROUP_SUMMARY)==0
++            &&!Notification.CATEGORY_TRANSPORT.equals(n.category)
++            &&(n.extras==null||!n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION));
++    }
++    private static PendingIntent focusStop(Notification n,int uid) {
++        if(!nonPlayback(n))return null;
++        Notification.Action action=focusAction(n,"miui.focus.action_2");
++        String icon=focusIcon(action);
++        if(!("action_done".equals(icon)||"action_record_end".equals(icon)
++            ||"customization_action_done".equals(icon)))return null;
++        return authenticated(action.actionIntent,uid)?action.actionIntent:null;
++    }
++    private static Status focusState(Notification n,int uid) {
++        if(focusStop(n,uid)==null)return null;
++        Notification.Action action=focusAction(n,"miui.focus.action_1");
++        String icon=focusIcon(action);
++        boolean paused=action!=null&&authenticated(action.actionIntent,uid)
++            &&("action_restart".equals(icon)||"customization_action_restart".equals(icon));
++        return paused?PAUSED:new Status(State.RECORDING,-1);
++    }
+     // Only the presence of a recording indicator and the chronometer are relevant.
+     // Status inspection does not invoke or retain any action.
+     static Status select(StatusBarNotification[] items,int nativeUid,long wallTime) {
+         if(items==null||nativeUid<0)return UNAVAILABLE;
++        Status focus=null;
++        for(StatusBarNotification item:items){
++            if(!nativeItem(item,nativeUid))continue;
++            Status candidate=focusState(item.getNotification(),nativeUid);
++            if(candidate!=null){
++                if(focus!=null)return UNKNOWN;
++                focus=candidate;
++            }
++        }
++        if(focus!=null)return focus;
+         Status found=IDLE;
+         for(StatusBarNotification item:items){
+             if(item==null||!PACKAGE.equals(item.getPackageName())||nativeUid!=item.getUid()
+@@ -186,6 +237,15 @@
+             Status status=select(items,uid,System.currentTimeMillis());
+             if(status.state!=State.RECORDING && status.state!=State.PAUSED) return false;
+             PendingIntent stop=null;
++            for(StatusBarNotification item:items){
++                if(!nativeItem(item,uid))continue;
++                PendingIntent candidate=focusStop(item.getNotification(),uid);
++                if(candidate!=null){
++                    if(stop!=null)return false;
++                    stop=candidate;
++                }
++            }
++            if(stop!=null){stop.send();return true;}
+             for(StatusBarNotification item:items) {
+                 if(item==null || !PACKAGE.equals(item.getPackageName()) || uid!=item.getUid()
+                     || !Process.myUserHandle().equals(item.getUser())) continue;
+diff -ruN a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 20:36:54.882257191 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 20:36:54.883339335 -0300
+@@ -12,6 +12,7 @@
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Looper;
++import android.os.Bundle;
+ import android.os.Process;
+ import android.provider.MediaStore;
+ import android.service.notification.StatusBarNotification;
+@@ -463,6 +464,44 @@
+         }
+     }
+ 
++    private static StatusBarNotification focusNote(String icon,int code){
++        StatusBarNotification n=note(PACKAGE,UID);
++        Notification.Action finish=button("Concluir",code);
++        finish.getExtras().putString("icon_name",icon);
++        Notification.Action pause=button("Pausar",code+1);
++        pause.getExtras().putString("icon_name","action_pause");
++        Bundle focus=new Bundle();
++        focus.putParcelable("miui.focus.action_1",pause);
++        focus.putParcelable("miui.focus.action_2",finish);
++        n.getNotification().extras.putBundle("miui.focus.actions",focus);
++        return n;
++    }
++
++    @Test public void nativeFocusStopIsRecognizedAndDispatchedWithoutOpeningRecorder(){
++        storeRecorder();
++        NotificationManager nm=app().getSystemService(NotificationManager.class);
++        shadowOf(nm).setNotificationListenerAccessGranted(component(app()),true);
++        StatusBarNotification active=focusNote("action_record_end",60);
++        assertEquals(State.RECORDING,pick(active).state);
++        assertSame(UNKNOWN,pick(focusNote("action_pause",70)));
++        assertSame(UNKNOWN,pick(active,focusNote("action_done",80)));
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity a=c.get();
++            RecorderPanel p=scrollToPanel(c);
++            RecorderControlsAccess svc=Robolectric.buildService(RecorderControlsAccess.class).create().get();
++            String key=shadowOf(svc).addActiveNotification(active);
++            svc.onListenerConnected();idle();
++            assertTrue(p.pause.isEnabled());
++            tap((ScrollView)root(a),p.pause);
++            assertTrue(sent("TEST_60"));assertFalse(sent("TEST_61"));
++            assertNull(shadowOf(a).getNextStartedActivity());
++            assertFalse(p.play.isEnabled());
++            svc.cancelNotification(key);svc.onNotificationRemoved(active);idle();
++            assertTrue(p.play.isEnabled());assertFalse(p.pause.isEnabled());
++            c.pause();svc.onDestroy();
++        }
++    }
++
+     @Test public void stopOnlyNotificationDispatchesRealNativeActionAndWaitsForConfirmation() {
+         storeRecorder();
+         NotificationManager nm=app().getSystemService(NotificationManager.class);

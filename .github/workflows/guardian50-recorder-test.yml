@@ -1,4 +1,4 @@
-name: Guardian 0.22.50 - três estilos e revisão DESLIGAR
+name: Guardian 0.22.50 - parada nativa Xiaomi Focus
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -47,6 +47,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-review.patch
           echo '81ee88facfa7b10edd5e6fd7d0927349d4784883f03f2f38345e875e598e239b  patches/guardian50-stop-fix.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-fix.patch
+          echo 'a5cd201ceda3f4a2f3d8e8cc65c353907f29fe11919bdc6bd521003d2df8117a  patches/guardian50-focus.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-focus.patch
       - name: Compile and test the independent test package
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
@@ -61,22 +63,22 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p trial
           "$tools/aapt2" dump badging "$apk" > trial/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='121' versionName='0.22.50'" trial/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='122' versionName='0.22.50'" trial/package.txt
           grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
           "$tools/zipalign" -c -v 4 "$apk"
-          cp "$apk" trial/Guardian-0.22.50-Conexoes-DESLIGAR-Teste.apk
+          cp "$apk" trial/Guardian-0.22.50-Xiaomi-DESLIGAR-Teste.apk
           cd trial
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-0.22.50-conexoes-desligar-apk
+          name: guardian-0.22.50-xiaomi-desligar-apk
           path: trial/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.50-conexoes-desligar-reports
+          name: guardian-0.22.50-xiaomi-desligar-reports
           path: |
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
