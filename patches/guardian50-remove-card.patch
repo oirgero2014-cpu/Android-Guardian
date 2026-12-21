@@ -1,0 +1,73 @@
+diff -ruN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-12-21 19:36:56.928581041 -0300
++++ b/app/build.gradle	2026-12-21 19:46:34.816890496 -0300
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 117; versionName '0.22.50' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 118; versionName '0.22.50' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+diff -ruN a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 09:57:20.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 19:46:34.816381182 -0300
+@@ -133,7 +133,6 @@
+         // but place the two most-used panels immediately after the header.
+         addMediaControls(body,state,1);
+         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->phoneRecorder.checkVisibility());
+-        addUniversalBluetoothControls(body,2);
+         addSoundOptions(body);
+         addUniversalPanel(body);
+         setContentView(scroll);
+diff -ruN a/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java b/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java	1969-12-31 21:00:00.000000000 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java	2026-12-21 19:46:34.816936224 -0300
+@@ -0,0 +1,46 @@
++package org.androidguardian.app;
++
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.ScrollView;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.android.controller.ActivityController;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++import static org.junit.Assert.*;
++import static org.androidguardian.app.GuardianScreenCheckTest.*;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=36,qualifiers="pt-rBR-sw412dp-w412dp-h915dp-port-xxhdpi")
++@LooperMode(LooperMode.Mode.PAUSED)
++public class RemovedBluetoothCardTest {
++    private <T extends View> T locate(View view,Class<T> type) {
++        if(type.isInstance(view))return type.cast(view);
++        if(view instanceof ViewGroup){
++            ViewGroup group=(ViewGroup)view;
++            for(int i=0;i<group.getChildCount();i++){
++                T child=locate(group.getChildAt(i),type);
++                if(child!=null)return child;
++            }
++        }
++        return null;
++    }
++    @Test public void recorderImmediatelyPrecedesEqualizerAndNoBluetoothCard(){
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            View root=root(c.get());
++            assertNull(locate(root,UniversalBluetoothPanel.class));
++            ScrollView sc=locate(root,ScrollView.class);
++            ViewGroup body=(ViewGroup)sc.getChildAt(0);
++            View recorder=locate(body,RecorderPanel.class);
++            assertNotNull(recorder);
++            while(recorder.getParent()!=body)recorder=(View)recorder.getParent();
++            assertEquals(1,body.indexOfChild(recorder));
++            assertNotNull(find(body.getChildAt(2),"GUARDIANEQ"));
++            assertNotNull(find(body.getChildAt(3),"Volume Booster"));
++            assertNotNull(locate(body,AutoCarCabin.class));
++        }
++    }
++}

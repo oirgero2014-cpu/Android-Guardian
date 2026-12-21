@@ -1,7 +1,7 @@
-name: Guardian 0.22.50 - teste PLAY e DESLIGAR
+name: Guardian 0.22.50 - remover painel de volume Bluetooth
 on:
   push:
-    branches: [ci/guardian-0.22.50-play-desligar-teste]
+    branches: [ci/guardian-0.22.50-sem-painel-bluetooth-teste]
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,9 +37,14 @@ jobs:
           echo '86f7866053298e2acdc7b348d51da4e7408f5b2a7f1f5bd43397dd8e2b9c0f1c  patches/guardian50-test.patch' | sha256sum -c -
           unzip -q base.zip
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-test.patch
+          echo 'df0eec99f81ee2dfa7e709acf41399d2b4876eff3861d0021cc856a0c03ab6b5  patches/guardian50-remove-card.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-remove-card.patch
       - name: Compile and test the independent test package
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Verify the removed card and adjacent panels
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --no-daemon
       - name: Verify package identity and APK signature
         shell: bash
         run: |
@@ -48,22 +53,22 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p trial
           "$tools/aapt2" dump badging "$apk" > trial/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='117' versionName='0.22.50'" trial/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='118' versionName='0.22.50'" trial/package.txt
           grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
           "$tools/zipalign" -c -v 4 "$apk"
-          cp "$apk" trial/Guardian-0.22.50-PLAY-DESLIGAR-Teste.apk
+          cp "$apk" trial/Guardian-0.22.50-Sem-Painel-Bluetooth-Teste.apk
           cd trial
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian-0.22.50-play-desligar-apk
+          name: guardian-0.22.50-sem-painel-bluetooth-apk
           path: trial/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.50-play-desligar-reports
+          name: guardian-0.22.50-sem-painel-bluetooth-reports
           path: |
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
