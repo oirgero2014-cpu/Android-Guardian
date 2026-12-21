@@ -387,7 +387,15 @@
      @Test public void settingsPreserveThemeDiagnosticsAndCompatibility() throws Exception {
 --- a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
 +++ b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
-@@ -150,64 +150,25 @@
+@@ -12,6 +12,7 @@
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+ import android.widget.SeekBar;
++import android.widget.LinearLayout;
+ import android.view.ViewGroup;
+ import android.widget.Button;
+ import android.widget.ScrollView;
+@@ -150,64 +151,25 @@
          }
          return null;
      }
@@ -466,7 +474,7 @@
          }
      }
      @Test public void boosterShortcutIsHorizontalAndIndependentOfNormalVolume(){
-@@ -234,6 +195,32 @@
+@@ -234,6 +196,32 @@
          assertTrue(boost[0]>20);assertEquals(0,normal[0]);assertEquals(6,media.getProgress());
          p.syncExtra(20,false);assertFalse(extra.isEnabled());
      }
@@ -499,7 +507,7 @@
      private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction){tapPanel(panel,target,fraction,0.5f);}
      private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction,float vertical){
          android.graphics.Rect bounds=new android.graphics.Rect();
-@@ -266,7 +253,7 @@
+@@ -266,7 +254,7 @@
              assertEquals(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,shadowOf(a).getNextStartedActivity().getAction());
          }
      }
@@ -508,7 +516,7 @@
          try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
              CarMicActivity a=c.get();
              ScrollView scroll=locate(root(a),ScrollView.class);
-@@ -279,38 +266,38 @@
+@@ -279,38 +267,38 @@
              View recorderSection=recorder;
              while(recorderSection.getParent()!=body)recorderSection=(View)recorderSection.getParent();
              assertEquals(1,body.indexOfChild(recorderSection));
@@ -564,7 +572,7 @@
              int count=0;
              for(TextView t:texts(panel))if(t instanceof Button){
                  count++;
-@@ -320,10 +307,10 @@
+@@ -320,10 +308,10 @@
                      assertFalse(label.startsWith(removed));
              }
              assertEquals(5,count);
