@@ -1,0 +1,1579 @@
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-12-20 22:45:02.000000000 -0300
++++ b/app/build.gradle	2026-12-21 19:36:56.928581041 -0300
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 116; versionName '0.22.48-dev' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 117; versionName '0.22.50' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+@@ -28,7 +28,7 @@
+   debug {
+    if (guardianUnsigned) signingConfig null
+    else if (stableSigning) signingConfig signingConfigs.guardianTrial
+-   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.test0204')
++   applicationIdSuffix (autoCarStandalone ? ".autocar${android.defaultConfig.versionCode}r2" : '.test50recorder')
+    // The installer label uses the same version as the manifest, not a manually updated XML.
+    resValue 'string', 'guardian_app_label', "Guardian Teste ${android.defaultConfig.versionName}"
+   }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml	2026-12-20 23:10:18.000000000 -0300
++++ b/app/src/main/AndroidManifest.xml	2026-12-21 19:26:56.685031407 -0300
+@@ -25,7 +25,7 @@
+     <meta-data android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing|silent"/>
+   </service>
+-  <!-- Optional read-only timer. No command access is needed to open the recorder. -->
++  <!-- Optional authorized recorder status and explicit stop action. -->
+   <service android:name=".RecorderControlsAccess" android:exported="false"
+            android:label="@string/recorder_controls_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java b/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java
+--- a/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java	2026-12-21 12:12:14.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java	2026-12-20 23:27:04.000000000 -0300
+@@ -43,7 +43,6 @@
+         addAudioTools(body);
+         addDeviceSoundSettings(body);
+         addCarCompatibility(body);
+-        addUniversalPanel(body);
+         setContentView(scroll);
+     }
+     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
+@@ -162,36 +161,4 @@
+         text(panel,"Confirme a compatibilidade com o veículo parado e em volume baixo.",12,false);
+     }
+ 
+-    private void addUniversalPanel(LinearLayout parent){
+-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+-        panel.setPadding(dp(12),dp(12),dp(12),dp(12));AudioGlass.card(panel,AudioGlass.SILVER);
+-        LinearLayout.LayoutParams universal=new LinearLayout.LayoutParams(-1,-2);
+-        universal.topMargin=dp(10);parent.addView(panel,universal);
+-        text(panel,"GUARDIAN UNIVERSAL",20,true).setGravity(Gravity.CENTER);
+-        text(panel,"Uma identidade. Duas plataformas.",13,false).setGravity(Gravity.CENTER);
+-        text(panel,"Android disponível · iOS planejado",13,false).setGravity(Gravity.CENTER);
+-        LinearLayout choices=new LinearLayout(this);
+-        boolean narrow=getResources().getConfiguration().screenWidthDp<330||getResources().getConfiguration().fontScale>1.3f;
+-        choices.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);panel.addView(choices,-1,-2);
+-        universalChoice(choices,R.drawable.universal_android,"Android","Android Auto","Selecionado ✓",true,narrow,
+-            ()->Toast.makeText(this,GuardianUniversalInfo.ANDROID_STATUS,Toast.LENGTH_SHORT).show());
+-        universalChoice(choices,R.drawable.universal_iphone,"iPhone","iOS · Apple CarPlay","Indisponível · Saiba mais",false,narrow,
+-            ()->new android.app.AlertDialog.Builder(this).setTitle("iOS Guardian · projeto futuro")
+-                .setMessage("A versão para iPhone e Apple CarPlay ainda não está disponível. Este APK é para Android. Uma versão iOS exige desenvolvimento próprio e, para CarPlay, aprovação da Apple. Shizuku e ADB são recursos do Android.")
+-                .setPositiveButton("Entendi",null).show());
+-        text(panel,GuardianUniversalInfo.ANDROID_STATUS,13,false).setGravity(Gravity.CENTER);
+-        text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
+-    }
+-
+-    private void universalChoice(LinearLayout parent,int art,String title,String sub,String status,boolean android,boolean narrow,Runnable action){
+-        LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setPadding(dp(8),dp(8),dp(8),dp(8));
+-        AudioGlass.card(tile,android?AudioGlass.MINT:AudioGlass.SILVER);
+-        LinearLayout.LayoutParams p=narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+-        p.setMargins(dp(3),dp(6),dp(3),dp(6));parent.addView(tile,p);
+-        ImageView picture=new ImageView(this);picture.setImageResource(art);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+-        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tile.addView(picture,-1,dp(140));
+-        text(tile,title,19,true).setGravity(Gravity.CENTER);
+-        text(tile,sub,13,false).setGravity(Gravity.CENTER);
+-        dashboardButton(tile,status,android?AudioGlass.MINT:AudioGlass.SILVER,action);
+-    }
+ }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 12:12:14.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 09:57:20.000000000 -0300
+@@ -135,6 +135,7 @@
+         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->phoneRecorder.checkVisibility());
+         addUniversalBluetoothControls(body,2);
+         addSoundOptions(body);
++        addUniversalPanel(body);
+         setContentView(scroll);
+         Shizuku.addRequestPermissionResultListener(boosterPermission);
+     }
+@@ -144,7 +145,6 @@
+             @Override public void volume(int progress){changeUniversalVolume(progress,0,false);}
+             @Override public void stepVolume(int delta){changeUniversalVolume(-1,delta,false);}
+             @Override public void mute(){changeUniversalVolume(-1,0,true);}
+-            @Override public void extra(int progress){chooseExtraGain(progress,false);refreshUniversalBluetooth();}
+             @Override public void bluetoothSettings(){requestUniversalBluetooth();}
+             @Override public void systemVolume(){
+                 try{startActivity(new Intent(android.provider.Settings.Panel.ACTION_VOLUME));}
+@@ -178,59 +178,39 @@
+             startActivity(new Intent(CarMicActivity.this,BluetoothCenterActivity.class));
+         }
+     }
+-    // Follow Android's media stream, just like the phone's physical volume keys.
+-    // A physical receiver's reported volume is a separate diagnostic, not a prerequisite.
+     private void refreshUniversalBluetooth(){
+         if(universalBluetooth==null||universalRoute==null)return;
+-        BluetoothVolumeRoute.Reading receiver=universalRoute.read();
+-        boolean verified=volumeSync.observe(receiver);
+-        if(!receiver.key.equals(mutedRoute)){mutedRoute="";mutedRestore=-1;}
+-        UniversalMediaVolume.State media=UniversalMediaVolume.read(getSystemService(AudioManager.class),null);
+-        universalBluetooth.showReceiver(receiver.name,receiver.selected);
+-        if(media.valid&&(!media.fixed||!receiver.canControl(verified)||!verified)){
+-            universalBluetooth.setVolumePath(media.path(),false);
+-            universalBluetooth.sync(media.range(),media.progress(),media.writable(),media.seekable(),
+-                media.mutable(),media.muted);
+-        }else if(receiver.canControl(verified)&&verified){
+-            universalBluetooth.setVolumePath("Volume da saída confirmado · "+receiver.current+"/"+receiver.max,false);
+-            universalBluetooth.sync(receiver.range(),receiver.progress(),true,true,true,receiver.muted);
+-        }else{
+-            universalBluetooth.setVolumePath("Volume de mídia indisponível",false);
+-            universalBluetooth.sync(0,0,false,false,false,false);
+-        }
+-        if(extraSlider!=null)universalBluetooth.syncExtra(chosenExtraGain(),extraSlider.isEnabled());
++        BluetoothVolumeRoute.Reading state=universalRoute.read();
++        boolean verified=volumeSync.observe(state);
++        if(!state.key.equals(mutedRoute)){mutedRoute="";mutedRestore=-1;}
++        universalBluetooth.showReceiver(state.name,state.selected);
++        universalBluetooth.setVolumePath(verified?"Volume sincronizado · "+state.current+"/"+state.max:
++            state.valid()?"Volume do aparelho a confirmar":"Volume do aparelho não informado",false);
++        // A predicted/selected device alone does not prove that the displayed
++        // Android volume equals the physical receiver. Show no fake percentage.
++        boolean control=state.canControl(verified);
++        universalBluetooth.syncVerified(state.range(),state.progress(),control,
++            control&&verified,control,state.muted,verified);
+     }
+     private void changeUniversalVolume(int progress,int delta,boolean toggleMute){
+-        AudioManager audio=getSystemService(AudioManager.class);
+-        UniversalMediaVolume.State media=UniversalMediaVolume.read(audio,null);
+-        BluetoothVolumeRoute.Reading receiver=universalRoute.read();
+-        boolean verified=volumeSync.observe(receiver);
++        BluetoothVolumeRoute.Reading before=universalRoute.read();
++        boolean verified=volumeSync.observe(before);
++        if(!before.canControl(verified)||(delta==0&&!toggleMute&&!verified)){
++            universalBluetooth.showFeedback("Saída ou volume do aparelho não confirmado. Teste a sincronização.");
++            refreshUniversalBluetooth();return;
++        }
+         try{
+-            if(media.writable()){
+-                if(toggleMute){
+-                    if(!media.muted&&(extraGain.active()||activation.pending()))
+-                        stopExtraGain("Mudo acionado. O ganho foi zerado.");
+-                    UniversalMediaVolume.toggleMute(audio,media,0);
+-                }else if(delta!=0)UniversalMediaVolume.step(audio,media,delta);
+-                else UniversalMediaVolume.set(audio,media,progress);
+-            }else if(receiver.canControl(verified)&&verified){
+-                // Preserve the verified route-specific control for fixed Android media streams.
+-                if(toggleMute){
+-                    if(extraGain.active()||activation.pending())stopExtraGain("Mudo acionado. O ganho foi zerado.");
+-                    if(!receiver.muted){mutedRoute=receiver.key;mutedRestore=receiver.progress();receiver.set(0);}
+-                    else if(receiver.key.equals(mutedRoute)&&mutedRestore>0)receiver.set(mutedRestore);
+-                    else {universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
+-                }else if(delta!=0)receiver.step(delta);
+-                else receiver.set(progress);
+-            }else{
+-                universalBluetooth.showFeedback("O Android informou volume fixo ou indisponível. Use o controle do equipamento.");
+-                return;
+-            }
+-            checkExtraGain();
++            if(toggleMute){
++                if(extraGain.active()||activation.pending())stopExtraGain("Mudo acionado. O ganho foi zerado.");
++                if(!before.muted){mutedRoute=before.key;mutedRestore=before.progress();before.set(0);}
++                else if(before.key.equals(mutedRoute)&&mutedRestore>0){before.set(mutedRestore);}
++                else{universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
++            }else if(delta!=0)before.step(delta);
++            else before.set(progress);
++            checkExtraGain();refreshVolume();refreshUniversalBluetooth();
++            universalBluetooth.showFeedback("Comando enviado à saída Bluetooth. Verifique se o equipamento respondeu.");
+         }catch(RuntimeException unavailable){
+-            universalBluetooth.showFeedback("O Android não aceitou o comando nesta saída.");
+-        }finally{
+-            refreshVolume();refreshUniversalBluetooth();
++            refreshUniversalBluetooth();universalBluetooth.showFeedback("A saída mudou ou não aceitou o comando.");
+         }
+     }
+     private void testUniversalSynchronization(){
+@@ -267,6 +247,38 @@
+         b.setOnClickListener(v->action.run());
+     }
+ 
++    private void addUniversalPanel(LinearLayout parent){
++        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
++        panel.setPadding(dp(12),dp(12),dp(12),dp(12));AudioGlass.card(panel,AudioGlass.SILVER);
++        LinearLayout.LayoutParams universal=new LinearLayout.LayoutParams(-1,-2);
++        universal.topMargin=dp(10);parent.addView(panel,universal);
++        text(panel,"GUARDIAN UNIVERSAL",20,true).setGravity(Gravity.CENTER);
++        text(panel,"Uma identidade. Duas plataformas.",13,false).setGravity(Gravity.CENTER);
++        text(panel,"Android disponível · iOS planejado",13,false).setGravity(Gravity.CENTER);
++        LinearLayout choices=new LinearLayout(this);
++        boolean narrow=getResources().getConfiguration().screenWidthDp<330||getResources().getConfiguration().fontScale>1.3f;
++        choices.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);panel.addView(choices,-1,-2);
++        universalChoice(choices,R.drawable.universal_android,"Android","Android Auto","Selecionado ✓",true,narrow,
++            ()->Toast.makeText(this,GuardianUniversalInfo.ANDROID_STATUS,Toast.LENGTH_SHORT).show());
++        universalChoice(choices,R.drawable.universal_iphone,"iPhone","iOS · Apple CarPlay","Indisponível · Saiba mais",false,narrow,
++            ()->new android.app.AlertDialog.Builder(this).setTitle("iOS Guardian · projeto futuro")
++                .setMessage("A versão para iPhone e Apple CarPlay ainda não está disponível. Este APK é para Android. Uma versão iOS exige desenvolvimento próprio e, para CarPlay, aprovação da Apple. Shizuku e ADB são recursos do Android.")
++                .setPositiveButton("Entendi",null).show());
++        text(panel,GuardianUniversalInfo.ANDROID_STATUS,13,false).setGravity(Gravity.CENTER);
++        text(panel,"Spotify · YouTube · YouTube Music",12,false).setGravity(Gravity.CENTER);
++    }
++
++    private void universalChoice(LinearLayout parent,int art,String title,String sub,String status,boolean android,boolean narrow,Runnable action){
++        LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setPadding(dp(8),dp(8),dp(8),dp(8));
++        AudioGlass.card(tile,android?AudioGlass.MINT:AudioGlass.SILVER);
++        LinearLayout.LayoutParams p=narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
++        p.setMargins(dp(3),dp(6),dp(3),dp(6));parent.addView(tile,p);
++        ImageView picture=new ImageView(this);picture.setImageResource(art);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
++        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);tile.addView(picture,-1,dp(140));
++        text(tile,title,19,true).setGravity(Gravity.CENTER);
++        text(tile,sub,13,false).setGravity(Gravity.CENTER);
++        dashboardButton(tile,status,android?AudioGlass.MINT:AudioGlass.SILVER,action);
++    }
+     /** Playback controls are independent of the microphone test. */
+     private LinearLayout playbackRow(LinearLayout panel){
+         LinearLayout row=new LinearLayout(this);
+@@ -878,13 +890,7 @@
+         }catch(RuntimeException e){volumeSlider.setEnabled(false);volumeDown.setEnabled(false);volumeUp.setEnabled(false);normalPercent.setText("—");normalDial.updateNormal(0,false,false);volumeLabel.setText("Volume indisponível nesta rota.");}
+     }
+     private void stepVolume(int delta){
+-        // Use the current system level rather than a possibly stale slider position.
+-        AudioManager audio=getSystemService(AudioManager.class);
+-        UniversalMediaVolume.State media=UniversalMediaVolume.read(audio,null);
+-        if(media.writable())try{
+-            UniversalMediaVolume.step(audio,media,delta);checkExtraGain();
+-            refreshVolume(true,media.current);refreshUniversalBluetooth();
+-        }catch(RuntimeException unavailable){refreshVolume();refreshUniversalBluetooth();}
++        if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(volumeSlider.getProgress()+delta,true);
+     }
+     private void setMediaVolume(int progress,boolean animate){
+         AudioManager audio=getSystemService(AudioManager.class);
+@@ -897,7 +903,7 @@
+             if(extraGain.active()&&!AutoCarExtraGainPolicy.allowed(min,max,target,audio.isVolumeFixed()))
+                 stopExtraGain("Ganho extra encerrado: volume ou rota indisponível.");
+             audio.setStreamVolume(AudioManager.STREAM_MUSIC,target,0);
+-            refreshVolume(animate,previous);refreshUniversalBluetooth();
++            refreshVolume(animate,previous);
+         }catch(RuntimeException e){refreshVolume();Toast.makeText(this,"O Android não permitiu alterar o volume desta rota.",Toast.LENGTH_SHORT).show();}
+     }
+     private void addPlayerShortcuts(LinearLayout panel){
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/GuardianAssistantPolicy.java b/app/src/main/java/org/androidguardian/app/GuardianAssistantPolicy.java
+--- a/app/src/main/java/org/androidguardian/app/GuardianAssistantPolicy.java	2026-12-20 22:39:02.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/GuardianAssistantPolicy.java	2026-12-21 19:26:56.685064517 -0300
+@@ -26,7 +26,7 @@
+     static String help(String s){
+         String m=s.toLowerCase(Locale.ROOT);
+         if(m.contains("shizuku")||m.contains("adb")||m.contains("dump"))return "Shizuku autoriza consultas avançadas. ADB/DUMP permite ler diagnósticos mesmo sem Shizuku conectado, se você conceder e ativar a permissão. São opções sensíveis; não conceda a outros apps sem necessidade. Confira a conexão do Shizuku e o estado do diagnóstico local na tela inicial.";
+-        if(m.contains("gravador")||m.contains("gravaç")||m.contains("microfone"))return "Em AutoCAR 3D, procure Gravador de Áudio. PLAY abre o Gravador do celular, que pode salvar o áudio. Confira o tempo no Gravador. Para pausar ou finalizar, use os controles do celular.";
++        if(m.contains("gravador")||m.contains("gravaç")||m.contains("microfone"))return "Em AutoCAR 3D, procure Gravador de Áudio. PLAY abre o Gravador do celular, que pode salvar o áudio. DESLIGAR solicita a parada quando o Gravador oferece esse comando; caso contrário, finalize nele. Nenhum arquivo é excluído.";
+         if(m.contains("áudio")||m.contains("audio")||m.contains("som")||m.contains("volume")||m.contains("booster")||m.contains("autocar"))return "O AutoCAR controla a mídia e tenta aplicar ganho extra quando a rota suporta. Volume elevado pode distorcer ou prejudicar a audição e os alto-falantes. Teste com o veículo parado e volume baixo. O botão PLAY do painel de gravação abre o Gravador do celular. Ele pode salvar a gravação.";
+         if(m.contains("acess")||m.contains("servi")||m.contains("monitor"))return "O Guardian acompanha serviços de acessibilidade que você selecionar. Pode avisar sobre interrupções observadas, mas não impede o Android de desligar uma permissão. Consulte os estados no Guardian Watch e confirme qualquer alteração nos ajustes do Android.";
+         if(m.contains("google")||m.contains("conta"))return "A escolha de perfil Google é local e opcional. Não salva senhas, não autentica na nuvem e não faz backup online nesta versão.";
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+--- a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-20 22:39:02.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java	2026-12-21 19:28:09.770673464 -0300
+@@ -16,41 +16,34 @@
+ import static org.androidguardian.app.RecorderTime.*;
+ import static org.androidguardian.app.RecorderControlsAccess.*;
+ 
+-/** PLAY opens the phone recorder or resumes the display. PAUSE only holds this timer. */
++/** User-operated native recorder. Never deletes recordings or simulates a confirmed stop. */
+ final class PhoneRecorderPanel {
+     final Activity host;
+     private final RecorderPanel panel;
+     private final Handler ui=new Handler(Looper.getMainLooper());
+-    private final RecorderTime clock;
+     private final Rect bounds=new Rect();
+     private final Runnable beforeOpen;
+     private final Runnable check=this::checkVisibility;
+     private final Runnable refresh=this::readStatus;
+-    private final Runnable tick=new Runnable(){
+-        @Override public void run(){
+-            if(!visible)return;
+-            panel.time(displayTime(clock.elapsed(SystemClock.elapsedRealtime())));
+-            if(clock.running())ui.postDelayed(this,50);
+-        }
+-    };
+-    private boolean resumed,visible,manual;
+-    private long lastLaunch=-1;
+-    private long lastResume=-1;
++    private boolean resumed,visible,sessionRequested,seenActive,stopping,manualStop;
++    private long startAt=-1,stopAt=-1,lastLaunch=-1;
+     private Status observed=UNAVAILABLE;
+     private AlertDialog question;
++    private String notice;
+ 
+     PhoneRecorderPanel(Activity activity,LinearLayout parent,Bundle saved,Runnable beforeOpen) {
+-        host=activity;
+-        this.beforeOpen=beforeOpen;
+-        clock=new RecorderTime(saved==null?0:saved.getLong("phoneElapsed"),
+-            saved==null?-1:saved.getLong("phoneRequest",-1),
+-            saved==null?-1:saved.getLong("phoneRunningAt",-1),
+-            saved!=null&&saved.getBoolean("phoneHeld"),
+-            saved!=null&&saved.getBoolean("phonePausedByRecorder"));
+-        manual=saved!=null&&saved.getBoolean("phoneManual");
++        host=activity; this.beforeOpen=beforeOpen;
++        if(saved!=null) {
++            sessionRequested=saved.getBoolean("recorderRequested") || saved.getLong("phoneRequest",-1)>=0
++                || saved.getLong("phoneRunningAt",-1)>=0 || saved.getBoolean("phoneHeld")
++                || saved.getBoolean("phonePausedByRecorder");
++            seenActive=saved.getBoolean("recorderSeenActive");
++            manualStop=saved.getBoolean("recorderManualStop");
++            startAt=saved.getLong("recorderStartAt",-1);
++        }
+         panel=new RecorderPanel(activity);
+         panel.play.setOnClickListener(v->play());
+-        panel.pause.setOnClickListener(v->pausePanelTime());
++        panel.pause.setOnClickListener(v->stop());
+         panel.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB)->checkVisibility());
+         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+         params.gravity=Gravity.CENTER_HORIZONTAL;
+@@ -58,210 +51,146 @@
+         parent.addView(panel,params);
+         render();
+     }
+-
+-    void resume(){
+-        resumed=true;
+-        panel.post(check);
+-    }
+-
++    void resume(){resumed=true;panel.post(check);}
+     void pause(){
+-        resumed=false;
+-        panel.removeCallbacks(check);
+-        disconnect();
++        resumed=false;panel.removeCallbacks(check);disconnect();
+         if(question!=null)question.dismiss();
+     }
+-
+     void save(Bundle out){
+-        long now=SystemClock.elapsedRealtime();
+-        out.putLong("phoneRequest",clock.requestedAt());
+-        out.putLong("phoneRunningAt",clock.running()?now:-1);
+-        out.putBoolean("phoneHeld",clock.held());
+-        out.putBoolean("phonePausedByRecorder",clock.pausedByPhone());
+-        out.putBoolean("phoneManual",manual);
+-        out.putLong("phoneElapsed",clock.elapsed(now));
++        out.putBoolean("recorderRequested",sessionRequested);
++        out.putBoolean("recorderSeenActive",seenActive);
++        out.putBoolean("recorderManualStop",manualStop);
++        out.putLong("recorderStartAt",startAt);
+     }
+-
+     void checkVisibility(){
+         boolean shown=resumed&&panel.isShown()&&panel.getGlobalVisibleRect(bounds);
+         if(shown==visible)return;
+         if(!shown){disconnect();return;}
+-        visible=true;
+-        RecorderControlsAccess.attach(this);
+-        readStatus();
++        visible=true;RecorderControlsAccess.attach(this);readStatus();
+     }
+-
+     private void disconnect(){
+-        visible=false;
+-        ui.removeCallbacksAndMessages(null);
+-        RecorderControlsAccess.detach(this);
++        visible=false;ui.removeCallbacksAndMessages(null);RecorderControlsAccess.detach(this);
+     }
+-
+     boolean mayBeRecording(){
+-        return clock.hasSession()||observed.state==State.RECORDING
++        return sessionRequested||seenActive||stopping||observed.state==State.RECORDING
+             ||observed.state==State.PAUSED||observed.state==State.UNKNOWN;
+     }
+-
+     private boolean ready(){
+-        return visible&&resumed&&!host.isFinishing()&&!host.isDestroyed()&&unlocked(host);
++        return visible&&resumed&&!host.isFinishing()&&!host.isDestroyed()
++            &&host.hasWindowFocus()&&unlocked(host);
+     }
+-
+     private boolean launch(Intent intent){
+         if(intent==null||!ready())return false;
+-        try{
+-            host.startActivity(intent);
+-            lastLaunch=SystemClock.elapsedRealtime();
+-            return true;
+-        }catch(RuntimeException blocked){return false;}
++        try{host.startActivity(intent);lastLaunch=SystemClock.elapsedRealtime();return true;}
++        catch(RuntimeException blocked){return false;}
+     }
+-
+-    // Match the successful foreground launch on the phone. Only a rejected
+-    // start can fall through to another action. No timer or lifecycle retries.
+     private boolean requestStart(String action){
+         return launch(new Intent(action).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+     }
+-
++    private boolean openNative(){
++        try{
++            Intent main=host.getPackageManager().getLaunchIntentForPackage(PACKAGE);
++            return main!=null&&launch(main.setPackage(PACKAGE));
++        }catch(RuntimeException blocked){return false;}
++    }
+     private void play(){
+-        checkVisibility();
+-        if(!ready()||!host.hasWindowFocus())return;
++        checkVisibility();if(!ready()||stopping)return;
+         long now=SystemClock.elapsedRealtime();
+-        if(clock.held()){
+-            // A resume tap cannot become a new recording, even if the phone's
+-            // status changed between the last render and this touch.
+-            readStatus();
+-            if(clock.held()){
+-                lastResume=SystemClock.elapsedRealtime();
+-                clock.resumeHere(lastResume);
+-                clock.observe(observed,lastResume);
+-                refreshDisplay();
+-            }
+-            return;
+-        }
+-        if((lastLaunch>=0&&now-lastLaunch<900)||(lastResume>=0&&now-lastResume<900))return;
+-        boolean existing=mayBeRecording();
++        if(lastLaunch>=0&&now-lastLaunch<900)return;
+         readStatus();
+-        boolean newSession=!mayBeRecording()&&(!existing||observed.state==State.IDLE);
+-        boolean start=newSession&&recorderUid(host)>=0;
+-        if(start){
+-            beforeOpen.run();
+-            if(requestStart(DIRECT_RECORD)||requestStart(RECORD_SHORTCUT)){
+-                manual=false;
+-                clock.requested(now);
+-                ui.removeCallbacks(tick);
+-                panel.time(displayTime(0));
+-                if(visible)ui.postDelayed(tick,50);
+-                render();
+-                return;
+-            }
+-            if(launch(new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION).setPackage(PACKAGE))){
+-                manual=true;
+-                render();
+-                return;
+-            }
++        if(mayBeRecording()){
++            if(manualStop&&(observed.state==State.UNAVAILABLE||observed.state==State.UNKNOWN))
++                confirmManualStop();
++            else if(!openNative()){notice="Confira a gravação no Gravador do celular.";render();}
++            return;
+         }
+-        // Only use the recordings list when no command could be sent or a session
+-        // is active, paused or awaiting confirmation. Never target a different app.
+-        Intent main=null;
+-        try{main=host.getPackageManager().getLaunchIntentForPackage(PACKAGE);}
+-        catch(RuntimeException unavailable){/* report below */}
+-        if(main!=null&&!start)beforeOpen.run();
+-        if(main!=null&&launch(main.setPackage(PACKAGE))){
+-            manual=newSession;
+-            render();
+-        }else showMessage(host.getString(R.string.recorder_no_launcher),false);
++        startNew();
+     }
+-
+-    void recorderChanged(){
+-        if(!visible)return;
+-        ui.removeCallbacks(refresh);
+-        ui.post(refresh);
++    private void startNew(){
++        if(!ready())return;
++        beforeOpen.run();
++        boolean verified=recorderUid(host)>=0;
++        boolean opened=(verified&&(requestStart(DIRECT_RECORD)||requestStart(RECORD_SHORTCUT)
++            ||launch(new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION).setPackage(PACKAGE))))
++            ||openNative();
++        if(opened){
++            sessionRequested=true;seenActive=false;manualStop=false;stopping=false;
++            startAt=SystemClock.elapsedRealtime();
++            notice="Início solicitado. Confirme o estado no Gravador.";
++        }else notice=host.getString(R.string.recorder_no_launcher);
++        render();
+     }
+-
+-    private void pausePanelTime(){
+-        checkVisibility();
+-        if(!ready()||!host.hasWindowFocus()||!clock.running())return;
+-        readStatus();
+-        if(!clock.running())return;
+-        clock.pauseHere(SystemClock.elapsedRealtime());
+-        refreshDisplay();
++    private void stop(){
++        checkVisibility();if(!ready()||stopping||!mayBeRecording())return;
++        readStatus();if(!mayBeRecording())return;
++        if(RecorderControlsAccess.requestStop(this)){
++            stopping=true;stopAt=SystemClock.elapsedRealtime();
++            notice="Parada solicitada. Aguardando confirmação do Gravador.";
++            ui.removeCallbacks(refresh);ui.postDelayed(refresh,350);
++            render();return;
++        }
++        // The native app did not expose an authenticated stop action.
++        // Preserve all files, and let the user finish from its own screen.
++        manualStop=true;notice="Finalize a gravação no Gravador. Nenhum arquivo será excluído.";
++        render();
++        if(!openNative())notice="Abra o Gravador e finalize a gravação. Nenhum arquivo será excluído.";
++        render();
++    }
++    private void confirmManualStop(){
++        if(question!=null||!ready())return;
++        question=new AlertDialog.Builder(host).setTitle("Gravação anterior")
++            .setMessage("Você já encerrou a gravação no Gravador do celular? Somente inicie outra depois de finalizar a anterior.")
++            .setNegativeButton("Não", (d,w)->openNative())
++            .setPositiveButton("Sim, iniciar nova", (d,w)->{
++                readStatus();
++                if(observed.state==State.RECORDING||observed.state==State.PAUSED){openNative();return;}
++                clearSession();startNew();
++            }).create();
++        question.setOnDismissListener(d->question=null);question.show();
++    }
++    void recorderChanged(){if(visible){ui.removeCallbacks(refresh);ui.post(refresh);}}
++    private void clearSession(){
++        sessionRequested=seenActive=stopping=manualStop=false;startAt=stopAt=-1;
+     }
+-
+     private void readStatus(){
+         if(!visible)return;
+         observed=current(this);
+-        clock.observe(observed,SystemClock.elapsedRealtime());
+         if(observed.state==State.RECORDING||observed.state==State.PAUSED){
+-            manual=false;
++            if(!stopping)notice=null;
++            sessionRequested=seenActive=true;
++        }else if(observed.state==State.IDLE&&(seenActive||stopping||manualStop)){
++            clearSession();notice="Gravador desligado. PLAY inicia outra gravação.";
++        }
++        if(stopping){
++            if(SystemClock.elapsedRealtime()-stopAt>=5000){
++                stopping=false;manualStop=true;notice="Parada não confirmada. Use os controles do Gravador.";
++            }else{ui.removeCallbacks(refresh);ui.postDelayed(refresh,350);}
++        }
++        if(sessionRequested&&!seenActive&&startAt>=0&&SystemClock.elapsedRealtime()-startAt>10000
++            &&observed.state==State.IDLE){
++            clearSession();notice="Início não confirmado. Toque em PLAY para tentar novamente.";
+         }
+-        refreshDisplay();
+-    }
+-
+-    private void refreshDisplay(){
+-        ui.removeCallbacks(tick);
+-        tick.run();
+         render();
+     }
+-
+-    private boolean canReset(){
+-        return clock.hasSession()&&observed.state!=State.RECORDING&&observed.state!=State.PAUSED;
+-    }
+-
+     private void render(){
+-        boolean standalone=canReset();
+-        boolean setup=(standalone||manual)&&!clock.held()&&!clock.pausedByPhone()
+-            &&!allowed(host)&&recorderUid(host)>=0;
+-        panel.update(mayBeRecording(),clock.running(),clock.held(),clock.pausedByPhone());
+-        panel.onResetTime(standalone?v->resetPanelTime():null);
+-        String msg;
+-        if(clock.held()){
+-            msg="Contador pausado · PLAY para retomar.\n"+(observed.state==State.RECORDING
+-                ?"O Gravador continua gravando.":"Para pausar o áudio, use o Gravador.");
+-        }
+-        else if(observed.state==State.RECORDING)msg=observed.durationMs>=0
+-            ?"Gravando · Tempo do Gravador do celular":"Gravando · Tempo aproximado";
+-        else if(observed.state==State.PAUSED)msg="Gravação pausada no celular.\nRetome no Gravador.";
+-        else if(clock.pausedByPhone())msg="Último estado recebido do Gravador\nGravação pausada · Segure o tempo para zerar.";
+-        else if(standalone){
+-            String label=clock.local()?"Tempo desde o PLAY":"Tempo estimado";
+-            msg=label+" · Segure os números para zerar."+(setup?"\nToque aqui para sincronizar.":"");
+-        }
+-        else if(manual)msg=setup?"Inicie no Gravador. Toque aqui para acompanhar o tempo."
+-            :"Se o tempo não avançar, toque no botão redondo do Gravador.";
+-        else if(observed.state==State.UNKNOWN)msg=host.getString(R.string.recorder_check_start);
+-        else msg=host.getString(R.string.recorder_privacy);
+-        showMessage(msg,setup);
+-    }
+-
+-    // Reset only the display and never issue a command to the phone's recorder.
+-    private boolean resetPanelTime(){
+-        if(!ready()||!host.hasWindowFocus())return false;
+-        readStatus();
+-        if(!canReset())return false;
+-        ui.removeCallbacks(tick);
+-        clock.reset();
+-        panel.time(displayTime(0));
+-        render();
+-        showMessage("Contador zerado. A gravação é controlada no Gravador do celular.",false);
+-        return true;
+-    }
+-
+-    private void showMessage(String msg,boolean setup){
+-        panel.message.setText(msg);
++        panel.update(mayBeRecording(),stopping);
++        String message=notice;
++        if(message==null){
++            if(observed.state==State.RECORDING)message="Gravando · DESLIGAR para finalizar.";
++            else if(observed.state==State.PAUSED)message="Gravação pausada no celular · DESLIGAR para finalizar.";
++            else message=host.getString(R.string.recorder_privacy);
++        }
++        boolean setup=!allowed(host)&&recorderUid(host)>=0;
++        if(setup)message+="\nToque aqui para autorizar o controle.";
++        panel.message.setText(message);
+         panel.message.setTextColor(setup?0xff98eaff:0xffc2dfef);
+-        panel.message.setOnClickListener(setup?v->askForTime():null);
+-        panel.message.setClickable(setup);
+-        panel.message.setFocusable(setup);
++        panel.message.setOnClickListener(setup?v->askForAccess():null);
++        panel.message.setClickable(setup);panel.message.setFocusable(setup);
+     }
+-
+-    // Optional and read-only. Local controls work without notification access.
+-    private void askForTime(){
+-        if(!ready()||!host.hasWindowFocus()||question!=null)return;
+-        question=new AlertDialog.Builder(host).setTitle("Sincronizar com o Gravador")
+-            .setMessage("O PAUSE para o contador do Guardian. O áudio é controlado no Gravador. "
+-                +"Para acompanhar pausas e o fim "
+-                +"da gravação quando o Gravador informar esses estados, o Android pede acesso às notificações. "
+-                +"Se desejar, ative “Guardian • Tempo do gravador”. Com o painel visível, o Guardian "
+-                +"verifica a notificação do Gravador. Não guarda notificações nem recebe o áudio. "
+-                +"Sem esse acesso, use PAUSE e PLAY para controlar o tempo no painel.")
++    private void askForAccess(){
++        if(!ready()||question!=null)return;
++        question=new AlertDialog.Builder(host).setTitle("Controle do Gravador")
++            .setMessage("Com sua autorização, o Guardian consulta a notificação do Gravador e solicita a parada quando você toca em DESLIGAR. Não exclui gravações, não recebe áudio e não usa notificações de outros aplicativos.")
+             .setNegativeButton("Cancelar",null)
+             .setPositiveButton("Abrir ajustes",(d,w)->{
+                 Intent i=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+@@ -269,8 +198,6 @@
+                 if(!launch(i)&&!launch(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
+                     panel.message.setText(R.string.recorder_no_settings);
+             }).create();
+-        question.setOnDismissListener(d->{if(question==d)question=null;});
+-        question.show();
+-        question.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
++        question.setOnDismissListener(d->question=null);question.show();
+     }
+ }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-20 22:39:02.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 19:26:56.684899230 -0300
+@@ -3,6 +3,7 @@
+ import android.app.KeyguardManager;
+ import android.app.Notification;
+ import android.app.NotificationManager;
++import android.app.PendingIntent;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+@@ -18,7 +19,7 @@
+ import static org.androidguardian.app.RecorderTime.*;
+ 
+ /**
+- * Optional read-only time source while the inline panel is visible.
++ * Optional recorder state and explicit user-requested stop while the inline panel is visible.
+  * No notification contents, action tokens, audio or identifiers are persisted.
+  * All calls and listener callbacks run on the main thread.
+  */
+@@ -125,7 +126,7 @@
+     @Override public void onNotificationRemoved(StatusBarNotification item) { changed(item); }
+ 
+     // Only the presence of a recording indicator and the chronometer are relevant.
+-    // We never keep, inspect or invoke the PendingIntent of any recorder action.
++    // Status inspection does not invoke or retain any action.
+     static Status select(StatusBarNotification[] items,int nativeUid,long wallTime) {
+         if(items==null||nativeUid<0)return UNAVAILABLE;
+         Status found=IDLE;
+@@ -160,6 +161,41 @@
+         } catch (RuntimeException unavailable) { return false; }
+     }
+ 
++    // Called only by a visible, unlocked panel after the user taps DESLIGAR.
++    // Never guess a private intent, invoke a pause/delete action, or retain a token.
++    static boolean requestStop(PhoneRecorderPanel a) {
++        if (screen.get()!=a || connected==null || !allowed(a.host)
++                || !unlocked(a.host) || !a.host.hasWindowFocus()) return false;
++        try {
++            int uid=recorderUid(a.host);
++            if(uid<0) return false;
++            StatusBarNotification[] items=connected.getActiveNotifications();
++            Status status=select(items,uid,System.currentTimeMillis());
++            if(status.state!=State.RECORDING && status.state!=State.PAUSED) return false;
++            PendingIntent stop=null;
++            for(StatusBarNotification item:items) {
++                if(item==null || !PACKAGE.equals(item.getPackageName()) || uid!=item.getUid()
++                    || !Process.myUserHandle().equals(item.getUser())) continue;
++                Notification n=item.getNotification();
++                if(n==null || (!item.isOngoing()&&(n.flags&Notification.FLAG_FOREGROUND_SERVICE)==0)
++                    || (n.flags&Notification.FLAG_GROUP_SUMMARY)!=0 || n.actions==null) continue;
++                for(Notification.Action action:n.actions) {
++                    if(action==null || !RecorderStopPolicy.explicitStop(action.title)) continue;
++                    PendingIntent token=action.actionIntent;
++                    if(stop!=null || token==null || !PACKAGE.equals(token.getCreatorPackage())
++                        || uid!=token.getCreatorUid() || !Process.myUserHandle().equals(token.getCreatorUserHandle()))
++                        return false;
++                    stop=token;
++                }
++            }
++            if(stop==null) return false;
++            stop.send();
++            return true; // dispatch is not proof that capture has ended
++        } catch (PendingIntent.CanceledException | RuntimeException unavailable) {
++            return false;
++        }
++    }
++
+     static Status current(PhoneRecorderPanel a) {
+         if (screen.get() != a || connected == null || !allowed(a.host) || !unlocked(a.host)) return UNAVAILABLE;
+         try {
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/RecorderPanel.java b/app/src/main/java/org/androidguardian/app/RecorderPanel.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderPanel.java	2026-12-20 22:39:02.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderPanel.java	2026-12-21 19:26:56.684756087 -0300
+@@ -25,17 +25,19 @@
+ /** Inline AutoCAR view. The waveform is artwork, never a microphone input. */
+ final class RecorderPanel extends FrameLayout {
+     // Coordinates use the original artwork. Crop only the solid black margin.
+-    private static final int X=66, Y=22, W=1226, H=1470;
++    private static final int X=66, Y=22, W=1226, ART_H=1470;
++    // Remove the printed stopwatch band and close the gap in the existing art.
++    private static final int CLOCK_TOP=386, CLOCK_BOTTOM=555, REMOVED=CLOCK_BOTTOM-CLOCK_TOP;
++    private static final int H=ART_H-REMOVED;
+     private final Bitmap artwork;
+     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+     private final Path outline=new Path();
+     final Button play,pause;
+     private final Paint greenLabel=captionBackground(0xff1f4545,0xff26674f);
+-    private final Paint redLabel=captionBackground(0xff402738,0xff752639);
+     private final Paint caption=new Paint(Paint.ANTI_ALIAS_FLAG);
+-    private String playCaption,pauseCaption;
++    private String playCaption;
+     final TextView message;
+-    private final ClockFace clock;
++    
+     private final View heading;
+ 
+     RecorderPanel(Context context) {
+@@ -49,10 +51,8 @@
+         heading.setContentDescription("Gravador de Áudio");
+         heading.setAccessibilityHeading(true);
+         addView(heading);
+-        clock=new ClockFace(context);
+-        addView(clock);
+         play=key("Play. Iniciar captura no Gravador do celular");
+-        pause=key("Pause. Pausar o contador do Guardian");
++        pause=key("Desligar gravação atual");
+         message=new TextView(context);
+         message.setGravity(Gravity.CENTER);
+         message.setIncludeFontPadding(false);
+@@ -82,26 +82,20 @@
+         return b;
+     }
+ 
+-    void time(String value) { clock.time(value); }
+-    void onResetTime(OnLongClickListener listener) {
+-        clock.setOnLongClickListener(listener);
+-        clock.setLongClickable(listener!=null);
+-    }
+-    void update(boolean active,boolean running,boolean held,boolean phonePaused) {
+-        play.setContentDescription(held?"Play. Retomar o contador do Guardian"
+-            :active?"Play. Abrir Gravador do celular":"Play. Iniciar captura no Gravador do celular");
+-        pause.setEnabled(running);
+-        pause.setContentDescription(held||phonePaused?"Pause. Contador pausado"
+-            :"Pause. Pausar somente o contador do Guardian");
+-        playCaption=held?"Retomar tempo":active?"Abrir gravador":null;
+-        pauseCaption=held||phonePaused?"Em pausa":"Pausar tempo";
++    // The visible session control no longer exposes elapsed time.
++    void update(boolean active,boolean stopping) {
++        play.setContentDescription(active?"Play. Abrir Gravador do celular":"Play. Iniciar captura");
++        pause.setEnabled(active&&!stopping);
++        play.setEnabled(!stopping);
++        pause.setContentDescription("Desligar. Encerrar a gravação atual");
++        playCaption=active?"Abrir gravador":null;
+         invalidate();
+     }
+ 
+     private void place(View child,int x,int y,int w,int h,boolean measure) {
+         float scale=getMeasuredWidth()/(float)W;
+         int width=Math.round(w*scale),height=Math.round(h*scale);
+-        int left=Math.round((x-X)*scale),top=Math.round((y-Y)*scale);
++        int left=Math.round((x-X)*scale),top=Math.round((y-Y-(y>=CLOCK_BOTTOM?REMOVED:0))*scale);
+         if(measure)child.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),
+             MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+         else child.layout(left,top,left+width,top+height);
+@@ -109,7 +103,6 @@
+ 
+     private void arrange(boolean measure) {
+         place(heading,219,105,920,120,measure);
+-        place(clock,315,384,728,155,measure);
+         place(play,171,787,490,425,measure);
+         place(pause,697,787,490,425,measure);
+         place(message,101,1269,1156,213,measure);
+@@ -123,8 +116,7 @@
+ 
+     @Override protected void onLayout(boolean changed,int l,int t,int r,int b) { arrange(false); }
+ 
+-    // Draw live subtitles over the printed captions. The red control operates
+-    // the display only, so it must never promise to pause the microphone.
++    // Draw a new stop control over the printed Pause artwork.
+     private static Paint captionBackground(int left,int right){
+         Shader fill=new LinearGradient(-220,0,220,0,left,right,Shader.TileMode.CLAMP);
+         Shader edges=new LinearGradient(-227,0,227,0,new int[]{0,0xff000000,0xff000000,0},
+@@ -154,48 +146,30 @@
+         c.translate(-X,-Y);
+         c.clipPath(outline);
+         paint.setColor(Color.WHITE);
+-        c.drawBitmap(artwork,0,0,paint);
++        android.graphics.Rect top=new android.graphics.Rect(X,Y,X+W,CLOCK_TOP);
++        android.graphics.Rect bottom=new android.graphics.Rect(X,CLOCK_BOTTOM,X+W,Y+ART_H);
++        c.drawBitmap(artwork,top,top,paint);
++        c.drawBitmap(artwork,bottom,new android.graphics.Rect(X,CLOCK_TOP,X+W,Y+H),paint);
++        c.translate(0,-REMOVED);
+         subtitle(c,416,greenLabel,playCaption,0xffbbf3da);
+-        subtitle(c,942,redLabel,pauseCaption,0xffffccce);
++        // Preserve the original card position and replace its old pause icon,
++        // title and caption with a fully opaque, matching rounded surface.
++        Paint red=new Paint(Paint.ANTI_ALIAS_FLAG);
++        red.setShader(new LinearGradient(720,800,1175,1203,
++            new int[]{0xff66474c,0xff3f2532,0xff803b46},null,Shader.TileMode.CLAMP));
++        c.drawRoundRect(709,800,1174,1199,46,46,red);
++        red.setShader(null);red.setColor(0xffff8585);red.setStyle(Paint.Style.STROKE);
++        red.setStrokeWidth(8);
++        c.drawArc(893,837,991,935,-63,306,false,red);
++        c.drawLine(942,829,942,890,red);
++        red.setStyle(Paint.Style.FILL);red.setTypeface(Typeface.DEFAULT_BOLD);
++        red.setTextAlign(Paint.Align.CENTER);red.setTextSize(56);
++        c.drawText("DESLIGAR",942,1024,red);
++        red.setColor(0xffab777f);red.setStrokeWidth(3);
++        c.drawLine(755,1075,1129,1075,red);
++        caption.setColor(0xffffccce);caption.setTextSize(38);
++        c.drawText("Encerrar gravação",942,1151,caption);
++        caption.setTextSize(46);
+         c.restoreToCount(saved);
+     }
+-
+-    /** The resting time is part of the art. Dynamic digits show elapsed or native time. */
+-    private static final class ClockFace extends View {
+-        private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+-        private final Paint shade=new Paint(Paint.ANTI_ALIAS_FLAG);
+-        private String value;
+-        ClockFace(Context c) {
+-            super(c);
+-            setFilterTouchesWhenObscured(true);
+-            ink.setColor(Color.WHITE);
+-            ink.setTypeface(Typeface.DEFAULT_BOLD);
+-            ink.setShadowLayer(10,0,0,0x9676dfff);
+-            ink.setTextAlign(Paint.Align.CENTER);
+-            Shader rows=new LinearGradient(0,0,0,155,new int[]{0x001b2e43,0xff182b3f,0xff192a3e,0x001a2c40},
+-                new float[]{0,.18f,.82f,1},Shader.TileMode.CLAMP);
+-            Shader edges=new LinearGradient(0,0,728,0,new int[]{0,0xff000000,0xff000000,0},
+-                new float[]{0,.20f,.80f,1},Shader.TileMode.CLAMP);
+-            shade.setShader(new ComposeShader(rows,edges,PorterDuff.Mode.DST_IN));
+-            time("00:00.00");
+-        }
+-        void time(String next) {
+-            if(next.equals(value))return;
+-            boolean secondChanged=value==null||!next.substring(0,next.length()-3).equals(value.substring(0,value.length()-3));
+-            value=next;
+-            if(secondChanged)setContentDescription("Tempo acompanhado no painel, "+next.substring(0,next.length()-3));
+-            invalidate();
+-        }
+-        @Override protected void onDraw(Canvas canvas) {
+-            if("00:00.00".equals(value))return;
+-            int saved=canvas.save();
+-            canvas.scale(getWidth()/728f,getHeight()/155f);
+-            canvas.drawRect(0,0,728,155,shade);
+-            ink.setTextSize(95);
+-            float span=ink.measureText(value);
+-            if(span>652)ink.setTextSize(95*652/span);
+-            canvas.drawText(value,364,77-(ink.ascent()+ink.descent())/2,ink);
+-            canvas.restoreToCount(saved);
+-        }
+-    }
+ }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java b/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java	1969-12-31 21:00:00.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderStopPolicy.java	2026-12-21 19:26:56.684963146 -0300
+@@ -0,0 +1,19 @@
++package org.androidguardian.app;
++
++import java.util.Locale;
++
++/** Only exact, unambiguous notification actions that finalize a recording. */
++final class RecorderStopPolicy {
++    private RecorderStopPolicy() {}
++    static boolean explicitStop(CharSequence title) {
++        if(title==null || title.length()>60) return false;
++        switch(title.toString().trim().toLowerCase(Locale.ROOT)) {
++            case "parar": case "parar gravação": case "parar a gravação":
++            case "finalizar": case "finalizar gravação": case "finalizar a gravação":
++            case "encerrar": case "encerrar gravação": case "encerrar a gravação":
++            case "stop": case "stop recording": case "finish recording":
++            case "detener grabación": case "finalizar grabación": return true;
++            default: return false;
++        }
++    }
++}
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java b/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java
+--- a/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java	2026-12-21 12:12:14.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java	2026-12-21 09:54:44.000000000 -0300
+@@ -24,7 +24,6 @@
+         void volume(int progress);
+         void stepVolume(int delta);
+         void mute();
+-        default void extra(int progress){}
+         void bluetoothSettings();
+         default void systemVolume(){}
+         default void mediaAccess(){}
+@@ -32,7 +31,7 @@
+     private static final int WHITE=0xffeafff5,GREEN=0xff74f6a9,LIGHT=0xffa4d5c2,AMBER=0xffffd6a2;
+     private final AudioManager audio;
+     private final Actions actions;
+-    private final GlassFader volume,extra;
++    private final GlassFader volume;
+     private final Button up,down,mute,access;
+     private final TextView connection,device,feedback,volumePath,muteLabel;
+     private boolean routeAvailable,outputAvailable,profileConnected;
+@@ -56,22 +55,16 @@
+         connection=label(names,"● A confirmar",14,false,AMBER);
+         connection.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+ 
+-        TextView normalTitle=label(this,"Volume normal",14,true,WHITE);
+-        normalTitle.setGravity(Gravity.CENTER);
+         LinearLayout center=row(this);center.setGravity(Gravity.CENTER);
+-        down=circle(center,"−","− Diminuir",()->actions.stepVolume(-1));
+-        volume=new GlassFader(c,false,actions::volume);
+-        volume.setContentDescription("Volume");volume.setSaveEnabled(false);
+-        center.addView(volume,new LayoutParams(0,dp(76),1));
+-        up=circle(center,"+","＋ Aumentar",()->actions.stepVolume(1));
+-
+-        TextView extraTitle=label(this,"Volume extra · Booster",14,true,WHITE);
+-        extraTitle.setGravity(Gravity.CENTER);
+-        extra=new GlassFader(c,true,actions::extra);
+-        extra.setContentDescription("Volume extra do Guardian");extra.setSaveEnabled(false);
+-        LayoutParams extraParams=new LayoutParams(-1,dp(76));
+-        extraParams.setMargins(dp(8),dp(4),dp(8),dp(6));addView(extra,extraParams);
+-        syncExtra(0,false);
++        center.addView(new View(c),new LayoutParams(dp(54),1));
++        LinearLayout side=new LinearLayout(c);side.setOrientation(VERTICAL);side.setGravity(Gravity.CENTER);
++        up=circle(side,"+","＋ Aumentar",()->actions.stepVolume(1));
++        down=circle(side,"−","− Diminuir",()->actions.stepVolume(-1));
++        // In the reference, the fader is the primary touch target. The adjacent
++        // smaller keys retain control when a receiver accepts relative volume only.
++        volume=new GlassFader(c);volume.setContentDescription("Volume");volume.setSaveEnabled(false);
++        LayoutParams fader=new LayoutParams(dp(112),dp(292));fader.setMargins(dp(14),dp(9),dp(14),dp(9));
++        center.addView(volume,fader);center.addView(side,new LayoutParams(dp(54),-2));
+         TextView path=label(this,"",12,false,LIGHT);path.setGravity(Gravity.CENTER);volumePath=path;
+         path.setOnClickListener(v->actions.mediaAccess());path.setContentDescription("Testar sincronização do volume");
+ 
+@@ -112,7 +105,7 @@
+         GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4d806b,0xff255448,0xff19372f});
+         base.setShape(GradientDrawable.OVAL);base.setStroke(dp(1),0xff86c4ad);
+         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x5574f6a9),base,null));
+-        b.setStateListAnimator(null);LayoutParams lp=new LayoutParams(dp(51),dp(51));int margin=parent.getOrientation()==VERTICAL?1:6;lp.setMargins(dp(margin),dp(5),dp(margin),dp(5));
++        b.setStateListAnimator(null);LayoutParams lp=new LayoutParams(dp(51),dp(51));int margin=parent.getOrientation()==VERTICAL?1:12;lp.setMargins(dp(margin),dp(5),dp(margin),dp(5));
+         parent.addView(b,lp);b.setOnClickListener(v->click.run());return b;
+     }
+     private final class GlassIconButton extends Button {
+@@ -138,28 +131,23 @@
+             canvas.restore();
+         }
+     }
+-    /** Horizontal glass fader. The extra control sends only a deliberate release;
+-     * the original Booster activation, confirmation and gain ramp remain unchanged. */
++    /** Native SeekBar semantics, with explicit vertical coordinates. No rotated image hitboxes. */
+     private final class GlassFader extends SeekBar {
+         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+-        private final boolean boost;
+-        private final java.util.function.IntConsumer action;
+         private boolean dragging,known;
+         private int sent=-1;
+-        GlassFader(Context c,boolean boost,java.util.function.IntConsumer action){
+-            super(c);this.boost=boost;this.action=action;
+-            setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+-            setBackground(null);setProgressDrawable(null);setThumb(null);setPadding(0,0,0,0);
++        GlassFader(Context c){
++            super(c);setBackground(null);setProgressDrawable(null);setThumb(null);setPadding(0,0,0,0);
+             setOnSeekBarChangeListener(new OnSeekBarChangeListener(){
+                 public void onStartTrackingTouch(SeekBar s){}
+                 public void onStopTrackingTouch(SeekBar s){}
+                 public void onProgressChanged(SeekBar s,int value,boolean fromUser){
+-                    invalidate();if(fromUser&&isEnabled()&&!dragging)action.accept(value);
++                    invalidate();if(fromUser&&isEnabled()&&!dragging)actions.volume(value);
+                 }
+             });
+         }
+-        private float low(){return Math.min(dp(18),getWidth()/4f);}
+-        private float high(){return Math.max(low()+1,getWidth()-low());}
++        private float low(){return getHeight()-dp(19);}
++        private float high(){return dp(50);}
+         private void rounded(Canvas c,RectF r,float radius,int top,int bottom,int stroke){
+             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.right,r.bottom,top,bottom,Shader.TileMode.CLAMP));
+             c.drawRoundRect(r,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(stroke);
+@@ -167,47 +155,41 @@
+         }
+         @Override protected synchronized void onDraw(Canvas c){
+             float w=getWidth(),h=getHeight();
+-            if(w<=dp(14)||h<=dp(14))return;
+             RectF outer=new RectF(dp(3),dp(3),w-dp(3),h-dp(3));
+-            rounded(c,outer,dp(16),0xff183930,0xff396958,0xff88c8ad);
+-            float x=low()+(high()-low())*getProgress()/Math.max(1,getMax());
+-            float y=h-dp(20);
+-            RectF track=new RectF(low(),y-dp(5),high(),y+dp(5));
+-            rounded(c,track,dp(5),0xff527e6d,0xff1c3e34,0xffa0c8b8);
++            rounded(c,outer,dp(23),0xff183930,0xff396958,0xff88c8ad);
++            RectF inner=new RectF(dp(10),dp(10),w-dp(10),h-dp(10));
++            rounded(c,inner,dp(16),0xff527e6d,0xff1c3e34,0xffa0c8b8);
++            float y=low()-(low()-high())*getProgress()/Math.max(1,getMax());
+             if(known&&getProgress()>0){
+-                RectF fill=new RectF(low(),y-dp(5),x,y+dp(5));
+-                rounded(c,fill,dp(5),0xff447e65,isEnabled()?0xff48eb91:0xff62917c,0xff88e5b4);
++                RectF fill=new RectF(dp(12),y,w-dp(12),h-dp(12));
++                rounded(c,fill,dp(14),0xff447e65,isEnabled()?0xff48eb91:0xff62917c,0xff88e5b4);
+             }
++            // Fixed highlight follows the real thumb, rather than being baked into the image.
+             if(known){
+-                RectF thumb=new RectF(x-dp(7),y-dp(11),x+dp(7),y+dp(11));
+-                rounded(c,thumb,dp(6),0xff91e5bd,0xff359e6b,0xffc1f8dd);
++                RectF thumb=new RectF(dp(18),y-dp(9),w-dp(18),y+dp(9));
++                rounded(c,thumb,dp(10),0xff91e5bd,0xff359e6b,0xffc1f8dd);
+             }
+-            p.setColor(WHITE);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+-            p.setTextSize(dp(19));p.setTextAlign(Paint.Align.CENTER);
+-            c.drawText(known?AutoCarVolumePolicy.percent(getProgress(),getMax())+"%":"—",w/2,dp(27),p);
++            p.setColor(WHITE);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextSize(dp(23));p.setTextAlign(Paint.Align.CENTER);
++            c.drawText(known?AutoCarVolumePolicy.percent(getProgress(),getMax())+"%":"—",w/2,dp(36),p);
+         }
+         void readback(int max,int current,boolean enabled){
+             known=max>0;setEnabled(enabled&&known);
+             if(!dragging){setMax(Math.max(1,max));setProgress(current);invalidate();}
+         }
+-        private void send(float x,boolean release){
+-            int desired=Math.round(getMax()*Math.max(0,Math.min(1,(x-low())/(high()-low()))));
+-            setProgress(desired);invalidate();
+-            if((!boost||release)&&desired!=sent){sent=desired;action.accept(desired);}
++        private void send(float y){
++            int desired=Math.round(getMax()*Math.max(0,Math.min(1,(low()-y)/(low()-high()))));
++            if(desired==sent)return;sent=desired;setProgress(desired);invalidate();actions.volume(desired);
+         }
+         @Override public boolean onTouchEvent(MotionEvent event){
+-            if(!isEnabled()){
+-                if(dragging){dragging=false;setPressed(false);getParent().requestDisallowInterceptTouchEvent(false);}
+-                return false;
+-            }
++            if(!isEnabled())return false;
+             switch(event.getActionMasked()){
+                 case MotionEvent.ACTION_DOWN:
+                     dragging=true;sent=-1;getParent().requestDisallowInterceptTouchEvent(true);setPressed(true);
+-                    send(event.getX(),false);return true;
+-                case MotionEvent.ACTION_MOVE:if(dragging)send(event.getX(),false);return true;
++                    send(event.getY());return true;
++                case MotionEvent.ACTION_MOVE:if(dragging)send(event.getY());return true;
+                 case MotionEvent.ACTION_UP:
+-                    if(dragging){dragging=false;send(event.getX(),true);}
+-                    setPressed(false);getParent().requestDisallowInterceptTouchEvent(false);performClick();return true;
++                    if(dragging)send(event.getY());dragging=false;setPressed(false);
++                    getParent().requestDisallowInterceptTouchEvent(false);performClick();return true;
+                 case MotionEvent.ACTION_CANCEL:
+                     dragging=false;setPressed(false);getParent().requestDisallowInterceptTouchEvent(false);return true;
+             }
+@@ -292,9 +274,6 @@
+     void setVolumePath(String path,boolean authorized){
+         volumePath.setText(path);access.setVisibility(VISIBLE);
+     }
+-    void syncExtra(int current,boolean enabled){
+-        extra.readback(AutoCarExtraGainPolicy.MAX_STEP,current,enabled);
+-    }
+     void sync(int max,int current,boolean stepEnabled,boolean sliderEnabled,boolean muteEnabled,boolean isMuted){
+         syncVerified(max,current,stepEnabled,sliderEnabled,muteEnabled,isMuted,true);
+     }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/main/res/values/recorder.xml b/app/src/main/res/values/recorder.xml
+--- a/app/src/main/res/values/recorder.xml	2026-12-20 22:39:02.000000000 -0300
++++ b/app/src/main/res/values/recorder.xml	2026-12-21 19:26:56.685001473 -0300
+@@ -1,6 +1,6 @@
+ <resources>
+-    <string name="recorder_controls_label">Guardian • Tempo do gravador</string>
+-    <string name="recorder_privacy">PAUSE controla só o contador.\nO Gravador do celular pode salvar o áudio.</string>
++    <string name="recorder_controls_label">Guardian • Controle do gravador</string>
++    <string name="recorder_privacy">PLAY inicia a gravação. DESLIGAR encerra sem excluir arquivos.</string>
+     <string name="recorder_no_settings">Ajustes indisponíveis. Use os controles no Gravador.</string>
+     <string name="recorder_no_launcher">Confira se o Gravador está instalado e ativado. Toque em PLAY para tentar de novo.</string>
+     <string name="recorder_check_start">Início não confirmado. Confira no Gravador do celular.</string>
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java	2026-12-21 12:13:20.000000000 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java	2026-12-21 09:39:20.000000000 -0300
+@@ -59,7 +59,7 @@
+             CarMicActivity a=c.get(); ViewGroup main=root(a);
+             for(String label:new String[]{"Personalizar AutoCar","Diagnóstico de áudio","Compatibilidade automotiva","Executar diagnóstico"})noText(main,label);
+             assertNotNull(find(main,"AutoCar 3D"));
+-            assertNull(find(main,"GUARDIAN UNIVERSAL"));
++            assertNotNull(find(main,"GUARDIAN UNIVERSAL"));
+             View gear=icon(main,"Configurações do AutoCar");
+             assertNotNull(gear);gear.performClick();
+             Intent intent=shadowOf(a).getNextStartedActivity();
+@@ -94,7 +94,7 @@
+             AutoCarSettingsActivity a=c.get();
+             ViewGroup main=root(a);
+             for(String label:new String[]{"Personalizar AutoCar","Diagnóstico de áudio","Compatibilidade automotiva",
+-                "GUARDIAN UNIVERSAL","Uma identidade. Duas plataformas.","Android Auto","Centrais multimídia Android","Multimídias convencionais","Executar diagnóstico","Ajuda","Painel principal"})assertNotNull(find(main,label));
++                "Android Auto","Centrais multimídia Android","Multimídias convencionais","Executar diagnóstico","Ajuda","Painel principal"})assertNotNull(find(main,label));
+             assertTrue(find(main,"Executar diagnóstico").performClick());
+             boolean found=false;for(TextView t:texts(main))if(t.getText().toString().startsWith("Volume de mídia:"))found=true;
+             assertTrue(found);
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 00:00:22.000000000 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java	2026-12-21 19:28:09.771669590 -0300
+@@ -197,47 +197,7 @@
+         assertFalse(sent("TEST_1")||sent("TEST_2")||sent("TEST_3"));
+     }
+ 
+-    @Test public void oneTapStartsStopwatchThenFollowsNativeTimeAndResetsOnStop(){
+-        storeRecorder();
+-        NotificationManager nm=app().getSystemService(NotificationManager.class);
+-        shadowOf(nm).setNotificationListenerAccessGranted(component(app()),true);
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            RecorderPanel p=scrollToPanel(c);
+-            ScrollView sc=(ScrollView)root(a);
+-            RecorderControlsAccess svc=Robolectric.buildService(RecorderControlsAccess.class).create().get();
+-            svc.onListenerConnected();
+-            idle();
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1600));
+-            assertFalse(p.message.getText().toString().startsWith("Gravando"));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:01"));
+-            StatusBarNotification active=note(PACKAGE,UID,button("Pausar",51),button("Parar",52));
+-            active.getNotification().when=System.currentTimeMillis()-2250;
+-            active.getNotification().extras.putBoolean(Notification.EXTRA_SHOW_CHRONOMETER,true);
+-            String key=shadowOf(svc).addActiveNotification(active);
+-            svc.onNotificationPosted(active);
+-            idle();
+-            assertTrue(p.message.getText().toString().startsWith("Gravando"));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:02"));
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1050));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:03"));
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            svc.cancelNotification(key);
+-            svc.onNotificationRemoved(active);
+-            idle();
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:00"));
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertFalse(sent("TEST_51")||sent("TEST_52"));
+-            c.pause();
+-            svc.onDestroy();
+-        }
+-    }
++
+     @Test public void ignoreAmbiguousForeignAndPlaybackNotifications(){
+         Notification.Action pause=button("Pausar",4),stop=button("Parar",5);
+         assertSame(UNKNOWN,pick(note(PACKAGE,UID,stop)));
+@@ -350,137 +310,13 @@
+         }
+     }
+ 
+-    @Test public void playCountsThroughRecorderAndRotationWithoutNotificationAccess() throws Exception {
+-        storeRecorder();
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            RecorderPanel p=scrollToPanel(c);
+-            assertFalse(allowed(a));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:00"));
+-            tap((ScrollView)root(a),p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            c.pause();
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(6150));
+-            c.resume();
+-            p=scrollToPanel(c);
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:06"));
+-            assertTrue(p.message.getText().toString().contains("Tempo desde o PLAY"));
+-            assertFalse(p.message.getText().toString().contains("Gravando"));
+-            assertTrue(p.message.isClickable());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertNull(shadowOf(a).getNextStartedService());
+-            png(p,"Guardian48-Tempo-115");
+-            c.recreate();
+-            RecorderPanel restored=scrollToPanel(c);
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2250));
+-            String shown=restored.getChildAt(1).getContentDescription().toString();
+-            assertTrue(shown,shown.endsWith("00:08")||shown.endsWith("00:09"));
+-            assertNull(shadowOf(c.get()).getNextStartedActivity());
+-            assertNull(ShadowDialog.getLatestDialog());
+-        }
+-    }
+ 
+-    @Test public void redPauseHoldsTimerAcrossBackgroundAndRecreationThenPlayResumesLocally() throws Exception {
+-        storeRecorder();
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            RecorderPanel p=scrollToPanel(c);
+-            assertFalse(allowed(a));
+-            assertFalse(p.pause.isEnabled());
+-            tap((ScrollView)root(a),p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            c.pause();
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(37400));
+-            c.resume();
+-            p=scrollToPanel(c);
+-            assertTrue(p.pause.isEnabled());
+-            tap((ScrollView)root(a),p.pause);
+-            String frozen=p.getChildAt(1).getContentDescription().toString();
+-            assertTrue(frozen,frozen.endsWith("00:37")||frozen.endsWith("00:38"));
+-            assertTrue(p.message.getText().toString().contains("Contador pausado"));
+-            assertFalse(p.pause.isEnabled());
+-            assertTrue(p.play.getContentDescription().toString().contains("Retomar"));
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(7755));
+-            assertEquals(frozen,p.getChildAt(1).getContentDescription());
+-            png(p,"Guardian48-Pausa-115");
+-            c.pause();
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(14500));
+-            c.resume();
+-            assertEquals(frozen,scrollToPanel(c).getChildAt(1).getContentDescription());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertNull(shadowOf(a).getNextStartedService());
+-            c.recreate();
+-            a=c.get();
+-            p=scrollToPanel(c);
+-            assertEquals(frozen,p.getChildAt(1).getContentDescription());
+-            tap((ScrollView)root(a),p.play);
+-            p.play.performClick(); // a double tap cannot open a second recorder
+-            assertTrue(p.pause.isEnabled());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2100));
+-            String live=p.getChildAt(1).getContentDescription().toString();
+-            assertTrue(live,live.endsWith("00:39")||live.endsWith("00:40"));
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertNull(shadowOf(a).getNextStartedService());
+-            assertNull(ShadowDialog.getLatestDialog());
+-        }
+-    }
+ 
+-    @Test @Config(sdk=33,qualifiers="pt-rBR-sw320dp-w320dp-h640dp-port-xhdpi")
+-    public void pausedCounterCanBeResetFromCompactPanel() throws Exception {
+-        storeRecorder();
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            RecorderPanel p=scrollToPanel(c);
+-            ScrollView sc=(ScrollView)root(a);
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2200));
+-            tap(sc,p.pause);
+-            scrollToPanel(c);
+-            assertTrue(p.message.getLineCount()<=2);
+-            assertEquals(p.message.length(),p.message.getLayout().getLineEnd(p.message.getLineCount()-1));
+-            png(p,"Guardian48-Pausa-compacto-115");
+-            assertTrue(p.getChildAt(1).performLongClick());
+-            idle();
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:00"));
+-            assertFalse(p.pause.isEnabled());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-        }
+-    }
+ 
+-    @Test @Config(sdk=33,qualifiers="pt-rBR-sw320dp-w320dp-h640dp-port-xhdpi")
+-    public void longPressZerosOnlyLocalTimeAndAllowsAnotherPlay() throws Exception {
+-        storeRecorder();
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            ScrollView sc=(ScrollView)root(a);
+-            RecorderPanel p=scrollToPanel(c);
+-            View digits=p.getChildAt(1);
+-            assertFalse(digits.isLongClickable());
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2120));
+-            scrollToPanel(c);
+-            assertTrue(digits.getContentDescription().toString().endsWith("00:02"));
+-            assertTrue(digits.isLongClickable());
+-            assertTrue(p.message.getLineCount()<=2);
+-            assertEquals(p.message.length(),p.message.getLayout().getLineEnd(p.message.getLineCount()-1));
+-            png(p,"Guardian48-Tempo-compacto-115");
+-            assertTrue(digits.performLongClick());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1200));
+-            assertTrue(digits.getContentDescription().toString().endsWith("00:00"));
+-            assertFalse(digits.isLongClickable());
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            assertNull(shadowOf(a).getNextStartedService());
+-            tap(sc,p.play);
+-            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
+-            assertTrue(digits.getContentDescription().toString().endsWith("00:01"));
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-        }
+-    }
++
++
++
++
+ 
+     @Test public void unsupportedDirectActionOpensTheNativeLauncher(){
+         recorder();
+@@ -496,7 +332,7 @@
+                 assertNull(shadowOf(c.get()).getNextStartedService());
+                 assertFalse(p.message.getText().toString().contains("Gravando"));
+                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1500));
+-                assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:00"));
++                assertEquals(4,p.getChildCount());
+                 assertFalse(p.getChildAt(1).isLongClickable());
+             }finally{shadowOf(RuntimeEnvironment.getApplication()).checkActivities(false);}
+         }
+@@ -511,7 +347,7 @@
+             tap((ScrollView)root(c.get()),p.play);
+             assertEquals(Intent.ACTION_MAIN,shadowOf(c.get()).getNextStartedActivity().getAction());
+             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1050));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:02"));
++            assertEquals(4,p.getChildCount());
+             assertNull(shadowOf(c.get()).getNextStartedActivity());
+         }
+     }
+@@ -587,66 +423,7 @@
+         }
+     }
+ 
+-    @Test public void followsNativeTimerWithoutSendingAnyNotificationAction() throws Exception {
+-        storeRecorder();
+-        NotificationManager nm=app().getSystemService(NotificationManager.class);
+-        shadowOf(nm).setNotificationListenerAccessGranted(component(app()),true);
+-        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+-            CarMicActivity a=c.get();
+-            RecorderPanel p=scrollToPanel(c);
+-            RecorderControlsAccess svc=Robolectric.buildService(RecorderControlsAccess.class).create().get();
+-            StatusBarNotification active=note(PACKAGE,UID,button("Parar",40),button("Pausar",41));
+-            active.getNotification().when=System.currentTimeMillis()-7350;
+-            active.getNotification().extras.putBoolean(Notification.EXTRA_SHOW_CHRONOMETER,true);
+-            String key=shadowOf(svc).addActiveNotification(active);
+-            svc.onListenerConnected();
+-            idle();
+-            assertTrue(allowed(a));
+-            assertTrue(p.message.getText().toString().startsWith("Gravando"));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:07"));
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1000));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:08"));
+-            assertFalse(p.getChildAt(1).isLongClickable());
+-            png(p,"Guardian48-Gravando-115");
+-            tap((ScrollView)root(a),p.play);
+-            Intent opening=shadowOf(a).getNextStartedActivity();
+-            assertEquals(PACKAGE,opening.getPackage());
+-            assertEquals(Intent.ACTION_MAIN,opening.getAction());
+-            svc.cancelNotification(key);
+-            StatusBarNotification paused=note(PACKAGE, UID, button("Continuar",42),button("Parar",40));
+-            String pausedKey=shadowOf(svc).addActiveNotification(paused);
+-            svc.onNotificationPosted(paused);
+-            idle();
+-            assertTrue(p.message.getText().toString().contains("pausada"));
+-            CharSequence frozen=p.getChildAt(1).getContentDescription();
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1300));
+-            assertEquals(frozen,p.getChildAt(1).getContentDescription());
+-            assertFalse(p.pause.isEnabled());
+-            assertTrue(p.play.getContentDescription().toString().contains("Abrir Gravador"));
+-            svc.cancelNotification(pausedKey);
+-            active.getNotification().when=System.currentTimeMillis()-8770;
+-            shadowOf(svc).addActiveNotification(active);
+-            svc.onNotificationPosted(active);
+-            idle();
+-            assertTrue(p.pause.isEnabled());
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1400));
+-            assertTrue(p.getChildAt(1).getContentDescription().toString().endsWith("00:10"));
+-            tap((ScrollView)root(a),p.pause);
+-            assertTrue(p.message.getText().toString().contains("continua gravando"));
+-            CharSequence held=p.getChildAt(1).getContentDescription();
+-            svc.onNotificationPosted(active);
+-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2500));
+-            assertEquals(held,p.getChildAt(1).getContentDescription());
+-            assertFalse(p.pause.isEnabled());
+-            tap((ScrollView)root(a),p.play);
+-            assertTrue(p.pause.isEnabled());
+-            assertTrue(p.message.getText().toString().startsWith("Gravando"));
+-            assertNull(shadowOf(a).getNextStartedActivity());
+-            c.pause();
+-            svc.onDestroy();
+-            assertFalse(sent("TEST_40")||sent("TEST_41")||sent("TEST_42"));
+-        }
+-    }
++
+ 
+     @Test public void hiddenOrBackgroundPanelCannotStartRecorder() {
+         recorder();
+@@ -665,6 +442,48 @@
+         }
+     }
+ 
++    @Test public void stopWithoutActionOpensNativeAndPreservesRecordings() {
++        storeRecorder();
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity a=c.get();
++            RecorderPanel p=scrollToPanel(c);
++            assertEquals(4,p.getChildCount());
++            assertFalse(p.pause.isEnabled());
++            tap((ScrollView)root(a),p.play);
++            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
++            assertTrue(p.pause.isEnabled());
++            tap((ScrollView)root(a),p.pause);
++            Intent request=shadowOf(a).getNextStartedActivity();
++            assertNotNull(request);
++            assertEquals(PACKAGE,request.getPackage());
++            assertEquals(Intent.ACTION_MAIN,request.getAction());
++            assertTrue(p.message.getText().toString().contains("Nenhum arquivo será excluído"));
++        }
++    }
++
++    @Test public void externalEndReenablesNewPlayWithoutAnyActionDispatch() {
++        storeRecorder();
++        NotificationManager nm=app().getSystemService(NotificationManager.class);
++        shadowOf(nm).setNotificationListenerAccessGranted(component(app()),true);
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity a=c.get();
++            RecorderPanel p=scrollToPanel(c);
++            RecorderControlsAccess svc=Robolectric.buildService(RecorderControlsAccess.class).create().get();
++            StatusBarNotification active=note(PACKAGE,UID,button("Parar",40),button("Pausar",41));
++            String key=shadowOf(svc).addActiveNotification(active);
++            svc.onListenerConnected();idle();
++            assertTrue(p.pause.isEnabled());
++            assertEquals(4,p.getChildCount());
++            svc.cancelNotification(key);svc.onNotificationRemoved(active);idle();
++            assertFalse(p.pause.isEnabled());
++            assertTrue(p.play.isEnabled());
++            tap((ScrollView)root(a),p.play);
++            assertEquals(DIRECT_RECORD,shadowOf(a).getNextStartedActivity().getAction());
++            assertFalse(sent("TEST_40")||sent("TEST_41"));
++            c.pause();svc.onDestroy();
++        }
++    }
++
+     private void screen(String filename) throws Exception {
+         storeRecorder();
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+@@ -674,7 +493,7 @@
+             png(p,"Guardian48-Painel-"+filename);
+             assertTrue(p.play.getWidth()>0.38*p.getWidth());
+             assertTrue(p.play.getRight()<p.pause.getLeft());
+-            assertTrue(p.pause.getContentDescription().toString().startsWith("Pause."));
++            assertTrue(p.pause.getContentDescription().toString().startsWith("Desligar."));
+             assertEquals(p.play.getWidth(),p.pause.getWidth());
+             assertEquals(p.play.getHeight(),p.pause.getHeight());
+             assertEquals(p.play.getTop(),p.pause.getTop());
+@@ -689,7 +508,7 @@
+             assertEquals(0,p.message.getLayout().getEllipsisCount(0));
+         }
+     }
+-    @Test public void android16() throws Exception { screen("115"); }
++    @Test public void android16() throws Exception { screen("0.22.50"); }
+     @Test @Config(sdk=33,qualifiers="pt-rBR-sw320dp-w320dp-h640dp-port-xhdpi")
+-    public void compactAndroid13() throws Exception { screen("compacto-115"); }
++    public void compactAndroid13() throws Exception { screen("compacto-0.22.50"); }
+ }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java	2026-12-21 12:13:20.000000000 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java	2026-12-21 09:57:20.000000000 -0300
+@@ -168,16 +168,11 @@
+             assertNotNull(system);
+             system.setChecked(false);
+             route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+-            // Unlike R10, do not run the receiver-volume verification before using controls.
+-            audio.setStreamVolume(AudioManager.STREAM_MUSIC,8,0);
+-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+-            SeekBar initial=slider(p,"Volume");
+-            assertNotNull(initial);assertTrue(initial.isEnabled());
+-            assertEquals(8,initial.getProgress());
+-            route(a,AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+-            assertTrue(initial.isEnabled());assertEquals(8,initial.getProgress());
+-            route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
++            BluetoothVolumeRoute reader=org.robolectric.util.ReflectionHelpers.getField(a,"universalRoute");
++            BluetoothVolumeRoute.SyncCheck check=org.robolectric.util.ReflectionHelpers.getField(a,"volumeSync");
++            BluetoothVolumeRoute.Reading first=reader.read();
++            audio.setStreamVolume(AudioManager.STREAM_MUSIC,12,0);
++            assertTrue(check.verify(first,reader.read()));
+             audio.setStreamVolume(AudioManager.STREAM_MUSIC,15,0);
+             org.robolectric.util.ReflectionHelpers.callInstanceMethod(a,"refreshUniversalBluetooth");
+             action(p,"Conectar ou trocar dispositivo Bluetooth").performClick();
+@@ -198,42 +193,18 @@
+             assertEquals(14,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+             tapPanel(p,action(p,"＋ Aumentar"),0.5f); // up
+             assertEquals(15,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+-            tapPanel(p,volume,0.25f,0.5f); // horizontal normal slider, lower end
++            tapPanel(p,volume,0.5f,0.75f); // normal volume slider, lower end
+             assertTrue(audio.getStreamVolume(AudioManager.STREAM_MUSIC)<15);
+             // A subsequent physical/API change is not overwritten by stale UI.
+             audio.setStreamVolume(AudioManager.STREAM_MUSIC,5,0);
+             tapPanel(p,action(p,"＋ Aumentar"),0.5f);
+             assertEquals(6,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+             tapPanel(p,action(p,"Mudo"),0.5f); // mute
+-            assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC));
++            assertEquals(0,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+             tapPanel(p,action(p,"Desmutar"),0.5f); // unmute
+-            assertFalse(audio.isStreamMute(AudioManager.STREAM_MUSIC));
++            assertEquals(6,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+         }
+     }
+-    @Test public void boosterShortcutIsHorizontalAndIndependentOfNormalVolume(){
+-        Context context=RuntimeEnvironment.getApplication();
+-        final int[] normal={0},boost={-1};
+-        UniversalBluetoothPanel p=new UniversalBluetoothPanel(context,new UniversalBluetoothPanel.Actions(){
+-            public void volume(int value){normal[0]++;}
+-            public void stepVolume(int delta){}
+-            public void mute(){}
+-            public void bluetoothSettings(){}
+-            public void extra(int value){boost[0]=value;}
+-        });
+-        p.sync(15,6,true,true,true,false);
+-        p.syncExtra(20,true);
+-        int w=context.getResources().getDisplayMetrics().widthPixels-48;
+-        p.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+-            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+-        p.layout(0,0,w,p.getMeasuredHeight());
+-        SeekBar media=slider(p,"Volume"),extra=slider(p,"Volume extra do Guardian");
+-        assertTrue(media.getWidth()>media.getHeight());
+-        assertTrue(extra.getWidth()>extra.getHeight());
+-        assertEquals(20,extra.getProgress());assertEquals(6,media.getProgress());
+-        tapPanel(p,extra,0.7f);
+-        assertTrue(boost[0]>20);assertEquals(0,normal[0]);assertEquals(6,media.getProgress());
+-        p.syncExtra(20,false);assertFalse(extra.isEnabled());
+-    }
+     private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction){tapPanel(panel,target,fraction,0.5f);}
+     private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction,float vertical){
+         android.graphics.Rect bounds=new android.graphics.Rect();
+@@ -283,7 +254,7 @@
+             assertNotNull(find(body.getChildAt(3),"GUARDIANEQ"));
+             assertNotNull(find(body.getChildAt(4),"Volume Booster"));
+             assertEquals(5,body.indexOfChild(cabin));
+-            assertNull(find(body,"GUARDIAN UNIVERSAL"));
++            assertNotNull(find(body.getChildAt(6),"GUARDIAN UNIVERSAL"));
+             int screenWidth=a.getResources().getDisplayMetrics().widthPixels;
+             int screenHeight=a.getResources().getDisplayMetrics().heightPixels;
+             measure(root(a),screenWidth,screenHeight);
+@@ -307,10 +278,6 @@
+             panel.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+             panel.layout(0,0,w,panel.getMeasuredHeight());
+             assertTrue(panel.getHeight()>0);
+-            SeekBar normal=slider(panel,"Volume"),extra=slider(panel,"Volume extra do Guardian");
+-            assertNotNull(normal);assertNotNull(extra);
+-            assertTrue(normal.getWidth()>normal.getHeight());
+-            assertTrue(extra.getWidth()>extra.getHeight());
+             int count=0;
+             for(TextView t:texts(panel))if(t instanceof Button){
+                 count++;
+@@ -320,10 +287,10 @@
+                     assertFalse(label.startsWith(removed));
+             }
+             assertEquals(5,count);
+-            png(panel,"Guardian116-Bluetooth-r11-horizontal-simulado");
++            png(panel,"Guardian116-Bluetooth-r10-sincronizado-simulado");
+             route(a,AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+             panel.setVolumePath("Volume do aparelho não informado",false);panel.syncVerified(15,15,false,false,false,false,false);
+-            png(panel,"Guardian116-Bluetooth-r11-indisponivel-simulado");
++            png(panel,"Guardian116-Bluetooth-r10-sem-sincronizacao-simulado");
+         }
+     }
+ }
+diff -ruN '--exclude=.github' '--exclude=docs' a/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java b/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java
+--- a/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java	1969-12-31 21:00:00.000000000 -0300
++++ b/app/src/test/java/org/androidguardian/app/RecorderStopPolicyTest.java	2026-12-21 19:28:09.770891409 -0300
+@@ -0,0 +1,17 @@
++package org.androidguardian.app;
++
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class RecorderStopPolicyTest {
++    @Test public void acceptsOnlyExplicitEndOfRecording() {
++        for (String title : new String[]{"Parar"," PARAR ","Parar gravação","Finalizar a gravação",
++                "Encerrar","STOP","Stop recording","Finish recording","detener grabación"})
++            assertTrue(title,RecorderStopPolicy.explicitStop(title));
++    }
++    @Test public void neverAcceptsPauseDeleteOrUnrelatedActions() {
++        for (String title : new String[]{"Pausar","Pause","Retomar","Excluir","Apagar","Discard",
++                "Delete","Stop music","Parar e excluir","Salvar como","",null})
++            assertFalse(String.valueOf(title),RecorderStopPolicy.explicitStop(title));
++    }
++}

@@ -1,0 +1,70 @@
+name: Guardian 0.22.50 - teste PLAY e DESLIGAR
+on:
+  push:
+    branches: [ci/guardian-0.22.50-play-desligar-teste]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3540994d5522a281a96f698dbb5852213a45481f
+          path: public-base
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Restore publicly available source and reconstruct the exact test source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat public-base/ci-source/part-*.b64 | base64 -d > base.zip
+          echo 'f4c8add608ed5171ba9d27f6f4b6d3ab6f14525dfc2388a574e0178fdc5ae44e  base.zip' | sha256sum -c -
+          echo '86f7866053298e2acdc7b348d51da4e7408f5b2a7f1f5bd43397dd8e2b9c0f1c  patches/guardian50-test.patch' | sha256sum -c -
+          unzip -q base.zip
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-test.patch
+      - name: Compile and test the independent test package
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Verify package identity and APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p trial
+          "$tools/aapt2" dump badging "$apk" > trial/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='117' versionName='0.22.50'" trial/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
+          "$tools/zipalign" -c -v 4 "$apk"
+          cp "$apk" trial/Guardian-0.22.50-PLAY-DESLIGAR-Teste.apk
+          cd trial
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guardian-0.22.50-play-desligar-apk
+          path: trial/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guardian-0.22.50-play-desligar-reports
+          path: |
+            Guardian48-Fonte-116-r11-revisada/app/build/reports/
+            Guardian48-Fonte-116-r11-revisada/app/build/test-results/
+          if-no-files-found: ignore
