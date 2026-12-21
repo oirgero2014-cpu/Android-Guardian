@@ -1,0 +1,306 @@
+diff -ruN a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	2026-12-21 19:55:30.863831745 -0300
++++ b/app/build.gradle	2026-12-21 20:05:45.561904704 -0300
+@@ -13,7 +13,7 @@
+  buildFeatures { aidl true; buildConfig true; resValues true }
+  defaultConfig {
+    testInstrumentationRunner 'org.androidguardian.app.RecorderBoosterProbe'
+-   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 119; versionName '0.22.50' }
++   applicationId 'org.androidguardian.app'; minSdk 33; targetSdk 36; versionCode 120; versionName '0.22.50' }
+  signingConfigs {
+   if (stableSigning) {
+    guardianTrial {
+diff -ruN a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+--- a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java	1969-12-31 21:00:00.000000000 -0300
++++ b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java	2026-12-21 20:05:45.532674912 -0300
+@@ -0,0 +1,195 @@
++package org.androidguardian.app;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.PackageManager;
++import android.content.res.ColorStateList;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
++import android.os.SystemClock;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.Button;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.Switch;
++import android.widget.TextView;
++import android.widget.Toast;
++import rikka.shizuku.Shizuku;
++
++/** Three appearances for the existing, user-authorized Guardian connections. */
++final class AutoCarConnectionPanel extends LinearLayout {
++    private static final String PREF="autocar_connections_appearance", KEY="style";
++    private static final String[] NAMES={"Liquid Glass Verde","Grafite","Cristal Premium"};
++    private static final String[] SHORT={"Verde","Grafite","Cristal"};
++    private static final int GREEN=0xff7df4b8, BLUE=0xff8bdcff, WHITE=0xfff2fcff;
++    private static final int REQUEST=186;
++    private final Activity host;
++    private final SharedPreferences prefs;
++    private final Button[] choices=new Button[3];
++    private final LinearLayout shizukuCard,adbCard;
++    private final Switch shizukuSwitch,adbSwitch;
++    private final TextView shizukuStatus,adbStatus;
++    private int style;
++    private long permissionUntil=0;
++    private boolean updating;
++    private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
++        if(code==REQUEST)post(()->{permissionUntil=0;refresh();});
++    };
++    AutoCarConnectionPanel(Activity activity){
++        super(activity);host=activity;prefs=host.getSharedPreferences(PREF,Context.MODE_PRIVATE);
++        style=Math.max(0,Math.min(2,prefs.getInt(KEY,2)));
++        setOrientation(VERTICAL);setPadding(dp(10),dp(12),dp(10),dp(12));
++        label(this,"Conexões",21,0xffa4f4d8,true);
++        LinearLayout styles=new LinearLayout(host);styles.setGravity(Gravity.CENTER_VERTICAL);
++        addView(styles,-1,-2);
++        for(int i=0;i<3;i++){
++            final int choice=i;Button b=new Button(host);choices[i]=b;
++            b.setText(SHORT[i]);b.setTextSize(12);b.setAllCaps(false);b.setMinHeight(dp(48));
++            b.setMinimumWidth(0);b.setMinWidth(0);b.setPadding(dp(3),dp(5),dp(3),dp(5));
++            b.setContentDescription("Aparência: "+NAMES[i]);b.setOnClickListener(v->selectStyle(choice));
++            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(3),dp(2),dp(4));
++            styles.addView(b,p);
++        }
++        LinearLayout row=new LinearLayout(host);
++        boolean narrow=getResources().getConfiguration().screenWidthDp<320||getResources().getConfiguration().fontScale>1.3f;
++        row.setOrientation(narrow?VERTICAL:HORIZONTAL);row.setGravity(Gravity.CENTER);addView(row,-1,-2);
++        shizukuCard=card(row,narrow);adbCard=card(row,narrow);
++        icon(shizukuCard,GuardianGlyph.Kind.NX_SHIELD,GREEN);
++        label(shizukuCard,"Shizuku",18,WHITE,true);
++        shizukuSwitch=toggle(shizukuCard,"Conectar ou autorizar Shizuku",GREEN);
++        shizukuStatus=label(shizukuCard,"",13,GREEN,false);
++        icon(adbCard,GuardianGlyph.Kind.TERMINAL,BLUE);
++        label(adbCard,"ADB",18,WHITE,true);
++        adbSwitch=toggle(adbCard,"Ativar diagnóstico ADB/DUMP",BLUE);
++        adbStatus=label(adbCard,"",13,BLUE,false);
++        shizukuSwitch.setOnClickListener(v->{if(!updating)changeShizuku();});
++        adbSwitch.setOnClickListener(v->{if(!updating)changeAdb();});
++        shizukuStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        adbStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        applyStyle();refresh();
++    }
++    int selectedStyle(){return style;}
++    private void selectStyle(int next){
++        if(next==style)return;
++        style=next;prefs.edit().putInt(KEY,next).apply();
++        applyStyle(); // Appearance only. No connection or permission operations here.
++    }
++    private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
++    private TextView label(LinearLayout parent,String text,int size,int color,boolean bold){
++        TextView t=new TextView(host);t.setText(text);t.setTextSize(size);t.setTextColor(color);
++        t.setGravity(Gravity.CENTER);t.setPadding(dp(2),dp(5),dp(2),dp(5));
++        if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);parent.addView(t,-1,-2);return t;
++    }
++    private LinearLayout card(LinearLayout parent,boolean narrow){
++        LinearLayout c=new LinearLayout(host);c.setOrientation(VERTICAL);
++        c.setGravity(Gravity.CENTER_HORIZONTAL);c.setPadding(dp(7),dp(12),dp(7),dp(10));
++        LinearLayout.LayoutParams p=narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-1,1);
++        p.setMargins(dp(3),dp(4),dp(3),dp(4));parent.addView(c,p);return c;
++    }
++    private void icon(LinearLayout parent,GuardianGlyph.Kind kind,int color){
++        ImageView icon=new ImageView(host);icon.setImageDrawable(new GuardianGlyph(kind,color));
++        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++        parent.addView(icon,dp(35),dp(35));
++    }
++    private Switch toggle(LinearLayout parent,String desc,int color){
++        Switch s=new Switch(host);s.setShowText(false);s.setMinHeight(dp(48));s.setSwitchMinWidth(dp(58));
++        s.setContentDescription(desc);s.setSaveEnabled(false);
++        int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
++        s.setThumbTintList(new ColorStateList(states,new int[]{0xffe2fff7,0xffc1ccd0}));
++        s.setTrackTintList(new ColorStateList(states,new int[]{color,0xff52616b}));
++        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(48));p.gravity=Gravity.CENTER;
++        parent.addView(s,p);return s;
++    }
++    private GradientDrawable surface(int[] colors,int edge,int radius,int stroke){
++        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
++        d.setCornerRadius(dp(radius));d.setStroke(dp(stroke),edge);return d;
++    }
++    private void applyStyle(){
++        int[][] shell={{0xff31474e,0xff153438,0xff254c49},{0xff303b46,0xff14242e,0xff263841},
++            {0xff50636e,0xff192b36,0xff12212c,0xff405762}};
++        int[][] greens={{0xff426960,0xff164a40,0xff213d3b},{0xff364d49,0xff233c39,0xff294442},
++            {0xff56796c,0xff244940,0xff183e38,0xff376358}};
++        int[][] blues={{0xff3c6678,0xff1c3949,0xff263f50},{0xff3d4d5c,0xff21323e,0xff2b4651},
++            {0xff536f82,0xff284957,0xff1b3343,0xff3f6172}};
++        int[] edges={0xff639e96,0xff687d88,0xffa1b9c4};
++        int stroke=style==2?2:1;
++        setBackground(surface(shell[style],edges[style],24,stroke));
++        shizukuCard.setBackground(surface(greens[style],style==2?0xff7fd0b2:0xff568d7d,20,stroke));
++        adbCard.setBackground(surface(blues[style],style==2?0xff8bd1ed:0xff527f96,20,stroke));
++        for(int i=0;i<3;i++){
++            boolean selected=i==style;Button b=choices[i];b.setSelected(selected);
++            b.setTextColor(selected?GREEN:WHITE);b.setBackgroundTintList(null);
++            b.setBackground(surface(selected?new int[]{0xff38695e,0xff23473e}:new int[]{0xff394653,0xff1a2e38},
++                selected?GREEN:edges[style],12,1));b.setStateDescription(selected?"Selecionado":"Disponível");
++        }
++    }
++    void refresh(){
++        ShizukuUsage.State state=ShizukuUsage.state(host);
++        boolean active=ShizukuConnectionModel.checked(state);
++        boolean pending=permissionUntil>SystemClock.elapsedRealtime()&&state==ShizukuUsage.State.NEEDS_PERMISSION;
++        boolean has=LocalDiagnosticAccess.granted(host),adb=LocalDiagnosticAccess.usable(host);
++        updating=true;
++        try{
++            shizukuSwitch.setChecked(active);shizukuSwitch.setEnabled(!pending&&state!=ShizukuUsage.State.UNSUPPORTED);
++            shizukuSwitch.setContentDescription(active?"Pausar Shizuku no Guardian":"Conectar ou autorizar Shizuku");
++            adbSwitch.setChecked(adb);adbSwitch.setEnabled(LocalDiagnosticAccess.supported());
++            adbSwitch.setContentDescription(adb?"Pausar diagnóstico ADB/DUMP":"Ativar diagnóstico ADB/DUMP");
++        }finally{updating=false;}
++        String s=pending?"Aguardando autorização":active?"Conectado":state==ShizukuUsage.State.PAUSED?"Pausado":
++            state==ShizukuUsage.State.NEEDS_PERMISSION?"Falta autorizar":state==ShizukuUsage.State.UNSUPPORTED?"Indisponível":"Desconectado";
++        String a=!LocalDiagnosticAccess.supported()?"Indisponível":adb?"DUMP autorizado":has?"Uso local pausado":"Configurar DUMP";
++        if(!s.contentEquals(shizukuStatus.getText()))shizukuStatus.setText(s);
++        if(!a.contentEquals(adbStatus.getText()))adbStatus.setText(a);
++        shizukuStatus.setTextColor(active?GREEN:0xffbbcbd0);adbStatus.setTextColor(adb?BLUE:0xffbbcbd0);
++    }
++    private void changeShizuku(){
++        ShizukuUsage.State state=ShizukuUsage.state(host);
++        if(state==ShizukuUsage.State.AUTHORIZED){
++            ShizukuUsage.setEnabled(host,false);
++            GuardianMonitorService.onShizukuUsageChanged();refresh();return;
++        }
++        if(state==ShizukuUsage.State.PAUSED){
++            if(!ShizukuUsage.setEnabled(host,true)){refresh();return;}
++            GuardianMonitorService.onShizukuUsageChanged();state=ShizukuUsage.state(host);
++        }
++        if(state==ShizukuUsage.State.NEEDS_PERMISSION){
++            try{
++                if(Shizuku.shouldShowRequestPermissionRationale()){openShizuku();refresh();return;}
++                permissionUntil=SystemClock.elapsedRealtime()+60000;Shizuku.requestPermission(REQUEST);
++            }catch(RuntimeException e){permissionUntil=0;openShizuku();}
++        }else if(state==ShizukuUsage.State.OFFLINE)openShizuku();
++        refresh();
++    }
++    private void openShizuku(){
++        try{
++            Intent launch=host.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
++            if(launch!=null){host.startActivity(launch);return;}
++        }catch(RuntimeException ignored){}
++        new AlertDialog.Builder(host).setTitle("Shizuku")
++            .setMessage("Inicie o servidor no Shizuku instalado e volte para autorizar o Guardian.")
++            .setPositiveButton("Entendi",null).show();
++    }
++    private void changeAdb(){
++        if(!LocalDiagnosticAccess.supported()){refresh();return;}
++        if(!LocalDiagnosticAccess.granted(host)){
++            refresh();host.startActivity(new Intent(host,LocalDiagnosticActivity.class));return;
++        }
++        boolean next=!LocalDiagnosticAccess.usable(host);
++        if(LocalDiagnosticAccess.setEnabled(host,next)){
++            GuardianMonitorService.onShizukuUsageChanged();
++            if(next&&LocalDiagnosticAccess.lastReading(host)==0)
++                host.startActivity(new Intent(host,LocalDiagnosticActivity.class));
++        }else Toast.makeText(host,"Não foi possível alterar o diagnóstico local.",Toast.LENGTH_SHORT).show();
++        refresh();
++    }
++    @Override protected void onAttachedToWindow(){
++        super.onAttachedToWindow();Shizuku.addRequestPermissionResultListener(permissionListener);
++    }
++    @Override protected void onDetachedFromWindow(){
++        Shizuku.removeRequestPermissionResultListener(permissionListener);super.onDetachedFromWindow();
++    }
++}
+diff -ruN a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 19:55:30.863483265 -0300
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-21 20:05:45.561721792 -0300
+@@ -24,6 +24,7 @@
+     private final Handler ui=new Handler(Looper.getMainLooper());
+     private boolean resumed;
+     private PhoneRecorderPanel phoneRecorder;
++    private AutoCarConnectionPanel connectionPanel;
+     private UniversalBluetoothPanel universalBluetooth;
+     private BluetoothVolumeRoute universalRoute;
+     private final BluetoothVolumeRoute.SyncCheck volumeSync=new BluetoothVolumeRoute.SyncCheck();
+@@ -82,6 +83,7 @@
+             checkExtraGain();
+             refreshExtraEligibility();
+             refreshUniversalBluetooth();
++            if(connectionPanel!=null)connectionPanel.refresh();
+             ui.postDelayed(this,400);
+         }
+     };
+@@ -134,6 +136,9 @@
+         addMediaControls(body,state,1);
+         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->phoneRecorder.checkVisibility());
+         addSoundOptions(body);
++        connectionPanel=new AutoCarConnectionPanel(this);
++        LinearLayout.LayoutParams connectionParams=new LinearLayout.LayoutParams(-1,-2);
++        connectionParams.topMargin=dp(10);body.addView(connectionPanel,connectionParams);
+         setContentView(scroll);
+         Shizuku.addRequestPermissionResultListener(boosterPermission);
+     }
+diff -ruN a/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java	1969-12-31 21:00:00.000000000 -0300
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java	2026-12-21 20:05:56.854333145 -0300
+@@ -0,0 +1,62 @@
++package org.androidguardian.app;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.Switch;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.RuntimeEnvironment;
++import org.robolectric.android.controller.ActivityController;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++import static org.junit.Assert.*;
++import static org.androidguardian.app.GuardianScreenCheckTest.*;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=36,qualifiers="pt-rBR-sw412dp-w412dp-h915dp-port-xxhdpi")
++@LooperMode(LooperMode.Mode.PAUSED)
++public class AutoCarConnectionPanelTest {
++    private static <T extends View> T locate(View view,Class<T> type) {
++        if(type.isInstance(view))return type.cast(view);
++        if(view instanceof ViewGroup){
++            ViewGroup group=(ViewGroup)view;
++            for(int i=0;i<group.getChildCount();i++){
++                T found=locate(group.getChildAt(i),type);
++                if(found!=null)return found;
++            }
++        }
++        return null;
++    }
++    @Test public void threeAppearancesBelowCabinPreserveRealConnectionPreferences(){
++        Context app=RuntimeEnvironment.getApplication();
++        SharedPreferences prefs=app.getSharedPreferences("autocar_connections_appearance",Context.MODE_PRIVATE);
++        prefs.edit().clear().commit();
++        ShizukuUsage.setEnabled(app,false);
++        LocalDiagnosticAccess.setEnabled(app,false);
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            ViewGroup main=root(c.get());
++            AutoCarCabin cabin=locate(main,AutoCarCabin.class);
++            AutoCarConnectionPanel panel=locate(main,AutoCarConnectionPanel.class);
++            assertNotNull(cabin);assertNotNull(panel);
++            ViewGroup body=(ViewGroup)cabin.getParent();
++            assertSame(body,panel.getParent());assertEquals(body.indexOfChild(cabin)+1,body.indexOfChild(panel));
++            assertEquals(2,panel.selectedStyle());
++            assertNotNull(find(panel,"Shizuku"));assertNotNull(find(panel,"ADB"));
++            assertFalse(locate(panel,Switch.class).isChecked());
++            for(int i=0;i<3;i++){
++                assertTrue(find(panel,new String[]{"Verde","Grafite","Cristal"}[i]).performClick());
++                assertEquals(i,panel.selectedStyle());
++                assertFalse(ShizukuUsage.enabled(app));
++                assertFalse(LocalDiagnosticAccess.optedIn(app));
++            }
++            find(panel,"Grafite").performClick();
++            assertEquals(1,prefs.getInt("style",-1));
++            c.recreate();
++            assertEquals(1,locate(root(c.get()),AutoCarConnectionPanel.class).selectedStyle());
++        }
++    }
++}
