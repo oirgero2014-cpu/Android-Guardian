@@ -1,0 +1,15 @@
+diff -ruN a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java
+--- a/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:10:47.756963639 -0300
++++ b/app/src/main/java/org/androidguardian/app/RecorderControlsAccess.java	2026-12-21 20:10:47.758420759 -0300
+@@ -164,7 +164,10 @@
+ 
+     private static boolean authenticated(PendingIntent token,int uid) {
+         return token!=null && PACKAGE.equals(token.getCreatorPackage())
+-            && uid==token.getCreatorUid() && Process.myUserHandle().equals(token.getCreatorUserHandle());
++            && uid==token.getCreatorUid()
++            // Android UIDs include the user ID. The verified notification and the
++            // token must share the same UID and current Android user.
++            && Process.myUserHandle().equals(android.os.UserHandle.getUserHandleForUid(uid));
+     }
+ 
+     static boolean isConnected(PhoneRecorderPanel a) {

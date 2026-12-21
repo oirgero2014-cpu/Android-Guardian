@@ -45,6 +45,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-connections.patch
           echo '561c481ad74182c407b4af08676b691b0833c3ff388a1790d927fbbbc97f86d7  patches/guardian50-stop-review.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-review.patch
+          echo '81ee88facfa7b10edd5e6fd7d0927349d4784883f03f2f38345e875e598e239b  patches/guardian50-stop-fix.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-fix.patch
       - name: Compile and test the independent test package
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
