@@ -1,7 +1,7 @@
 name: Guardian 0.22.50 - remover painel de volume Bluetooth
 on:
   push:
-    branches: [ci/guardian-0.22.50-sem-painel-bluetooth-teste]
+    branches: [ci/guardian-0.22.50-play-desligar-teste]
   workflow_dispatch:
 permissions:
   contents: read
