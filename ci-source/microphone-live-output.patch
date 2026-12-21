@@ -1,0 +1,313 @@
+diff --git a/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java b/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
+index 35e1e09..ee225ab 100644
+--- a/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
++++ b/app/src/main/java/org/androidguardian/app/EphemeralMicrophone.java
+@@ -3,21 +3,25 @@ package org.androidguardian.app;
+ import android.Manifest;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
++import android.media.AudioAttributes;
++import android.media.AudioDeviceInfo;
+ import android.media.AudioFormat;
+ import android.media.AudioRecord;
+ import android.media.AudioRecordingConfiguration;
++import android.media.AudioTrack;
+ import android.media.MediaRecorder;
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.SystemClock;
+ import java.util.Arrays;
+ 
+-/** Native Android audio input, drained to transient RAM and discarded immediately. */
++/** Native Android microphone with local live playback; PCM is temporary and never saved. */
+ final class EphemeralMicrophone implements MicrophoneSession {
+     private final Context context;
+     private final Handler main=new Handler(Looper.getMainLooper());
+     private final Object lock=new Object();
+     private AudioRecord record;
++    private AudioTrack output;
+     private Thread worker;
+     private boolean closed;
+ 
+@@ -53,41 +57,107 @@ final class EphemeralMicrophone implements MicrophoneSession {
+         return null;
+     }
+ 
++    private static AudioTrack createOutput(int rate){
++        AudioTrack track=null;
++        try{
++            int min=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,
++                AudioFormat.ENCODING_PCM_16BIT);
++            if(min<=0)return null;
++            track=new AudioTrack.Builder()
++                .setAudioAttributes(new AudioAttributes.Builder()
++                    .setUsage(AudioAttributes.USAGE_MEDIA)
++                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
++                    .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE).build())
++                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
++                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
++                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
++                .setTransferMode(AudioTrack.MODE_STREAM)
++                .setBufferSizeInBytes(Math.max(min,rate/10*2))
++                .build();
++            if(track.getState()==AudioTrack.STATE_INITIALIZED
++                &&track.setVolume(LiveMicPcm.playbackGain(false))==AudioTrack.SUCCESS)return track;
++        }catch(RuntimeException unavailable){/* No compatible local output. */}
++        release(track);
++        return null;
++    }
++
++    private static boolean externalOutput(AudioDeviceInfo route){
++        if(route==null)return false;
++        switch(route.getType()){
++            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
++            case AudioDeviceInfo.TYPE_BLE_HEADSET:
++            case AudioDeviceInfo.TYPE_BLE_SPEAKER:
++            case AudioDeviceInfo.TYPE_HEARING_AID:
++            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
++            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
++            case AudioDeviceInfo.TYPE_USB_HEADSET:
++            case AudioDeviceInfo.TYPE_USB_DEVICE:
++            case AudioDeviceInfo.TYPE_USB_ACCESSORY:
++            case AudioDeviceInfo.TYPE_LINE_ANALOG:
++            case AudioDeviceInfo.TYPE_LINE_DIGITAL:
++            case AudioDeviceInfo.TYPE_AUX_LINE:
++            case AudioDeviceInfo.TYPE_HDMI:
++                return true;
++            default:
++                return false;
++        }
++    }
++
+     private void runCapture(Listener listener){
+         short[] scratch=new short[2048];
+         AudioRecord candidate=null;
++        AudioTrack candidateOutput=null;
+         boolean failed=false;
+         try{
+             candidate=createCapture();
+             if(candidate==null){failed=true;return;}
++            final int rate=candidate.getSampleRate();
++            final int chunk=Math.min(scratch.length,Math.max(1,rate/50));
++            candidateOutput=createOutput(rate);
++            if(candidateOutput==null){failed=true;return;}
+             synchronized(lock){
+                 if(closed)return;
+                 record=candidate;candidate=null;
++                output=candidateOutput;candidateOutput=null;
+                 if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){failed=true;return;}
+                 record.startRecording();
+                 if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING){failed=true;return;}
++                output.play();
++                if(output.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){failed=true;return;}
+             }
+-            boolean confirmed=false;
+-            long lastData=SystemClock.elapsedRealtime(),lastPolicyCheck=0;
++            boolean confirmed=false,external=false;
++            long lastData=SystemClock.elapsedRealtime(),lastWrite=lastData,lastPolicyCheck=0;
+             while(true){
+-                int count;
++                int count,written;
+                 synchronized(lock){
+-                    if(closed||record==null)break;
++                    if(closed||record==null||output==null)break;
+                     long now=SystemClock.elapsedRealtime();
+                     if(!confirmed||now-lastPolicyCheck>=500){
+                         AudioRecordingConfiguration cfg=record.getActiveRecordingConfiguration();
+                         if(cfg!=null&&cfg.isClientSilenced()){failed=true;break;}
+                         lastPolicyCheck=now;
+                     }
+-                    count=record.read(scratch,0,scratch.length,AudioRecord.READ_NON_BLOCKING);
++                    // Follow Android's active media route, without changing system volume,
++                    // forcing SCO, requesting exclusive focus, or opening another app.
++                    boolean nextExternal=externalOutput(output.getRoutedDevice());
++                    if(nextExternal!=external){
++                        if(output.setVolume(LiveMicPcm.playbackGain(nextExternal))!=AudioTrack.SUCCESS){failed=true;break;}
++                        external=nextExternal;
++                    }
++                    count=record.read(scratch,0,chunk,AudioRecord.READ_NON_BLOCKING);
++                    written=LiveMicPcm.relay(scratch,count,
++                        (samples,n)->output.write(samples,0,n,AudioTrack.WRITE_NON_BLOCKING));
+                 }
+-                Arrays.fill(scratch,(short)0);
+-                if(count<0){failed=true;break;}
+-                if(count>0){
+-                    lastData=SystemClock.elapsedRealtime();
++                if(count<0||written<0){failed=true;break;}
++                long now=SystemClock.elapsedRealtime();
++                if(count>0)lastData=now;
++                if(written>0){
++                    lastWrite=now;
+                     if(!confirmed){confirmed=true;main.post(()->{if(!isClosed())listener.started();});}
+-                }else if(SystemClock.elapsedRealtime()-lastData>=3000L){failed=true;break;}
+-                Thread.sleep(count==0?20:5);
++                }
++                if(now-lastData>=3000L||now-lastWrite>=3000L){failed=true;break;}
++                // Drop any short-write remainder rather than retain stale audio.
++                Thread.sleep(count==0?10:5);
+             }
+         }catch(InterruptedException stopped){
+             Thread.currentThread().interrupt();
+@@ -96,9 +166,11 @@ final class EphemeralMicrophone implements MicrophoneSession {
+         }finally{
+             Arrays.fill(scratch,(short)0);
+             release(candidate);
++            release(candidateOutput);
+             boolean report;
+             synchronized(lock){
+                 report=failed&&!closed;
++                release(output);output=null;
+                 release(record);record=null;closed=true;worker=null;
+             }
+             if(report)main.post(listener::failed);
+@@ -111,12 +183,21 @@ final class EphemeralMicrophone implements MicrophoneSession {
+         Thread running;
+         synchronized(lock){
+             closed=true;
++            release(output);output=null;
+             release(record);record=null;
+             running=worker;
+         }
+         if(running!=null&&running!=Thread.currentThread())running.interrupt();
+     }
+ 
++    private static void release(AudioTrack track){
++        if(track==null)return;
++        // Pause then flush queued audio so PAUSE cannot replay old samples.
++        try{track.pause();}catch(RuntimeException ignored){}
++        try{track.flush();}catch(RuntimeException ignored){}
++        try{track.release();}catch(RuntimeException ignored){}
++    }
++
+     private static void release(AudioRecord input){
+         if(input==null)return;
+         try{if(input.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING)input.stop();}
+diff --git a/app/src/main/java/org/androidguardian/app/LiveMicPcm.java b/app/src/main/java/org/androidguardian/app/LiveMicPcm.java
+new file mode 100644
+index 0000000..b440be7
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/LiveMicPcm.java
+@@ -0,0 +1,22 @@
++package org.androidguardian.app;
++
++import java.util.Arrays;
++
++/** Transient PCM relay: only the freshly captured samples can reach the local output. */
++final class LiveMicPcm {
++    private LiveMicPcm(){}
++    interface Sink { int write(short[] samples,int count); }
++
++    static int relay(short[] samples,int count,Sink sink){
++        try{
++            if(count<=0)return count;
++            if(count>samples.length)throw new IllegalArgumentException("Invalid PCM sample count");
++            return sink.write(samples,count);
++        }finally{
++            Arrays.fill(samples,(short)0);
++        }
++    }
++
++    // Both modes attenuate, never boost. Lower on the handset to reduce feedback.
++    static float playbackGain(boolean external){return external?0.20f:0.08f;}
++}
+diff --git a/app/src/main/java/org/androidguardian/app/MicrophoneSession.java b/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
+index dc211db..534c29b 100644
+--- a/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
++++ b/app/src/main/java/org/androidguardian/app/MicrophoneSession.java
+@@ -1,6 +1,6 @@
+ package org.androidguardian.app;
+ 
+-/** One explicit, foreground-only microphone session. No audio is exposed. */
++/** One explicit, foreground-only microphone session. Live local audio only; no saved recording. */
+ interface MicrophoneSession {
+     interface Listener {
+         void started();
+diff --git a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+index 8504bbf..a7a48b7 100644
+--- a/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
++++ b/app/src/main/java/org/androidguardian/app/PhoneRecorderPanel.java
+@@ -122,7 +122,7 @@ final class PhoneRecorderPanel {
+                     starting=false;clock.requested(SystemClock.elapsedRealtime());refreshDisplay();
+                 }
+                 @Override public void failed(){
+-                    if(capture==active)endSession("Microfone indisponível ou interrompido. Toque em PLAY.");
++                    if(capture==active)endSession("Microfone ou saída indisponível. Toque em PLAY.");
+                 }
+             });
+         }catch(RuntimeException unavailable){endSession("Microfone indisponível. Tente novamente.");}
+@@ -156,9 +156,9 @@ final class PhoneRecorderPanel {
+     private void render(){
+         panel.update(clock.running(),starting);
+         panel.onResetTime(capture!=null?v->resetSession():null);
+-        if(starting)panel.message.setText("Validando o microfone…\nNenhum áudio será salvo.");
+-        else if(clock.running())panel.message.setText("Microfone ativo · sem salvar áudio.\nPAUSE encerra e zera.");
+-        else panel.message.setText("PLAY ativa o microfone.\nNenhuma gravação será salva.");
++        if(starting)panel.message.setText("Validando microfone e saída…\nNenhum áudio será salvo.");
++        else if(clock.running())panel.message.setText("Áudio ao vivo · sem salvar áudio.\nPAUSE encerra e zera.");
++        else panel.message.setText("PLAY ativa o áudio do microfone.\nNenhuma gravação será salva.");
+         panel.message.setTextColor(0xffc2dfef);
+     }
+ }
+diff --git a/app/src/test/java/org/androidguardian/app/LiveMicPcmTest.java b/app/src/test/java/org/androidguardian/app/LiveMicPcmTest.java
+new file mode 100644
+index 0000000..80d7459
+--- /dev/null
++++ b/app/src/test/java/org/androidguardian/app/LiveMicPcmTest.java
+@@ -0,0 +1,41 @@
++package org.androidguardian.app;
++
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class LiveMicPcmTest {
++    @Test public void relaysOnlyFreshSamplesAndClearsAfterShortWrite(){
++        short[] pcm={123,-456,789,999};
++        int count=LiveMicPcm.relay(pcm,3,(samples,n)->{
++            assertEquals(3,n);
++            assertEquals(123,samples[0]);
++            assertEquals(-456,samples[1]);
++            assertEquals(789,samples[2]);
++            return 2;
++        });
++        assertEquals(2,count);
++        assertArrayEquals(new short[4],pcm);
++    }
++    @Test public void zeroOrFailedReadDoesNotPlayStaleSamples(){
++        for(int result:new int[]{0,-3}){
++            short[] pcm={123,456};
++            assertEquals(result,LiveMicPcm.relay(pcm,result,(samples,n)->{
++                fail("No fresh PCM");return n;
++            }));
++            assertArrayEquals(new short[2],pcm);
++        }
++    }
++    @Test public void failureAlsoErasesBuffer(){
++        short[] pcm={100,200};
++        try{
++            LiveMicPcm.relay(pcm,2,(samples,n)->{throw new IllegalStateException();});
++            fail("Expected output failure");
++        }catch(IllegalStateException expected){}
++        assertArrayEquals(new short[2],pcm);
++    }
++    @Test public void missingRouteOrHandsetHasLowerGainAndNeitherModeBoosts(){
++        assertTrue(LiveMicPcm.playbackGain(false)>0);
++        assertTrue(LiveMicPcm.playbackGain(false)<LiveMicPcm.playbackGain(true));
++        assertTrue(LiveMicPcm.playbackGain(true)<=0.20f);
++    }
++}
+diff --git a/docs/BUILD-116-MICROFONE-AO-VIVO.md b/docs/BUILD-116-MICROFONE-AO-VIVO.md
+new file mode 100644
+index 0000000..25cc7ca
+--- /dev/null
++++ b/docs/BUILD-116-MICROFONE-AO-VIVO.md
+@@ -0,0 +1,10 @@
++# Guardian 48 Build 116 — áudio do microfone ao vivo (teste)
++
++Base: versão de teste de sessão temporária, com o painel unificado preservado.
++
++- PLAY solicita/valida a permissão de microfone e abre captura e reprodução local em tempo real (AudioRecord + AudioTrack).
++- PCM mono em RAM, descartado ao encaminhar apenas as amostras recebidas. Sem arquivos, sem gravador externo, sem transmissão pela rede.
++- Saída segue a rota de mídia selecionada pelo Android, inclusive Bluetooth quando suportada. Não altera o volume de mídia, não força SCO nem toma foco exclusivo.
++- Ganho próprio da monitoração começa reduzido (8% na rota interna/desconhecida; 20% na externa reconhecida), sem amplificação. O Booster e suas proteções permanecem iguais.
++- PAUSE encerra a captura, interrompe e descarta a fila de reprodução, e zera a sessão; sair da tela também libera ambos.
++- O teste de compilação e os testes automatizados não provam audibilidade, latência, roteamento efetivo ou ausência de realimentação acústica em um aparelho real. Testar estacionado, com volume baixo; interromper imediatamente se houver microfonia.
