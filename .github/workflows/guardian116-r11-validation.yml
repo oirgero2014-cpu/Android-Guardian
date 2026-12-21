@@ -1,7 +1,7 @@
-name: Guardian 48 R11 - instalacao exclusiva de teste
+name: Guardian 48 R11 - volume da rota Bluetooth
 on:
   push:
-    branches: [ci/guardian48-116-r11-teste-carro]
+    branches: [ci/guardian48-116-r11-volume-rota]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,6 +54,11 @@ jobs:
           p.write_text(source)
           assert hashlib.sha256(p.read_bytes()).hexdigest() == '254cc88378cc1f7a2d7b746eb798eb8acfc58599b70f221a795a45d8200764cf'
           PY
+      - name: Apply isolated Bluetooth volume correction
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/r11-volume-rota.patch
       - name: Compile signed trial APK and run unit tests and lint
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=false -PautocarStandalone=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
@@ -81,20 +86,20 @@ jobs:
           fi
           "$tools/zipalign" -c -v 4 "$apk"
           mkdir -p ../trial
-          cp "$apk" ../trial/Guardian48-116-R11-Teste-Carro.apk
+          cp "$apk" ../trial/Guardian48-116-R11-Volume-Rota-Teste.apk
           cp /tmp/guardian-trial-badging.txt ../trial/package.txt
           cp /tmp/guardian-trial-cert.txt ../trial/certificate.txt
           cd ../trial
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: guardian48-116-r11-teste-carro-apk
+          name: guardian48-116-r11-volume-rota-apk
           path: trial/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian48-116-r11-teste-carro-reports
+          name: guardian48-116-r11-volume-rota-reports
           path: |
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
