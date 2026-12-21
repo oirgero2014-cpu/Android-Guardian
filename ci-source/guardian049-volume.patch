@@ -69,7 +69,35 @@
      }
 --- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
 +++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
-@@ -178,54 +178,41 @@
+@@ -133,7 +133,6 @@
+         // but place the two most-used panels immediately after the header.
+         addMediaControls(body,state,1);
+         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->phoneRecorder.checkVisibility());
+-        addUniversalBluetoothControls(body,2);
+         addSoundOptions(body);
+         setContentView(scroll);
+         Shizuku.addRequestPermissionResultListener(boosterPermission);
+@@ -142,6 +141,8 @@
+         universalRoute=new BluetoothVolumeRoute(this,()->{if(resumed)refreshUniversalBluetooth();});
+         universalBluetooth=new UniversalBluetoothPanel(this,new UniversalBluetoothPanel.Actions(){
+             @Override public void volume(int progress){changeUniversalVolume(progress,0,false);}
++            @Override public void startVolumeGesture(){universalGestureRoute=shownUniversalRoute;universalGestureActive=true;}
++            @Override public void stopVolumeGesture(){universalGestureActive=false;universalGestureRoute=null;}
+             @Override public void stepVolume(int delta){changeUniversalVolume(-1,delta,false);}
+             @Override public void mute(){changeUniversalVolume(-1,0,true);}
+             @Override public void extra(int progress){chooseExtraGain(progress,false);refreshUniversalBluetooth();}
+@@ -151,8 +152,8 @@
+                 catch(RuntimeException unavailable){universalBluetooth.showFeedback("Use os botões de volume do celular.");}
+             }
+             @Override public void mediaAccess(){testUniversalSynchronization();}
+-        });
+-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(10),0,dp(10));
++        },true);
++        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(9);
+         body.addView(universalBluetooth,position,lp);
+         refreshUniversalBluetooth();
+     }
+@@ -178,54 +179,44 @@
              startActivity(new Intent(CarMicActivity.this,BluetoothCenterActivity.class));
          }
      }
@@ -78,7 +106,8 @@
 +    // The universal control targets the selected Bluetooth receiver, not STREAM_MUSIC.
 +    // Android may link its media indicator to absolute Bluetooth volume; never issue a
 +    // direct phone stream-volume command from this panel.
-+    private BluetoothVolumeRoute.Reading shownUniversalRoute;
++    private BluetoothVolumeRoute.Reading shownUniversalRoute,universalGestureRoute;
++    private boolean universalGestureActive;
      private void refreshUniversalBluetooth(){
          if(universalBluetooth==null||universalRoute==null)return;
          BluetoothVolumeRoute.Reading receiver=universalRoute.read();
@@ -106,6 +135,7 @@
      private void changeUniversalVolume(int progress,int delta,boolean toggleMute){
 -        AudioManager audio=getSystemService(AudioManager.class);
 -        UniversalMediaVolume.State media=UniversalMediaVolume.read(audio,null);
++        if(!resumed)return;
          BluetoothVolumeRoute.Reading receiver=universalRoute.read();
 -        boolean verified=volumeSync.observe(receiver);
          try{
@@ -119,7 +149,8 @@
 -            }else if(receiver.canControl(verified)&&verified){
 -                // Preserve the verified route-specific control for fixed Android media streams.
 -                if(toggleMute){
-+            if(!receiver.canControlIndependently()||shownUniversalRoute==null||!shownUniversalRoute.same(receiver)){
++            BluetoothVolumeRoute.Reading target=universalGestureActive?universalGestureRoute:shownUniversalRoute;
++            if(!receiver.canControlIndependently()||target==null||!target.same(receiver)){
 +                universalBluetooth.showFeedback("Saída Bluetooth mudou ou não oferece volume independente. Selecione a saída e tente novamente.");
 +                return;
 +            }
@@ -143,6 +174,183 @@
              checkExtraGain();
          }catch(RuntimeException unavailable){
              universalBluetooth.showFeedback("O Android não aceitou o comando nesta saída.");
+@@ -367,6 +358,7 @@
+         });
+         rangeLabels(normal);
+         text(normal,"Mídia do Android; o carro pode ter volume independente.",12,false);
++        addUniversalBluetoothControls(boosterControls,1);
+         addExtraGain(boosterControls);
+         applyBoosterAppearance();
+         refreshVolume();
+@@ -526,6 +518,10 @@
+         boosterShell.setBackground(boosterTheme==0?BoosterSkin.backdrop(boosterShell):backdrop);
+         boosterNormalPanel.setBackground(boosterSurface(boosterNormalPanel,false,16));
+         boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
++        if(universalBluetooth!=null){
++            universalBluetooth.setBackground(boosterSurface(universalBluetooth,false,16));
++            universalBluetooth.applyIntegratedSkin(boosterSecondary(),b->boosterKey(b,24),this::boosterSlider);
++        }
+         boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,16));
+         boosterPicker.setText("Aparência: "+GuardianPanel.NAMES[boosterTheme]+"  ▾");
+         boosterKey(boosterPicker,32);
+@@ -1047,7 +1043,7 @@
+         super.onDestroy();
+     }
+     @Override protected void onPause(){
+-        resumed=false;
++        resumed=false;universalGestureActive=false;universalGestureRoute=null;
+         if(universalRoute!=null)universalRoute.stop();
+         if(boostConfirmation!=null){boostConfirmation.dismiss();boostConfirmation=null;}
+         if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
+--- a/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java
++++ b/app/src/main/java/org/androidguardian/app/UniversalBluetoothPanel.java
+@@ -22,6 +22,8 @@
+ final class UniversalBluetoothPanel extends LinearLayout {
+     interface Actions {
+         void volume(int progress);
++        default void startVolumeGesture(){}
++        default void stopVolumeGesture(){}
+         void stepVolume(int delta);
+         void mute();
+         default void extra(int progress){}
+@@ -33,14 +35,95 @@
+     private final AudioManager audio;
+     private final Actions actions;
+     private final GlassFader volume,extra;
++    private final ExtraGainSeekBar integratedVolume;
++    private final TextView integratedPercent;
++    private boolean integratedDragging,integratedCancelled;
++    private Button swap;
+     private final Button up,down,mute,access;
+     private final TextView connection,device,feedback,volumePath,muteLabel;
+     private boolean routeAvailable,outputAvailable,profileConnected;
+     private String deviceName="",receiverName="";
+     private boolean receiverSelected;
+ 
+-    UniversalBluetoothPanel(Context c,Actions actions){
++    UniversalBluetoothPanel(Context c,Actions actions){this(c,actions,false);}
++    UniversalBluetoothPanel(Context c,Actions actions,boolean integrated){
+         super(c);this.actions=actions;audio=c.getSystemService(AudioManager.class);
++        if(integrated){
++            volume=null;extra=null;
++            setOrientation(VERTICAL);setPadding(dp(12),dp(9),dp(12),dp(9));
++            LinearLayout titleRow=row(this);
++            TextView title=label(titleRow,"Controle universal multimídia",17,true,WHITE);
++            title.setLayoutParams(new LayoutParams(0,-2,1));
++            integratedPercent=label(titleRow,"—",14,true,GREEN);
++            integratedPercent.setMinWidth(dp(42));integratedPercent.setGravity(Gravity.END);
++            LinearLayout status=row(this);
++            LinearLayout names=new LinearLayout(c);names.setOrientation(VERTICAL);
++            status.addView(names,new LayoutParams(0,-2,1));
++            device=label(names,"Dispositivo Bluetooth",13,true,WHITE);
++            device.setMaxLines(2);device.setEllipsize(android.text.TextUtils.TruncateAt.END);
++            connection=label(names,"● A confirmar",12,false,AMBER);
++            connection.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++            mute=circle(status,"","Mudo",actions::mute);
++            swap=circle(status,"","Conectar ou trocar dispositivo Bluetooth",actions::bluetoothSettings);
++            for(Button button:new Button[]{mute,swap}){
++                LayoutParams lp=new LayoutParams(dp(44),dp(44));lp.setMargins(dp(3),dp(3),0,dp(3));
++                button.setLayoutParams(lp);
++            }
++            muteLabel=null;
++            mute.setOnLongClickListener(v->{actions.mediaAccess();return true;});
++            LinearLayout center=row(this);
++            down=circle(center,"−","− Diminuir",()->actions.stepVolume(-1));
++            integratedVolume=new ExtraGainSeekBar(c);
++            integratedVolume.setContentDescription("Volume");
++            integratedVolume.setSaveEnabled(false);
++            center.addView(integratedVolume,new LayoutParams(0,dp(48),1));
++            up=circle(center,"+","＋ Aumentar",()->actions.stepVolume(1));
++            for(Button button:new Button[]{down,up})button.setLayoutParams(new LayoutParams(dp(48),dp(48)));
++            integratedVolume.setOnTouchListener((v,event)->{
++                if(event.getActionMasked()==MotionEvent.ACTION_DOWN)integratedCancelled=false;
++                if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)integratedCancelled=true;
++                return false;
++            });
++            integratedVolume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
++                public void onStartTrackingTouch(SeekBar bar){
++                    integratedDragging=true;integratedCancelled=false;actions.startVolumeGesture();
++                }
++                public void onProgressChanged(SeekBar bar,int current,boolean fromUser){
++                    if(fromUser&&bar.isEnabled()){
++                        integratedPercent.setText(AutoCarVolumePolicy.percent(current,bar.getMax())+"%");
++                        if(!integratedDragging)actions.volume(current);
++                    }
++                }
++                public void onStopTrackingTouch(SeekBar bar){
++                    boolean send=integratedDragging&&!integratedCancelled&&bar.isEnabled();
++                    integratedDragging=false;
++                    try{if(send)actions.volume(bar.getProgress());}
++                    finally{actions.stopVolumeGesture();}
++                }
++            });
++            LinearLayout range=row(this);range.setPadding(dp(48),0,dp(48),0);
++            for(String endpoint:new String[]{"0%","100%"}){
++                TextView mark=label(range,endpoint,11,false,LIGHT);
++                mark.setLayoutParams(new LayoutParams(0,-2,1));
++                mark.setGravity(endpoint.equals("0%")?Gravity.START:Gravity.END);
++            }
++            volumePath=label(this,"",12,false,LIGHT);
++            volumePath.setOnClickListener(v->actions.mediaAccess());
++            volumePath.setContentDescription("Testar sincronização do volume");
++            feedback=label(this,"",12,false,LIGHT);
++            feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++            feedback.setOnClickListener(v->actions.mediaAccess());
++            feedback.setContentDescription("Diagnóstico da sincronização");
++            feedback.setVisibility(GONE);
++            access=new Button(c);access.setAllCaps(false);access.setText("Testar sincronização do volume");
++            access.setTextSize(11);access.setTextColor(LIGHT);access.setBackgroundColor(Color.TRANSPARENT);
++            access.setMinHeight(dp(44));access.setMinimumHeight(dp(44));access.setPadding(0,0,0,0);
++            access.setContentDescription("Testar sincronização do volume");
++            access.setOnClickListener(v->actions.mediaAccess());addView(access,new LayoutParams(-1,-2));
++            sync(0,0,false,false,false,false);
++            return;
++        }
++        integratedVolume=null;integratedPercent=null;
+         setOrientation(VERTICAL);setGravity(Gravity.CENTER_HORIZONTAL);
+         setPadding(dp(19),dp(18),dp(19),dp(15));setBackground(new GlassCard());
+         TextView title=label(this,"CONTROLE DE VOLUME BLUETOOTH",11,true,LIGHT);
+@@ -77,7 +160,7 @@
+ 
+         LinearLayout controls=row(this);controls.setGravity(Gravity.CENTER);
+         mute=circle(controls,"","Mudo",actions::mute);
+-        circle(controls,"","Conectar ou trocar dispositivo Bluetooth",actions::bluetoothSettings);
++        swap=circle(controls,"","Conectar ou trocar dispositivo Bluetooth",actions::bluetoothSettings);
+         mute.setOnLongClickListener(v->{actions.mediaAccess();return true;});
+         LinearLayout captions=row(this);captions.setGravity(Gravity.CENTER);
+         TextView m=label(captions,"Mudo",11,false,LIGHT);m.setGravity(Gravity.CENTER);muteLabel=m;
+@@ -292,15 +375,28 @@
+     void setVolumePath(String path,boolean authorized){
+         volumePath.setText(path);access.setVisibility(VISIBLE);
+     }
++    void applyIntegratedSkin(int accent,java.util.function.Consumer<Button> key,java.util.function.Consumer<ExtraGainSeekBar> slider){
++        if(integratedVolume==null)return;
++        integratedPercent.setTextColor(accent);
++        for(Button button:new Button[]{down,up,mute,swap})key.accept(button);
++        slider.accept(integratedVolume);
++    }
+     void syncExtra(int current,boolean enabled){
+-        extra.readback(AutoCarExtraGainPolicy.MAX_STEP,current,enabled);
++        if(extra!=null)extra.readback(AutoCarExtraGainPolicy.MAX_STEP,current,enabled);
+     }
+     void sync(int max,int current,boolean stepEnabled,boolean sliderEnabled,boolean muteEnabled,boolean isMuted){
+         syncVerified(max,current,stepEnabled,sliderEnabled,muteEnabled,isMuted,true);
+     }
+     void syncVerified(int max,int current,boolean stepEnabled,boolean sliderEnabled,boolean muteEnabled,boolean isMuted,boolean verified){
+         updateConnection();up.setEnabled(stepEnabled);down.setEnabled(stepEnabled);mute.setEnabled(muteEnabled);
+-        mute.setContentDescription(isMuted?"Desmutar":"Mudo");muteLabel.setText(isMuted?"Desmutar":"Mudo");mute.invalidate();
+-        volume.readback(verified?max:0,verified?current:0,sliderEnabled&&verified);
++        mute.setContentDescription(isMuted?"Desmutar":"Mudo");if(muteLabel!=null)muteLabel.setText(isMuted?"Desmutar":"Mudo");mute.invalidate();
++        if(integratedVolume!=null){
++            boolean known=verified&&max>0;
++            integratedVolume.setEnabled(sliderEnabled&&known);
++            if(!integratedDragging){
++                integratedVolume.setMax(Math.max(1,max));integratedVolume.setProgress(known?current:0);
++                integratedPercent.setText(known?AutoCarVolumePolicy.percent(current,max)+"%":"—");
++            }
++        }else volume.readback(verified?max:0,verified?current:0,sliderEnabled&&verified);
+     }
+ }
 --- a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
 +++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
 @@ -59,7 +59,7 @@
@@ -154,6 +362,29 @@
              View gear=icon(main,"Configurações do AutoCar");
              assertNotNull(gear);gear.performClick();
              Intent intent=shadowOf(a).getNextStartedActivity();
+@@ -76,17 +76,11 @@
+             assertNotNull(bluetooth);
+             // Preview an intermediate volume rather than a limit; controls do not depend on the Bluetooth estimate.
+             bluetooth.sync(15,6,true,true,true,false);
+-            // Render the actual lower part of the scrollable body, including the original
+-            // Bluetooth panel, cabin and remaining sections. No mockup or generated artwork.
+-            android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(body.getWidth(),
+-               body.getHeight()-bluetooth.getTop(),android.graphics.Bitmap.Config.ARGB_8888);
+-            android.graphics.Canvas canvas=new android.graphics.Canvas(image);
+-            canvas.drawColor(0xff050b12);canvas.translate(0,-bluetooth.getTop());body.draw(canvas);
+-            java.io.File target=new java.io.File(System.getProperty("preview.dir"),"Guardian116-AutoCar-parte-inferior-r3.png");
+-            try(java.io.FileOutputStream file=new java.io.FileOutputStream(target)){
+-                assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file));
+-            }
+-            image.recycle();
++            // Capture the integrated Booster, not a stale top-level panel coordinate.
++            View booster=bluetooth;
++            while(booster.getParent()!=body)booster=(View)booster.getParent();
++            png(booster,"Guardian049-Volume-Booster-configuracoes");
++
+         }
+     }
+     @Test public void settingsPreserveThemeDiagnosticsAndCompatibility() throws Exception {
 --- a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
 +++ b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
 @@ -150,64 +150,25 @@
@@ -235,15 +466,117 @@
          }
      }
      @Test public void boosterShortcutIsHorizontalAndIndependentOfNormalVolume(){
-@@ -283,7 +244,7 @@
-             assertNotNull(find(body.getChildAt(3),"GUARDIANEQ"));
-             assertNotNull(find(body.getChildAt(4),"Volume Booster"));
-             assertEquals(5,body.indexOfChild(cabin));
+@@ -234,6 +195,32 @@
+         assertTrue(boost[0]>20);assertEquals(0,normal[0]);assertEquals(6,media.getProgress());
+         p.syncExtra(20,false);assertFalse(extra.isEnabled());
+     }
++    @Test public void integratedSliderCommitsOnceAndKeepsConnectionAndMuteActions(){
++        Context context=RuntimeEnvironment.getApplication();
++        int[] calls={0,0,0,0,0};
++        UniversalBluetoothPanel p=new UniversalBluetoothPanel(context,new UniversalBluetoothPanel.Actions(){
++            public void volume(int value){calls[0]++;}
++            public void startVolumeGesture(){calls[1]++;}
++            public void stopVolumeGesture(){calls[2]++;}
++            public void stepVolume(int delta){}
++            public void mute(){calls[3]++;}
++            public void bluetoothSettings(){calls[4]++;}
++        },true);
++        p.sync(15,6,true,true,true,false);
++        int w=context.getResources().getDisplayMetrics().widthPixels-48;
++        p.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
++        p.layout(0,0,w,p.getMeasuredHeight());
++        SeekBar slider=slider(p,"Volume");
++        assertNotNull(slider);assertNull(slider(p,"Volume extra do Guardian"));
++        assertTrue(slider.getWidth()>slider.getHeight());
++        tapPanel(p,slider,0.75f);
++        assertArrayEquals(new int[]{1,1,1,0,0},calls);
++        action(p,"Mudo").performClick();
++        action(p,"Conectar ou trocar dispositivo Bluetooth").performClick();
++        assertArrayEquals(new int[]{1,1,1,1,1},calls);
++        p.sync(0,0,false,false,false,false);
++        assertFalse(slider.isEnabled());
++    }
+     private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction){tapPanel(panel,target,fraction,0.5f);}
+     private static void tapPanel(UniversalBluetoothPanel panel,View target,float fraction,float vertical){
+         android.graphics.Rect bounds=new android.graphics.Rect();
+@@ -266,7 +253,7 @@
+             assertEquals(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,shadowOf(a).getNextStartedActivity().getAction());
+         }
+     }
+-    @Test public void musicAndUniversalPanelAreFirstAndSecond() throws Exception {
++    @Test public void integratedUniversalControlIsBetweenNormalAndExtraWithoutDuplicatingBooster() throws Exception {
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+             CarMicActivity a=c.get();
+             ScrollView scroll=locate(root(a),ScrollView.class);
+@@ -279,38 +266,38 @@
+             View recorderSection=recorder;
+             while(recorderSection.getParent()!=body)recorderSection=(View)recorderSection.getParent();
+             assertEquals(1,body.indexOfChild(recorderSection));
+-            assertEquals(2,body.indexOfChild(panel));
+-            assertNotNull(find(body.getChildAt(3),"GUARDIANEQ"));
+-            assertNotNull(find(body.getChildAt(4),"Volume Booster"));
+-            assertEquals(5,body.indexOfChild(cabin));
 -            assertNull(find(body,"GUARDIAN UNIVERSAL"));
++            assertNotNull(find(body.getChildAt(2),"GUARDIANEQ"));
++            ViewGroup booster=(ViewGroup)body.getChildAt(3);
++            assertNotNull(find(booster,"Volume Booster"));
++            assertEquals(4,body.indexOfChild(cabin));
++            assertTrue(panel.getParent() instanceof LinearLayout);
++            ViewGroup controls=(ViewGroup)panel.getParent();
++            assertSame(booster,controls.getParent());
++            assertEquals(1,controls.indexOfChild(panel));
++            assertNotNull(find(controls.getChildAt(0),"Volume normal"));
++            assertNotNull(find(panel,"Controle universal multimídia"));
++            assertNotNull(find(controls.getChildAt(2),"Volume extra"));
++            assertNotNull(find(controls.getChildAt(3),"Proteção sonora"));
++            assertNotNull(find(controls,"Ativar Booster"));
 +            for(TextView t:texts(body))assertNotEquals("GUARDIAN UNIVERSAL",t.getText().toString().split("\\n")[0]);
              int screenWidth=a.getResources().getDisplayMetrics().widthPixels;
              int screenHeight=a.getResources().getDisplayMetrics().heightPixels;
              measure(root(a),screenWidth,screenHeight);
+             scroll.scrollTo(0,0);
+             assertEquals(0,scroll.getScrollY());
+             png(root(a),"Guardian116-AutoCar-inicio-r6");
+-            // Render the first two actual panels, together with the original header.
+-            android.graphics.Bitmap preview=android.graphics.Bitmap.createBitmap(body.getWidth(),
+-                panel.getBottom(),android.graphics.Bitmap.Config.ARGB_8888);
+-            android.graphics.Canvas canvas=new android.graphics.Canvas(preview);
+-            canvas.drawColor(0xff050b12);body.draw(canvas);
+-            java.io.File file=new java.io.File(System.getProperty("preview.dir"),"Guardian116-AutoCar-paineis-r6.png");
+-            try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){
+-                assertTrue(preview.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));
+-            }
+-            preview.recycle();
++            png(booster,"Guardian049-Volume-Booster-integrado");
+             org.robolectric.shadows.ShadowBuild.setModel("Multimídia (simulação)");
+             route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
++            panel.showReceiver("Multimídia (simulação)",true);
+             panel.syncVerified(15,9,true,true,true,false,true);panel.setVolumePath("Volume sincronizado · 9/15",false);
+             int w=a.getResources().getDisplayMetrics().widthPixels-48;
+             panel.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+             panel.layout(0,0,w,panel.getMeasuredHeight());
+             assertTrue(panel.getHeight()>0);
+             SeekBar normal=slider(panel,"Volume"),extra=slider(panel,"Volume extra do Guardian");
+-            assertNotNull(normal);assertNotNull(extra);
++            assertNotNull(normal);assertNull(extra);
+             assertTrue(normal.getWidth()>normal.getHeight());
+-            assertTrue(extra.getWidth()>extra.getHeight());
+             int count=0;
+             for(TextView t:texts(panel))if(t instanceof Button){
+                 count++;
+@@ -320,10 +307,10 @@
+                     assertFalse(label.startsWith(removed));
+             }
+             assertEquals(5,count);
+-            png(panel,"Guardian116-Bluetooth-r11-horizontal-simulado");
++            png(panel,"Guardian049-Bluetooth-integrado-simulado");
+             route(a,AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+             panel.setVolumePath("Volume do aparelho não informado",false);panel.syncVerified(15,15,false,false,false,false,false);
+-            png(panel,"Guardian116-Bluetooth-r11-indisponivel-simulado");
++            png(panel,"Guardian049-Bluetooth-integrado-indisponivel");
+         }
+     }
+ }
 --- a/app/src/test/java/org/androidguardian/app/BluetoothVolumeRouteTest.java
 +++ b/app/src/test/java/org/androidguardian/app/BluetoothVolumeRouteTest.java
 @@ -7,14 +7,25 @@
