@@ -36,6 +36,15 @@ jobs:
           git apply --check --directory=Guardian48-Fonte-116-r11-revisada ci-source/microphone-session.patch
           git apply --directory=Guardian48-Fonte-116-r11-revisada ci-source/microphone-session.patch
           python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Guardian48-Fonte-116-r11-revisada/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java')
+          s=p.read_text()
+          old='            zero(p);assertTrue(sessions.isEmpty());\n            assertNull(shadowOf(a).getNextStartedActivity());assertNull(shadowOf(a).getNextStartedService());'
+          new='            zero(p);assertTrue(sessions.isEmpty());\n            android.content.Intent prompt=shadowOf(a).getNextStartedActivity();\n            assertNotNull(prompt);\n            assertEquals("android.content.pm.action.REQUEST_PERMISSIONS",prompt.getAction());\n            assertNull(shadowOf(a).getNextStartedActivity());assertNull(shadowOf(a).getNextStartedService());'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          python3 - <<'PY'
           import hashlib
           from pathlib import Path
           p = Path('Guardian48-Fonte-116-r11-revisada/app/build.gradle')
