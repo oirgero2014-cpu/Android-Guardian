@@ -1,0 +1,1118 @@
+--- a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+@@ -23,13 +23,13 @@
+ /** Three appearances for the existing, user-authorized Guardian connections. */
+ final class AutoCarConnectionPanel extends LinearLayout {
+     private static final String PREF="autocar_connections_appearance", KEY="style";
+-    private static final String[] NAMES={"Liquid Glass Verde","Grafite","Cristal Premium"};
+-    private static final String[] SHORT={"Verde","Grafite","Cristal"};
++    private static final String[] NAMES={"Liquid Glass Verde","Grafite","Cristal Premium","Vidro transparente","Preto","Branco"};
++    private static final String[] SHORT={"Verde","Grafite","Cristal","Transparente","Preto","Branco"};
+     private static final int GREEN=0xff7df4b8, BLUE=0xff8bdcff, WHITE=0xfff2fcff;
+     private static final int REQUEST=186;
+     private final Activity host;
+     private final SharedPreferences prefs;
+-    private final Button[] choices=new Button[3];
++    private final Button[] choices=new Button[NAMES.length];
+     private final LinearLayout shizukuCard,adbCard;
+     private final Switch shizukuSwitch,adbSwitch;
+     private final TextView shizukuStatus,adbStatus;
+@@ -41,12 +41,13 @@
+     };
+     AutoCarConnectionPanel(Activity activity){
+         super(activity);host=activity;prefs=host.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+-        style=Math.max(0,Math.min(2,prefs.getInt(KEY,2)));
++        style=Math.max(0,Math.min(NAMES.length-1,prefs.getInt(KEY,2)));
+         setOrientation(VERTICAL);setPadding(dp(10),dp(12),dp(10),dp(12));
+         label(this,"Conexões",21,0xffa4f4d8,true);
+-        LinearLayout styles=new LinearLayout(host);styles.setGravity(Gravity.CENTER_VERTICAL);
+-        addView(styles,-1,-2);
+-        for(int i=0;i<3;i++){
++        LinearLayout palette=new LinearLayout(host);palette.setOrientation(VERTICAL);addView(palette,-1,-2);
++        LinearLayout styles=null;
++        for(int i=0;i<NAMES.length;i++){
++            if(i%3==0){styles=new LinearLayout(host);styles.setGravity(Gravity.CENTER_VERTICAL);palette.addView(styles,-1,-2);}
+             final int choice=i;Button b=new Button(host);choices[i]=b;
+             b.setText(SHORT[i]);b.setTextSize(12);b.setAllCaps(false);b.setMinHeight(dp(48));
+             b.setMinimumWidth(0);b.setMinWidth(0);b.setPadding(dp(3),dp(5),dp(3),dp(5));
+@@ -117,16 +118,26 @@
+             {0xff536f82,0xff284957,0xff1b3343,0xff3f6172}};
+         int[] edges={0xff639e96,0xff687d88,0xffa1b9c4};
+         int stroke=style==2?2:1;
+-        setBackground(surface(shell[style],edges[style],24,stroke));
+-        shizukuCard.setBackground(surface(greens[style],style==2?0xff7fd0b2:0xff568d7d,20,stroke));
+-        adbCard.setBackground(surface(blues[style],style==2?0xff8bd1ed:0xff527f96,20,stroke));
+-        for(int i=0;i<3;i++){
++        boolean neutral=GuardianPanel.neutral(style);
++        setBackground(neutral?NxGlass.surface(host,style,false,24):surface(shell[style],edges[style],24,stroke));
++        shizukuCard.setBackground(neutral?NxGlass.surface(host,style,false,20):surface(greens[style],style==2?0xff7fd0b2:0xff568d7d,20,stroke));
++        adbCard.setBackground(neutral?NxGlass.surface(host,style,false,20):surface(blues[style],style==2?0xff8bd1ed:0xff527f96,20,stroke));
++        recolorLabels(this);
++        for(int i=0;i<NAMES.length;i++){
+             boolean selected=i==style;Button b=choices[i];b.setSelected(selected);
+-            b.setTextColor(selected?GREEN:WHITE);b.setBackgroundTintList(null);
+-            b.setBackground(surface(selected?new int[]{0xff38695e,0xff23473e}:new int[]{0xff394653,0xff1a2e38},
++            b.setTextColor(neutral?GuardianPanel.ink(style):selected?GREEN:WHITE);b.setBackgroundTintList(null);
++            b.setBackground(neutral?NxGlass.surface(host,style,selected,12):surface(selected?new int[]{0xff38695e,0xff23473e}:new int[]{0xff394653,0xff1a2e38},
+                 selected?GREEN:edges[style],12,1));b.setStateDescription(selected?"Selecionado":"Disponível");
+         }
+     }
++    private void recolorLabels(View view){
++        if(view instanceof TextView && !(view instanceof Button))
++            ((TextView)view).setTextColor(GuardianPanel.light(style)?GuardianPanel.ink(style):WHITE);
++        if(view instanceof android.view.ViewGroup){
++            android.view.ViewGroup group=(android.view.ViewGroup)view;
++            for(int i=0;i<group.getChildCount();i++)recolorLabels(group.getChildAt(i));
++        }
++    }
+     void refresh(){
+         ShizukuUsage.State state=ShizukuUsage.state(host);
+         boolean active=ShizukuConnectionModel.checked(state);
+@@ -144,7 +155,7 @@
+         String a=!LocalDiagnosticAccess.supported()?"Indisponível":adb?"DUMP autorizado":has?"Uso local pausado":"Configurar DUMP";
+         if(!s.contentEquals(shizukuStatus.getText()))shizukuStatus.setText(s);
+         if(!a.contentEquals(adbStatus.getText()))adbStatus.setText(a);
+-        shizukuStatus.setTextColor(active?GREEN:0xffbbcbd0);adbStatus.setTextColor(adb?BLUE:0xffbbcbd0);
++        shizukuStatus.setTextColor(active?(GuardianPanel.light(style)?0xff08783f:GREEN):GuardianPanel.muted(style));adbStatus.setTextColor(adb?(GuardianPanel.light(style)?0xff205d88:BLUE):GuardianPanel.muted(style));
+     }
+     private void changeShizuku(){
+         ShizukuUsage.State state=ShizukuUsage.state(host);
+--- a/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarSettingsActivity.java
+@@ -14,12 +14,33 @@
+ /** The original AutoCar information/diagnostics, moved out of its driving controls. */
+ public final class AutoCarSettingsActivity extends Activity {
+     private static final int WHITE=0xfff7fffa,LIGHT=0xffb8ccc2,GREEN=0xff62f3a3;
+-    private static final String[] THEMES={"Liquid Glass Premium","Guardian Black","Guardian Titanium"};
+-    private static final int[] BACKGROUNDS={0xff050b12,0xff080b0d,0xff171f2a};
+-    private static final int[] ACCENTS={0xff9af5cc,0xff00df76,0xff6dcaff};
++    private static final String[] THEMES={"Liquid Glass Premium","Guardian Black","Guardian Titanium","Vidro transparente","Preto","Branco"};
++    private static final int[] BACKGROUNDS={0xff050b12,0xff080b0d,0xff171f2a,0xff263342,0xff08090b,0xfff4f6f8};
++    private static final int[] ACCENTS={0xff9af5cc,0xff00df76,0xff6dcaff,0xffc1e8fa,0xffcbd5e1,0xff25465e};
+     static void applyTheme(Context context,View view){
+-        int selected=Math.max(0,Math.min(2,context.getSharedPreferences("autocar_appearance",MODE_PRIVATE).getInt("theme",0)));
+-        view.setBackgroundColor(BACKGROUNDS[selected]);
++        int selected=Math.max(0,Math.min(THEMES.length-1,context.getSharedPreferences("autocar_appearance",MODE_PRIVATE).getInt("theme",0)));
++        if(GuardianPanel.neutral(selected))view.setBackground(NxGlass.backdrop(selected));else view.setBackgroundColor(BACKGROUNDS[selected]);
++        if(view instanceof ScrollView && ((ScrollView)view).getChildCount()>0)
++            rootLabels(((ScrollView)view).getChildAt(0),selected,true);
++    }
++    // Only headings on the page background are recolored; dark instrument faces retain their own contrast.
++    private static final java.util.WeakHashMap<TextView,android.content.res.ColorStateList> ROOT_COLORS=new java.util.WeakHashMap<>();
++    private static void rootLabels(View v,int theme,boolean root){
++        if(v instanceof TextView){
++            TextView label=(TextView)v;
++            if(v.getBackground()==null || v instanceof Button){
++                if(GuardianPanel.light(theme)){
++                    if(!ROOT_COLORS.containsKey(label))ROOT_COLORS.put(label,label.getTextColors());
++                    label.setTextColor(GuardianPanel.ink(theme));
++                }else{
++                    android.content.res.ColorStateList previous=ROOT_COLORS.remove(label);
++                    if(previous!=null)label.setTextColor(previous);
++                }
++            }
++        }else if(v instanceof android.view.ViewGroup && (root || v.getBackground()==null)){
++            android.view.ViewGroup group=(android.view.ViewGroup)v;
++            for(int i=0;i<group.getChildCount();i++)rootLabels(group.getChildAt(i),theme,false);
++        }
+     }
+     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+     private TextView text(LinearLayout p,String value,int size,boolean bold){
+@@ -44,6 +65,7 @@
+         addDeviceSoundSettings(body);
+         addUniversalPanel(body);
+         addCarCompatibility(body);
++        applyTheme(this,scroll);
+         setContentView(scroll);
+     }
+     private void addAutoCarThemePicker(LinearLayout parent,ScrollView scroll){
+@@ -51,7 +73,7 @@
+         String[] names=THEMES;
+         int[] backgrounds=BACKGROUNDS;
+         int[] accents=ACCENTS;
+-        int selected=Math.max(0,Math.min(2,prefs.getInt("theme",0)));
++        int selected=Math.max(0,Math.min(THEMES.length-1,prefs.getInt("theme",0)));
+         text(parent,"Personalizar AutoCar",18,true);
+         Spinner picker=new Spinner(this);
+         AudioGlass.picker(picker);
+@@ -71,14 +93,14 @@
+         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+         picker.setAdapter(adapter);parent.addView(picker,-1,dp(52));
+         picker.setSelection(selected);
+-        scroll.setBackgroundColor(backgrounds[selected]);
++        applyTheme(this,scroll);
+         TextView preview=text(parent,"Tema: "+names[selected],13,true);
+         preview.setTextColor(accents[selected]);
+         picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+             public void onNothingSelected(android.widget.AdapterView<?> p){}
+             public void onItemSelected(android.widget.AdapterView<?> p,View v,int position,long id){
+                 prefs.edit().putInt("theme",position).apply();
+-                scroll.setBackgroundColor(backgrounds[position]);
++                applyTheme(AutoCarSettingsActivity.this,scroll);
+                 preview.setText("Tema: "+names[position]);preview.setTextColor(accents[position]);
+             }
+         });
+--- a/app/src/main/java/org/androidguardian/app/BluetoothCenterActivity.java
++++ b/app/src/main/java/org/androidguardian/app/BluetoothCenterActivity.java
+@@ -59,7 +59,7 @@
+     private static final int PERMISSIONS=510, ENABLE=511, SCAN_PERMISSIONS=512, SCAN_ENABLE=513;
+     private boolean resumed,continueSearch;
+     private android.widget.ImageButton scanOrb;
+-    private static final int WHITE=0xfff4faff, SUB=0xffb9c9d7;
++    private int WHITE=0xfff4faff, SUB=0xffb9c9d7;
+     private BluetoothAdapter adapter;
+     private BluetoothProfile mediaProfile,callProfile;
+     private boolean started,registered,profilesRequested,discoveryOwned,discoveredOnce;
+@@ -104,6 +104,7 @@
+     }
+     private void setThemeColors(int selected){
+         theme=selected;accent=GuardianPanel.accent(theme);secondary=BluetoothPanelStyle.secondary(theme);
++        WHITE=GuardianPanel.ink(theme);SUB=GuardianPanel.muted(theme);
+     }
+     private Drawable surface(int style,boolean bright,int radius){
+         return BluetoothLiquidGlass.surface(this,style,bright,false,radius);
+@@ -123,7 +124,7 @@
+ 
+     private Drawable preview(int style,boolean active){
+         Drawable frame=BluetoothLiquidGlass.surface(this,style,true,active,13);
+-        Drawable car=getDrawable(NxGlass.carArt(style));
++        Drawable car=getDrawable(NxGlass.carArt(style));NxGlass.neutralize(car,style);
+         int light=BluetoothPanelStyle.secondary(style);
+         return new Drawable(){
+             final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -192,7 +193,7 @@
+         close.setContentDescription(tr("Fechar aparência","Close appearance","Cerrar apariencia"));
+         close.setOnClickListener(v->{showAppearance(false);gear.requestFocus();});
+         heading.addView(close,dp(48),dp(48));
+-        boolean vertical=getResources().getConfiguration().screenWidthDp<325
++        boolean vertical=BluetoothPanelStyle.ORDER.length>3||getResources().getConfiguration().screenWidthDp<325
+             ||getResources().getConfiguration().fontScale>1.2f;
+         RadioGroup choices=new RadioGroup(this);choices.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+         choices.setGravity(Gravity.CENTER_VERTICAL);
+@@ -210,7 +211,7 @@
+             if(!vertical)button.setMinLines(2);
+             // Names stay readable on narrow screens; radio semantics expose selection to TalkBack.
+             button.setText(GuardianPanel.NAMES[style]);
+-            button.setTextColor(active?BluetoothPanelStyle.secondary(style):SUB);
++            button.setTextColor(active?BluetoothPanelStyle.secondary(style):GuardianPanel.ink(style));
+             button.setContentDescription(GuardianPanel.NAMES[style]);
+             button.setBackgroundTintList(null);
+             button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),null,surface(style,false,13)));
+@@ -309,7 +310,7 @@
+         TextView title=label(titleColumn,tr("Central\nBluetooth","Bluetooth\ncenter","Centro\nBluetooth"),narrow?28:34,accent,true);
+         title.setLineSpacing(0,1.0f);
+         title.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+-            if(b>t){title.getPaint().setShader(new LinearGradient(0,0,0,b-t,
++            if(b>t&&!GuardianPanel.light(theme)){title.getPaint().setShader(new LinearGradient(0,0,0,b-t,
+                 new int[]{0xffd6f9ff,accent,secondary},null,Shader.TileMode.CLAMP));title.invalidate();}
+         });
+         scanOrb=new android.widget.ImageButton(this);
+--- a/app/src/main/java/org/androidguardian/app/BluetoothLiquidGlass.java
++++ b/app/src/main/java/org/androidguardian/app/BluetoothLiquidGlass.java
+@@ -18,14 +18,14 @@
+         this.theme=theme;this.bright=bright;this.selected=selected;this.radius=radius;
+     }
+     static Drawable surface(Context c,int theme,boolean bright,boolean selected,int radius){
+-        return new BluetoothLiquidGlass(c,theme,bright,selected,radius);
++        return GuardianPanel.neutral(theme)?NxGlass.surface(c,theme,bright||selected,radius):new BluetoothLiquidGlass(c,theme,bright,selected,radius);
+     }
+     private static int tint(int color,int a){return (color&0xffffff)|(a<<24);}
+     private static int base(int theme){
+-        return new int[]{0xff072b25,0xff0a243b,0xff171b38}[theme];
++        return new int[]{0xff072b25,0xff0a243b,0xff171b38,0xff253544,0xff0b1015,0xffe4edf1}[theme];
+     }
+     private static int slate(int theme){
+-        return new int[]{0xff25453e,0xff2a4559,0xff343653}[theme];
++        return new int[]{0xff25453e,0xff2a4559,0xff343653,0xff3d4e5c,0xff22272e,0xffd5e1e8}[theme];
+     }
+     @Override protected void onBoundsChange(Rect b){
+         if(b.isEmpty())return;
+@@ -69,6 +69,7 @@
+     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+ 
+     static Drawable backdrop(int theme){
++        if(GuardianPanel.neutral(theme))return NxGlass.backdrop(theme);
+         int a=GuardianPanel.accent(theme),z=BluetoothPanelStyle.secondary(theme),dark=base(theme);
+         return new Drawable(){
+             final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+--- a/app/src/main/java/org/androidguardian/app/BluetoothPanelStyle.java
++++ b/app/src/main/java/org/androidguardian/app/BluetoothPanelStyle.java
+@@ -4,7 +4,7 @@
+ final class BluetoothPanelStyle {
+     static final String KEY = "bluetooth_panel_appearance";
+     // Present the panels in the order of the approved reference: blue, aurora, green.
+-    static final int[] ORDER = {1, 2, 0};
++    static final int[] ORDER = {1, 2, 0, 3, 4, 5};
+     static int resolve(int localPreference, int globalPreference) {
+         int local = GuardianPanel.index(localPreference);
+         return local >= 0 ? local : GuardianPanel.index(GuardianPanel.upgrade(globalPreference));
+--- a/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java
+@@ -3,7 +3,7 @@
+ /** The Booster appearance is independent from all other Guardian panels. */
+ final class BoosterPanelStyle {
+     static final String KEY="booster_panel_appearance";
+-    static final int[] ORDER={2,0,1}; // Aurora, Esmeralda, Titanium (approved reference).
++    static final int[] ORDER={2,0,1,3,4,5}; // Aurora, Esmeralda, Titanium (approved reference).
+     static int resolve(int saved,int global){
+         int local=GuardianPanel.index(saved);
+         return local>=0?local:GuardianPanel.index(GuardianPanel.upgrade(global));
+--- a/app/src/main/java/org/androidguardian/app/BoosterSkin.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterSkin.java
+@@ -19,12 +19,23 @@
+         density=view.getResources().getDisplayMetrics().density;
+         this.theme=theme;this.bright=bright;this.radius=radius;this.power=power;
+     }
+-    static int primary(int theme){return theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
+-    static int secondary(int theme){return theme==2?0xff46eaff:theme==1?0xff70dcff:0xff69ffbe;}
++    static int primary(int theme){return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
++    static int secondary(int theme){return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xff46eaff:theme==1?0xff70dcff:0xff69ffbe;}
+     static int tint(int rgb,int opacity){return (rgb&0xffffff)|(opacity<<24);}
+     @Override protected void onBoundsChange(Rect b){
+         if(b.isEmpty())return;
+         int a=primary(theme),z=secondary(theme);
++        if(GuardianPanel.neutral(theme)){
++            boolean light=GuardianPanel.light(theme);
++            int[] colors=light?new int[]{0xffffffff,0xffe6edf1,0xfff4f6f8}:
++                theme==GuardianPanel.CLEAR?new int[]{0x70d9f3ff,0x102e3c46,0x40c1d8e5}:
++                new int[]{0xff282d34,0xff090a0c,0xff15181e};
++            face=new LinearGradient(b.left,b.top,b.right,b.bottom,colors,null,Shader.TileMode.CLAMP);
++            rim=new LinearGradient(b.left,b.top,b.right,b.bottom,0xffb9c9d3,light?0xff8b9ca8:0xff55616c,Shader.TileMode.CLAMP);
++            sheen=new LinearGradient(b.left,b.top,b.left,b.bottom,0x36ffffff,0x00ffffff,Shader.TileMode.CLAMP);
++            glow=new RadialGradient(b.left+b.width()*.22f,b.bottom,Math.max(density,b.width()*.68f),0x16ffffff,0x00ffffff,Shader.TileMode.CLAMP);
++            return;
++        }
+         if(theme==0){emeraldGlass(b,a,z);return;}
+         int slate=NxGlass.blend(0xff26343e,GuardianPanel.base(theme),.22f);
+         face=new LinearGradient(b.left,b.top,b.right,b.bottom,
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -147,6 +147,7 @@
+         connectionPanel=new AutoCarConnectionPanel(this);
+         LinearLayout.LayoutParams connectionParams=new LinearLayout.LayoutParams(-1,-2);
+         connectionParams.topMargin=dp(10);body.addView(connectionPanel,connectionParams);
++        AutoCarSettingsActivity.applyTheme(this,scroll);
+         setContentView(scroll);
+         Shizuku.addRequestPermissionResultListener(boosterPermission);
+     }
+@@ -475,7 +476,7 @@
+             new int[]{NxGlass.blend(0xff0b151e,GuardianPanel.base(boosterTheme),.52f),
+                 0xff0b1720,NxGlass.blend(0xff10212b,GuardianPanel.base(boosterTheme),.46f)});
+         backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),0xff2f4852);
+-        boosterShell.setBackground(boosterTheme==0?BoosterSkin.backdrop(boosterShell):backdrop);
++        boosterShell.setBackground(GuardianPanel.neutral(boosterTheme)?NxGlass.backdrop(boosterTheme):boosterTheme==0?BoosterSkin.backdrop(boosterShell):backdrop);
+         boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
+         boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,16));
+         boosterPicker.setText("Aparência: "+GuardianPanel.NAMES[boosterTheme]+"  ▾");
+@@ -488,17 +489,29 @@
+         shield.setBounds(0,0,dp(24),dp(24));
+         boosterProtectionTitle.setCompoundDrawablesRelative(shield,null,null,null);
+         boosterProtectionTitle.setCompoundDrawablePadding(dp(8));
++        recolorBoosterLabels(boosterShell);
++        extraPercent.setTextColor(boosterSecondary());
+         boosterSlider(extraSlider);
+         boosterKey(extraDown,24);boosterKey(extraUp,24);
+         boosterKey(extraToggle,30);
+         extraToggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(boosterSecondary()));
+     }
++    private void recolorBoosterLabels(View view){
++        if(view instanceof TextView && !(view instanceof Button)){
++            TextView label=(TextView)view;
++            label.setTextColor(label.getTypeface()!=null&&label.getTypeface().isBold()?(GuardianPanel.neutral(boosterTheme)?GuardianPanel.ink(boosterTheme):WHITE):(GuardianPanel.neutral(boosterTheme)?GuardianPanel.muted(boosterTheme):LIGHT));
++        }
++        if(view instanceof android.view.ViewGroup){
++            android.view.ViewGroup group=(android.view.ViewGroup)view;
++            for(int i=0;i<group.getChildCount();i++)recolorBoosterLabels(group.getChildAt(i));
++        }
++    }
+     private void boosterKey(Button b,int radius){
+         b.setBackgroundTintList(null);
+         b.setBackground(new android.graphics.drawable.RippleDrawable(
+             android.content.res.ColorStateList.valueOf(0x44ffffff),new BoosterSkin(b,boosterTheme,true,radius,b==extraToggle),null));
+         b.setTextColor(new android.content.res.ColorStateList(
+-            new int[][]{{android.R.attr.state_enabled},{}},new int[]{WHITE,0xff7f9297}));
++            new int[][]{{android.R.attr.state_enabled},{}},new int[]{GuardianPanel.ink(boosterTheme),0xff7f9297}));
+         b.setTypeface(Typeface.DEFAULT_BOLD);NxGlass.glow(b,boosterTheme==0&&b!=extraToggle?0xff9dbfc5:boosterAccent(),2);
+     }
+     private void boosterRowTitle(LinearLayout row,String title){
+@@ -578,7 +591,7 @@
+             }
+         }catch(RuntimeException ignored){}
+         extraEligibility.setText(title);
+-        extraEligibility.setTextColor(eligible&&playing&&!highVolume?GREEN:0xffffd18a);
++        extraEligibility.setTextColor(eligible&&playing&&!highVolume?(GuardianPanel.light(boosterTheme)?0xff08783f:GREEN):(GuardianPanel.light(boosterTheme)?0xff855400:0xffffd18a));
+         extraToggle.setEnabled(activation.pending()||eligible||extraGain.active());
+         String action=activation.pending()?"Cancelar ativação":extraGain.active()?"Desativar Booster":"Ativar Booster";
+         if(!action.contentEquals(extraToggle.getText()))extraToggle.setText(action);
+--- a/app/src/main/java/org/androidguardian/app/GuardianGlyph.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianGlyph.java
+@@ -5,7 +5,7 @@
+ 
+ /** Original scalable monochrome UI icons; they remain crisp at Android text/display sizes. */
+ final class GuardianGlyph extends Drawable {
+-    enum Kind { HOME, LOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD, MEDIA_PREVIOUS, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, MEDIA_SHUFFLE, MEDIA_REPEAT, UNIVERSAL_CAR, UNIVERSAL_RADIO, UNIVERSAL_SPEAKER, UNIVERSAL_BLUETOOTH_SPEAKER, NX_SHIELD, NX_BELL, NX_PROFILE, NX_GEAR }
++    enum Kind { HOME, LOCK, UNLOCK, APPS, BRUSH, SHIELD, SEARCH, GLOBE, MOON, BATTERY, CPU, TOOLS, REFRESH, HISTORY, STOP, DATA, TRASH, BACK, CHECK, INFO, TERMINAL, EYE, CHART, FORWARD, MEDIA_PREVIOUS, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, MEDIA_SHUFFLE, MEDIA_REPEAT, UNIVERSAL_CAR, UNIVERSAL_RADIO, UNIVERSAL_SPEAKER, UNIVERSAL_BLUETOOTH_SPEAKER, NX_SHIELD, NX_BELL, NX_PROFILE, NX_GEAR }
+     private final Kind kind;
+     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+     private final int color;
+@@ -25,7 +25,10 @@
+             case HOME:
+                 path(c,true,2,11,12,2,22,11,19,11,19,21,14,21,14,14,10,14,10,21,5,21,5,11);break;
+             case LOCK:
+-                c.drawArc(7.5f,2,16.5f,13,180,180,false,p);rect(c,5,10,19,22,2,true);break;
++                c.drawArc(7.5f,2,16.5f,13,180,180,false,p);c.drawLine(7.5f,7.5f,7.5f,11,p);c.drawLine(16.5f,7.5f,16.5f,11,p);rect(c,5,10,19,22,2,true);break;
++            case UNLOCK: {
++                Path q=new Path();q.moveTo(8,11);q.lineTo(8,7);q.cubicTo(8,1,19,1,19,7);q.lineTo(19,8);p.setStyle(Paint.Style.STROKE);c.drawPath(q,p);
++                rect(c,4,11,18,22,2,true);break;}
+             case APPS:
+                 rect(c,3,3,10,10,1.4f,true);rect(c,3,14,10,21,1.4f,true);rect(c,14,14,21,21,1.4f,true);
+                 path(c,true,17.5f,1.5f,22.5f,6.5f,17.5f,11.5f,12.5f,6.5f);break;
+--- a/app/src/main/java/org/androidguardian/app/GuardianHome.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianHome.java
+@@ -29,7 +29,7 @@
+ final class GuardianHome {
+     final LinearLayout root;
+     static final String PREF="use_shield_home";
+-    private static final int MUTED=0xffc0d9e7, ICON=0xff9fdaef;
++    private final int MUTED,ICON,ink,theme;
+     private final Bitmap art;
+     private final float unit,density;
+     private final int width;
+@@ -39,10 +39,14 @@
+     final ScrollView scroll;
+     final Button status;
+ 
+-    GuardianHome(Context context,GuardianCopy.Lang language,Runnable history,Runnable profile,
++    GuardianHome(Context context,GuardianCopy.Lang language,int theme,Runnable history,Runnable profile,
+                  Runnable settings,Runnable watch,Runnable audio,Runnable bluetooth,Runnable apps){
+         root=new LinearLayout(context);
+         lang=language;
++        this.theme=theme;
++        ink=GuardianPanel.light(theme)?GuardianPanel.ink(theme):Color.WHITE;
++        MUTED=theme==1?0xffc0d9e7:GuardianPanel.muted(theme);
++        ICON=theme==1?0xff9fdaef:GuardianPanel.accent(theme);
+         density=context.getResources().getDisplayMetrics().density;
+         int screenWidth=context.getResources().getConfiguration().screenWidthDp;
+         int screenHeight=context.getResources().getConfiguration().screenHeightDp;
+@@ -56,7 +60,7 @@
+         art=((BitmapDrawable)context.getDrawable(R.drawable.guardian_home)).getBitmap();
+         root.setOrientation(LinearLayout.VERTICAL);
+         root.setGravity(Gravity.CENTER_HORIZONTAL);
+-        root.setBackground(new HomeArtwork(art,HomeArtwork.Part.BACKDROP,unit));
++        root.setBackground(artwork(HomeArtwork.Part.BACKDROP,unit));
+         root.setOnApplyWindowInsetsListener((v,insets)->{
+             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()
+                 |WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+@@ -67,7 +71,7 @@
+         FrameLayout hero=new FrameLayout(context);
+         shield=new View(context);
+         shield.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+-        shield.setBackground(new HomeArtwork(art,wide?HomeArtwork.Part.WIDE_SHIELD:HomeArtwork.Part.SHIELD));
++        shield.setBackground(artwork(wide?HomeArtwork.Part.WIDE_SHIELD:HomeArtwork.Part.SHIELD,1f));
+         int heroH=px(wide?444:544);
+         shield.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+             v.setPivotX((r-l)*.5f);
+@@ -84,7 +88,7 @@
+         hero.addView(actions,toolbar);
+         if(wide){
+             GradientDrawable outline=new GradientDrawable();
+-            outline.setColor(0xff0b2037);
++            outline.setColor(GuardianPanel.base(theme));
+             outline.setCornerRadius(dp(24));
+             hero.setBackground(outline);
+             hero.setClipToOutline(true);
+@@ -148,7 +152,7 @@
+         status.setMinHeight(Math.max(dp(48),px(100)));
+         int inset=px(18);
+         status.setBackground(new InsetDrawable(new RippleDrawable(press(),
+-            new HomeArtwork(art,HomeArtwork.Part.STATUS),null),0,inset,0,inset));
++            artwork(HomeArtwork.Part.STATUS,1f),null),0,inset,0,inset));
+         status.setPadding(dp(10),inset+dp(6),dp(10),inset+dp(6));
+         row(body,status,px(658),0);
+         flexibleSpace(1);
+@@ -161,7 +165,7 @@
+ 
+         LinearLayout dock=new LinearLayout(context);
+         dock.setGravity(Gravity.CENTER_VERTICAL);
+-        dock.setBackground(new HomeArtwork(art,HomeArtwork.Part.DOCK));
++        dock.setBackground(artwork(HomeArtwork.Part.DOCK,1f));
+         tab(dock,t("Início","Home","Inicio"),true,()->scroll.smoothScrollTo(0,0));
+         tab(dock,"Apps",false,apps);
+         tab(dock,t("Ajustes","Settings","Ajustes"),false,settings);
+@@ -171,6 +175,23 @@
+         root.addView(dock,nav);
+     }
+ 
++    private HomeArtwork artwork(HomeArtwork.Part part,float scale){
++        HomeArtwork picture=new HomeArtwork(art,part,scale);
++        // Keep the exact same shield, shapes, orbital art and native layout for every theme.
++        // The original Titanium palette uses the untouched pixels.
++        float[] matrix=null;
++        switch(theme){
++            case 0: matrix=new float[]{.84f,0,0,0,0, 0,.26f,.82f,0,0, 0,.42f,.28f,0,0, 0,0,0,1,0};break;
++            case 2: matrix=new float[]{.8f,0,.50f,0,0, 0,.50f,.12f,0,0, 0,0,1f,0,0, 0,0,0,1,0};break;
++            case GuardianPanel.CLEAR: matrix=new float[]{.42f,.45f,.18f,0,0, .22f,.70f,.12f,0,0, .12f,.32f,.62f,0,0, 0,0,0,1,0};break;
++            case GuardianPanel.BLACK: matrix=new float[]{.22f,.50f,.18f,0,0, .22f,.52f,.18f,0,0, .22f,.52f,.22f,0,0, 0,0,0,1,0};break;
++            case GuardianPanel.WHITE: matrix=new float[]{-.40f,-.50f,-.10f,0,250, -.38f,-.49f,-.10f,0,252, -.36f,-.48f,-.09f,0,255, 0,0,0,1,0};break;
++        }
++        if(matrix!=null)picture.setColorFilter(new android.graphics.ColorMatrixColorFilter(matrix));
++        if(theme==GuardianPanel.CLEAR && part!=HomeArtwork.Part.BACKDROP && part!=HomeArtwork.Part.SHIELD && part!=HomeArtwork.Part.WIDE_SHIELD)
++            picture.setAlpha(205);
++        return picture;
++    }
+     private int dp(int n){return Math.round(density*n);}
+     private int px(int n){return Math.round(unit*n);}
+     private String t(String pt,String en,String es){return lang.t(pt,en,es);}
+@@ -205,7 +226,7 @@
+     }
+     private TextView heading(String text,int design,int minimum,boolean bold){
+         TextView label=new TextView(root.getContext());
+-        label.setTextColor(bold?Color.WHITE:MUTED);
++        label.setTextColor(bold?ink:MUTED);
+         size(label,design,minimum);
+         label.setGravity(Gravity.CENTER);
+         if(bold)label.setTypeface(Typeface.DEFAULT_BOLD);
+@@ -228,7 +249,7 @@
+         b.setTypeface(Typeface.DEFAULT);b.setLetterSpacing(0);
+         b.setBackgroundTintList(null);
+         b.setStateListAnimator(null);
+-        b.setTextColor(Color.WHITE);
++        b.setTextColor(ink);
+         b.setOnClickListener(v->action.run());
+         return b;
+     }
+@@ -236,7 +257,7 @@
+         Button b=control(action);
+         b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+         b.setMinHeight(Math.max(dp(64),px(h)));
+-        b.setBackground(new RippleDrawable(press(),new HomeArtwork(art,part),null));
++        b.setBackground(new RippleDrawable(press(),artwork(part,1f),null));
+         b.setPadding(px(offset),dp(9),px(part==HomeArtwork.Part.BLUETOOTH?80:30),dp(9));
+         size(b,36,17);
+         SpannableString words=new SpannableString(title+"\n"+subtitle);
+@@ -251,7 +272,7 @@
+         Button b=control(action);
+         b.setBackground(feedback(dp(32)));
+         b.setSelected(selected);
+-        b.setTextColor(selected?Color.WHITE:MUTED);
++        b.setTextColor(selected?ink:MUTED);
+         if(selected)b.setTypeface(Typeface.DEFAULT_BOLD);
+         b.setText(label);
+         b.setMinHeight(Math.max(dp(50),px(112)));
+--- a/app/src/main/java/org/androidguardian/app/GuardianPanel.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianPanel.java
+@@ -3,7 +3,8 @@
+ /** Source coordinates of the three approved artworks in drawable-nodpi. */
+ final class GuardianPanel {
+     static final int FIRST=5;
+-    static final String[] NAMES={"Esmeralda NX","Titanium Blue NX","Aurora NX"};
++    static final String[] NAMES={"Esmeralda NX","Titanium Blue NX","Aurora NX","Vidro transparente","Preto","Branco"};
++    static final int CLEAR=3,BLACK=4,WHITE=5;
+     static final int[][] CUTS={
+         {852,1846,96,545,676,844,1058,1254,1452,1646},
+         {898,1752,86,519,638,784,989,1183,1385,1573},
+@@ -26,7 +27,17 @@
+     static int choice(int row){
+         return row<NAMES.length?preference(row):row-NAMES.length;
+     }
+-    static int base(int theme){return new int[]{0xff001810,0xff03172e,0xff160c30}[theme];}
+-    static int accent(int theme){return new int[]{0xff53fbb1,0xff52d8ff,0xffe0a0ff}[theme];}
++    static int base(int theme){return new int[]{0xff001810,0xff03172e,0xff160c30,0xff263342,0xff08090b,0xfff4f6f8}[theme];}
++    static int accent(int theme){return new int[]{0xff53fbb1,0xff52d8ff,0xffe0a0ff,0xffc1e8fa,0xffcbd5e1,0xff25465e}[theme];}
++    static int homeTheme(int preference,boolean originalBlue){
++        if(originalBlue)return 1;
++        int i=index(preference);
++        if(i>=0)return i;
++        switch(preference){case 1:case 4:return BLACK;case 2:return WHITE;case 3:return 2;default:return 0;}
++    }
++    static boolean neutral(int theme){return theme>=CLEAR&&theme<NAMES.length;}
++    static boolean light(int theme){return theme==WHITE;}
++    static int ink(int theme){return light(theme)?0xff172b39:0xfff4faff;}
++    static int muted(int theme){return light(theme)?0xff465b69:0xffb9c9d7;}
+     private GuardianPanel(){}
+ }
+\ No newline at end of file
+--- a/app/src/main/java/org/androidguardian/app/GuardianProfileActivity.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianProfileActivity.java
+@@ -30,13 +30,13 @@
+         render();
+     }
+     private TextView text(LinearLayout parent,String s,int size,boolean bold,int color){
+-        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
++        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(GuardianPanel.light(theme)&&color==Color.WHITE?GuardianPanel.ink(theme):GuardianPanel.light(theme)&&color==0xffd4dfec?GuardianPanel.muted(theme):color);
+         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
+         t.setPadding(0,dp(4),0,dp(4));parent.addView(t,-1,-2);return t;
+     }
+     private Button action(LinearLayout parent,String caption,Runnable go){
+         Button b=new Button(this);b.setText(caption);b.setAllCaps(false);
+-        b.setTextColor(Color.WHITE);b.setTextSize(16);b.setMinHeight(dp(52));
++        b.setTextColor(GuardianPanel.ink(theme));b.setTextSize(16);b.setMinHeight(dp(52));
+         b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setBackgroundTintList(null);
+         b.setBackground(NxGlass.button(this,theme,18));b.setOnClickListener(v->go.run());
+         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);parent.addView(b,lp);return b;
+--- a/app/src/main/java/org/androidguardian/app/LocalGlass.java
++++ b/app/src/main/java/org/androidguardian/app/LocalGlass.java
+@@ -19,10 +19,10 @@
+         a=activity;
+         int style=a.getSharedPreferences("guardian_ui",0).getInt("appearance",GuardianPanel.FIRST);
+         theme=GuardianPanel.index(GuardianPanel.upgrade(style));
+-        accent=new int[]{0xff64ffb4,0xff67dfff,0xffdab5ff}[theme];
+-        base=new int[]{0xff00190f,0xff051529,0xff120b25}[theme];
++        accent=GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):new int[]{0xff64ffb4,0xff67dfff,0xffdab5ff}[theme];
++        base=GuardianPanel.neutral(theme)?GuardianPanel.base(theme):new int[]{0xff00190f,0xff051529,0xff120b25}[theme];
+         LinearLayout root=column();
+-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
++        root.setBackground(GuardianPanel.neutral(theme)?NxGlass.backdrop(theme):new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+             new int[]{mix(0.13f),base,0xff03060c,base}));
+         root.setOnApplyWindowInsetsListener((v,w)->{
+             Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+@@ -45,11 +45,11 @@
+         if(controller!=null)controller.setSystemBarsAppearance(0,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+ 
+         Bitmap sheet=BitmapFactory.decodeResource(a.getResources(),new int[]{
+-            R.drawable.guardian_local_0,R.drawable.guardian_local_1,R.drawable.guardian_local_2}[theme]);
+-        int[] rect=new int[][]{{0,108,910,398},{450,98,460,389},{0,110,910,303}}[theme];
++            R.drawable.guardian_local_0,R.drawable.guardian_local_1,R.drawable.guardian_local_2}[GuardianPanel.neutral(theme)?1:theme]);
++        int[] rect=new int[][]{{0,108,910,398},{450,98,460,389},{0,110,910,303}}[GuardianPanel.neutral(theme)?1:theme];
+         ImageView art=new ImageView(a);
+         art.setImageBitmap(Bitmap.createBitmap(sheet,rect[0],rect[1],rect[2],rect[3]));
+-        art.setAdjustViewBounds(true);art.setMaxHeight(dp(190));
++        NxGlass.neutralize(art.getDrawable(),theme);art.setAdjustViewBounds(true);art.setMaxHeight(dp(190));
+         art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+         title=text("",25,true);title.setGravity(Gravity.CENTER);title.setAccessibilityHeading(true);
+         if(theme==1){
+@@ -73,6 +73,7 @@
+         Math.round(Color.green(base)*(1-f)+Color.green(accent)*f),
+         Math.round(Color.blue(base)*(1-f)+Color.blue(accent)*f));}
+     private GradientDrawable glass(boolean bright,int radius){
++        if(GuardianPanel.neutral(theme))return NxGlass.surface(a,theme,bright,radius);
+         int[] colors=bright?new int[]{Color.WHITE,accent,mix(.76f),accent}:
+             new int[]{mix(.32f),mix(.1f),base,mix(.18f)};
+         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,colors);
+@@ -85,7 +86,7 @@
+         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(5));parent.addView(child,p);
+     }
+     TextView text(String s,int size,boolean bold){
+-        TextView t=new TextView(a);t.setText(s);t.setTextSize(size);t.setTextColor(bold?Color.WHITE:0xffdce6ef);
++        TextView t=new TextView(a);t.setText(s);t.setTextSize(size);t.setTextColor(GuardianPanel.light(theme)?GuardianPanel.ink(theme):bold?Color.WHITE:0xffdce6ef);
+         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);t.setPadding(dp(4),dp(3),dp(4),dp(3));return t;
+     }
+     private void icon(LinearLayout parent,String glyph,String label,Runnable action){
+@@ -97,7 +98,7 @@
+         b.setTypeface(Typeface.DEFAULT_BOLD);b.setMinHeight(dp(50));b.setPadding(dp(14),dp(9),dp(14),dp(9));
+         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),glass(primary,28),null));
+         b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{}},
+-            new int[]{primary?0xff37424c:0xffa9b0bc,primary?0xff060d15:Color.WHITE}));
++            new int[]{primary?0xff37424c:0xffa9b0bc,GuardianPanel.light(theme)?GuardianPanel.ink(theme):primary?0xff060d15:Color.WHITE}));
+         b.setOnClickListener(v->action.run());return b;
+     }
+     Button button(LinearLayout parent,String label,boolean primary,Runnable action){
+@@ -138,6 +139,8 @@
+     private void value(TextView t,String s,int color){
+         String msg="●  "+s;
+         if(!msg.contentEquals(t.getText()))t.setText(msg);
++        if(GuardianPanel.light(theme)&&color==amber)color=0xff855400;
++        if(GuardianPanel.light(theme)&&color==0xffff9090)color=0xffb42332;
+         if(t.getCurrentTextColor()!=color)t.setTextColor(color);
+     }
+     void update(ShizukuUsage.State state,boolean has,boolean enabled){
+--- a/app/src/main/java/org/androidguardian/app/MainActivity.java
++++ b/app/src/main/java/org/androidguardian/app/MainActivity.java
+@@ -52,12 +52,12 @@
+      style=GuardianPanel.upgrade(style);
+      prefs.edit().putInt("appearance",style).putBoolean("directHomeV1",true).apply();
+    }
+-   shieldHome=page!=GuardianNavigation.Screen.WATCH && prefs.getBoolean(GuardianHome.PREF,true);
+-   if(shieldHome)style=GuardianPanel.preference(1);
++   shieldHome=page!=GuardianNavigation.Screen.WATCH;
++   if(shieldHome)style=GuardianPanel.preference(GuardianPanel.homeTheme(style,prefs.getBoolean(GuardianHome.PREF,true)));
+    if(page==GuardianNavigation.Screen.WATCH)style=GuardianPanel.preference(NxWatchStyle.theme(prefs.getInt("watch_appearance",-1),style));
+    int themeIndex=GuardianPanel.index(style);
+    glassTheme=themeIndex>=0;nxTheme=themeIndex;
+-   lightUi=style==2;violetUi=style==3;blackUi=style==GuardianBlack.ID;
++   lightUi=style==2||GuardianPanel.light(themeIndex);violetUi=style==3;blackUi=style==GuardianBlack.ID;
+    DARK=lightUi?0xffeaf4ef:style==1?0xff080b0c:0xff101917;
+    GLASS=lightUi?0xfff9fffb:style==1?0xff24292e:0xff26332f;
+    BORDER=lightUi?0xffa2c7b1:style==1?0xff4b575e:0xff425852;
+@@ -68,7 +68,7 @@
+    if(glassTheme){
+      DARK=GuardianPanel.base(themeIndex);
+      GREEN=GuardianPanel.accent(themeIndex);GLASS=NxGlass.blend(DARK,GREEN,.14f);
+-     BORDER=GREEN;SUB=0xffd4dfec;
++     BORDER=GREEN;SUB=lightUi?GuardianPanel.muted(themeIndex):0xffd4dfec;
+    }
+    if(blackUi){
+      DARK=GuardianBlack.BASE;GLASS=GuardianBlack.CARD;BORDER=GuardianBlack.EDGE;
+@@ -110,6 +110,8 @@
+  private WatchRadar radar;
+  private Switch watchSwitch;
+  private View serviceHeading;
++ private final Map<String,Button> watchLocks=new LinkedHashMap<>();
++ private Boolean displayedWatchRunning;
+  private boolean jumpToServices;
+ 
+  private Button monitorButton;
+@@ -391,6 +393,13 @@
+    updateMonitorUi();
+  }
+  private void updateMonitorUi(){
++   boolean watchRunning=GuardianMonitorService.active;
++   if(!watchLocks.isEmpty() && (displayedWatchRunning==null || displayedWatchRunning!=watchRunning)){
++     Set<String> watched=PermissionSelection.read(this);
++     for(Map.Entry<String,Button> entry:watchLocks.entrySet())
++       paintWatchLock(entry.getValue(),watched.contains(entry.getKey()),watchRunning);
++     displayedWatchRunning=watchRunning;
++   }
+    if(offlineStatus!=null&&offlineToggle!=null){
+      boolean has=LocalDiagnosticAccess.granted(this);
+      boolean enabled=has&&LocalDiagnosticAccess.optedIn(this);
+@@ -416,7 +425,7 @@
+          detail=text("Monitor parado · abra o Watch para iniciar","Monitor stopped · open Watch","Monitor parado · abrir Watch");
+        if(!detail.contentEquals(homeStatus.getText())){
+          homeStatus.setText(detail);
+-         homeStatus.setTextColor(running?0xff91fbd7:0xffc0d9e7);
++         homeStatus.setTextColor(lightUi?(running?0xff08783f:0xff465b69):(running?0xff91fbd7:0xffc0d9e7));
+        }
+      }else if(glassTheme){
+        if(!("Guardian Watch\n"+status).contentEquals(homeStatus.getText()))
+@@ -542,6 +551,7 @@
+    loadAppearance();
+    int previous=scroll==null?0:scroll.getScrollY();
+    radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
++   watchLocks.clear();displayedWatchRunning=null;
+    monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+    if(GuardianNavigation.handlesBack(page) && !backRegistered){
+      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+@@ -550,7 +560,7 @@
+      getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);backRegistered=false;
+    }
+    if(shieldHome && page==GuardianNavigation.Screen.HOME){
+-     GuardianHome home=new GuardianHome(this,language,this::showHistory,this::openGuardianProfile,
++     GuardianHome home=new GuardianHome(this,language,nxTheme,this::showHistory,this::openGuardianProfile,
+          this::openNxSettings,()->navigate(GuardianNavigation.Screen.WATCH),this::openAutoCar,
+          this::openBluetoothCenter,this::openShortcuts);
+      scroll=home.scroll;
+@@ -558,6 +568,8 @@
+      updateMonitorUi();
+      setContentView(home.root);
+      home.root.requestApplyInsets();
++     android.view.WindowInsetsController bars=getWindow().getInsetsController();
++     if(bars!=null){int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;bars.setSystemBarsAppearance(lightUi?flags:0,flags);}
+      home.scroll.post(()->home.scroll.scrollTo(0,previous));
+      if(animationScreenResumed){
+        animatedGuardianArtwork=home.shield;
+@@ -651,7 +663,7 @@
+    
+    button(l,"Encerramentos do Guardian",()->new AlertDialog.Builder(this).setTitle("Histórico de encerramentos — Android").setMessage(GuardianExitReport.read(this)).setPositiveButton("Fechar",null).show());
+    serviceHeading=label(l,"Monitoramento de serviços",20,FG,true,Gravity.START);
+-   label(l,"Marque os serviços habilitados que deseja vigiar.",13,SUB,false,Gravity.START);
++   label(l,"Toque no cadeado de cada serviço habilitado para escolher a vigilância.",13,SUB,false,Gravity.START);
+    updateMonitorUi();
+    add(l,"Filtrar serviços",16,FG);
+    Spinner spinner=new Spinner(this);
+@@ -706,19 +718,25 @@
+      LinearLayout.LayoutParams stateParams=new LinearLayout.LayoutParams(-1,-2);stateParams.topMargin=dp(8);card.addView(stateRow,stateParams);
+      add(card,component,12,SUB);
+      boolean selected=watched.contains(component);
+-     boolean enabledKnown=localConfigured!=null && localConfigured.contains(component);
+-     CheckBox watch=new CheckBox(this);
+-     watch.setText("Vigiar autorização deste serviço");
+-     watch.setTextColor(FG);
+-     if(glassTheme)watch.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+-     watch.setMinHeight(dp(48));watch.setChecked(selected);
++     boolean enabledKnown=localConfigured!=null?localConfigured.contains(component):api.contains(component);
++     Button watch=new Button(this,null,android.R.attr.borderlessButtonStyle);
++     watch.setAllCaps(false);watch.setTextSize(16);
++     watch.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
++     watch.setPadding(dp(4),0,dp(4),0);
++     watch.setCompoundDrawablePadding(dp(10));watch.setMinHeight(dp(48));
+      watch.setEnabled(selected || enabledKnown);
+-     card.addView(watch);
+-     watch.setOnCheckedChangeListener((v,checked)->{
+-       if(!PermissionSelection.set(this,component,checked)){
++     card.addView(watch,new LinearLayout.LayoutParams(-1,-2));
++     watchLocks.put(component,watch);
++     paintWatchLock(watch,selected,GuardianMonitorService.active);
++     watch.setOnClickListener(v->{
++       boolean choose=!PermissionSelection.read(this).contains(component);
++       if(!PermissionSelection.set(this,component,choose)){
+          Toast.makeText(this,"Não foi possível salvar a seleção.",Toast.LENGTH_LONG).show();
+-       }else GuardianMonitorService.onPermissionSelectionChanged();
++         return;
++       }
++       GuardianMonitorService.onPermissionSelectionChanged();
+        render();
++       if(choose && !GuardianMonitorService.active)toggleMonitor();
+      });
+      if(selected && localConfigured!=null && !localConfigured.contains(component)){
+        add(card,"Atenção: o serviço vigiado não consta na configuração habilitada. A alteração pode ter sido intencional.",14,attentionColor());
+@@ -735,13 +753,26 @@
+          .setNegativeButton("Cancelar",null).setPositiveButton("Abrir configurações",(d,w)->openAccessibility()).show());
+      }
+    }
+-   if(visible==0)add(l,filter==5?"Nenhum serviço selecionado. Abra Todos ou Habilitados e marque o serviço desejado.":filter==2 && advanced!=null?
++   if(visible==0)add(l,filter==5?"Nenhum serviço selecionado. Abra Todos ou Habilitados e toque no cadeado do serviço desejado.":filter==2 && advanced!=null?
+        "Nenhuma falha registrada nesta consulta avançada. Isso não confirma o funcionamento individual.":
+        "Nenhum serviço neste filtro. Use o diagnóstico Shizuku para confirmar falhas.",14,SUB);
+    if(advanced!=null)add(l,"Falhas registradas nesta consulta: "+failures,18,failures>0?errorColor():GREEN);
+    boolean jump=jumpToServices;jumpToServices=false;
+    scroll.post(()->{if(!destroyed&&page==GuardianNavigation.Screen.WATCH)scroll.scrollTo(0,jump?serviceHeading.getTop():previous);});
+  }
++ private void paintWatchLock(Button button,boolean selected,boolean running){
++   WatchLockState state=WatchLockState.of(selected,running);
++   boolean closed=state==WatchLockState.ACTIVE;
++   int color=closed?(lightUi?0xff08783f:0xff32ef9a):(lightUi?0xffb42332:0xffff5555);
++   button.setCompoundDrawablesRelative(glyph(closed?GuardianGlyph.Kind.LOCK:GuardianGlyph.Kind.UNLOCK,color,27),null,null,null);
++   button.setTextColor(color);
++   String status=closed?text("Vigia ativo","Watch active","Vigilancia activa"):
++       state==WatchLockState.PAUSED?text("Vigia selecionado · monitor parado","Watch selected · monitor stopped","Vigilancia elegida · monitor detenido"):
++       text("Vigia desativado","Watch off","Vigilancia desactivada");
++   button.setText(status);
++   button.setStateDescription(status);
++   button.setSelected(selected);
++ }
+  private void watchMetric(LinearLayout row,String title,String value,int color){
+    LinearLayout metric=new LinearLayout(this);
+    metric.setOrientation(LinearLayout.VERTICAL);
+@@ -922,7 +953,7 @@
+  }
+  private void chooseAppearance(){
+    String[] choices={text("Vidro verde escuro","Dark green glass","Vidrio verde oscuro"),
+-       text("Preto","Black","Negro"),text("Branco translúcido","Light glass","Vidrio claro"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black",GuardianPanel.NAMES[0],GuardianPanel.NAMES[1],GuardianPanel.NAMES[2]};
++       text("Preto clássico","Classic black","Negro clásico"),text("Branco translúcido clássico","Classic light glass","Vidrio claro clásico"),text("Neon violeta","Violet neon","Neón violeta"),"Guardian Black",GuardianPanel.NAMES[0],GuardianPanel.NAMES[1],GuardianPanel.NAMES[2],GuardianPanel.NAMES[3],GuardianPanel.NAMES[4],GuardianPanel.NAMES[5]};
+    int current=getSharedPreferences("guardian_ui",MODE_PRIVATE).getInt("appearance",GuardianPanel.FIRST);
+    String[] ordered=new String[choices.length+1];
+    ordered[0]=text("Escudo azul","Blue shield","Escudo azul");
+@@ -930,7 +961,7 @@
+    for(int i=0;i<choices.length;i++){
+      int id=GuardianPanel.choice(i);
+      ordered[i+1]=choices[id];
+-     if(!shieldHome&&id==current)selected=i+1;
++     if(!getSharedPreferences("guardian_ui",MODE_PRIVATE).getBoolean(GuardianHome.PREF,true)&&id==current)selected=i+1;
+    }
+    new AlertDialog.Builder(this).setTitle(text("Aparência da tela principal","Main screen appearance","Apariencia de la pantalla principal"))
+        .setSingleChoiceItems(ordered,selected,(d,n)->{
+@@ -1100,7 +1131,7 @@
+  private void renderNxHeader(LinearLayout root){
+    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+    top.setPadding(dp(8),dp(4),dp(3),dp(4));
+-   top.setBackground(NxGlass.surface(this,nxTheme,true,5));
++   top.setBackground(null);
+    ImageView logo=new ImageView(this);logo.setImageDrawable(new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,GREEN));
+    logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    top.addView(logo,new LinearLayout.LayoutParams(dp(28),dp(28)));
+@@ -1125,6 +1156,7 @@
+    b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setCompoundDrawablePadding(dp(12));
+    b.setText(nxFeatureText(title,sub));
+    android.graphics.drawable.Drawable image=getDrawable(art);
++   NxGlass.neutralize(image,nxTheme);
+    image.setBounds(0,0,dp(imageWidth),dp(imageHeight));b.setCompoundDrawablesRelative(image,null,null,null);
+    b.setBackgroundTintList(null);b.setBackground(NxGlass.button(this,nxTheme,23));NxGlass.glow(b,GREEN,4);
+    b.setOnClickListener(v->action.run());
+@@ -1162,7 +1194,7 @@
+    animatedGuardianArtwork=null;guardianPulse=null;
+  }
+  private void renderNxHome(LinearLayout l){
+-   ImageView hero=new ImageView(this);hero.setImageResource(NxGlass.heroArt(nxTheme));
++   ImageView hero=new ImageView(this);hero.setImageResource(NxGlass.heroArt(nxTheme));NxGlass.neutralize(hero.getDrawable(),nxTheme);
+    hero.setAdjustViewBounds(true);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    hero.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    l.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+--- a/app/src/main/java/org/androidguardian/app/NxDialog.java
++++ b/app/src/main/java/org/androidguardian/app/NxDialog.java
+@@ -20,7 +20,7 @@
+     final LinearLayout content;
+     private final int theme,accent;
+     NxDialog(Activity host,int theme,String title,GuardianGlyph.Kind kind,String subtitle){
+-        this.host=host;this.theme=Math.max(0,Math.min(2,theme));accent=GuardianPanel.accent(this.theme);
++        this.host=host;this.theme=Math.max(0,Math.min(GuardianPanel.NAMES.length-1,theme));accent=GuardianPanel.accent(this.theme);
+         dialog=new Dialog(host);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);dialog.setTitle(title);
+         root=new LinearLayout(host);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(18),dp(16),dp(16));
+         root.setBackground(NxWatchStyle.surface(host,this.theme,false,26));
+@@ -45,7 +45,7 @@
+         ImageView v=new ImageView(host);v.setImageDrawable(new GuardianGlyph(kind,accent));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;
+     }
+     TextView text(LinearLayout parent,String value,int size,boolean bold,int gravity){
+-        TextView t=new TextView(host);t.setText(value);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setGravity(gravity);
++        TextView t=new TextView(host);t.setText(value);t.setTextSize(size);t.setTextColor(GuardianPanel.ink(theme));t.setGravity(gravity);
+         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);t.setPadding(0,dp(6),0,dp(6));parent.addView(t,-1,-2);return t;
+     }
+     void emptyHistory(String message){
+@@ -53,7 +53,7 @@
+         text(content,message,17,false,Gravity.CENTER).setPadding(0,dp(14),0,dp(18));
+     }
+     private Button button(String title,boolean primary,Runnable action){
+-        Button b=new Button(host);b.setText(title);b.setTextColor(Color.WHITE);b.setAllCaps(false);b.setTextSize(16);b.setMinHeight(dp(52));b.setPadding(dp(12),dp(8),dp(12),dp(8));
++        Button b=new Button(host);b.setText(title);b.setTextColor(GuardianPanel.ink(theme));b.setAllCaps(false);b.setTextSize(16);b.setMinHeight(dp(52));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+         b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),NxWatchStyle.surface(host,theme,primary,17),null));
+         b.setOnClickListener(v->action.run());return b;
+     }
+--- a/app/src/main/java/org/androidguardian/app/NxGlass.java
++++ b/app/src/main/java/org/androidguardian/app/NxGlass.java
+@@ -16,6 +16,15 @@
+             Math.round(Color.blue(a)*(1-amount)+Color.blue(b)*amount));
+     }
+     static GradientDrawable surface(Context c,int theme,boolean bright,int radius){
++        if(GuardianPanel.neutral(theme)){
++            int[] colors=theme==GuardianPanel.CLEAR?new int[]{bright?0x70e9f9ff:0x40e9f9ff,0x1024394b,0x30b9d5e6}:
++                theme==GuardianPanel.BLACK?new int[]{bright?0xff30363f:0xff1b1e23,0xff08090b,0xff14171b}:
++                new int[]{0xffffffff,bright?0xffdce7ef:0xfff2f5f7,0xffe5ebef};
++            GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
++            g.setCornerRadius(dp(c,radius));
++            g.setStroke(dp(c,1),theme==GuardianPanel.CLEAR?0x99e6f5ff:theme==GuardianPanel.BLACK?0xff68737e:0xffa5b6c1);
++            return g;
++        }
+         int base=GuardianPanel.base(theme),accent=GuardianPanel.accent(theme);
+         int top=blend(base,accent,bright?.50f:.38f);
+         int middle=blend(base,accent,bright?.12f:.05f);
+@@ -32,6 +41,12 @@
+         v.setOutlineAmbientShadowColor(accent);v.setOutlineSpotShadowColor(accent);
+     }
+     static Drawable backdrop(int theme){
++        if(GuardianPanel.neutral(theme)){
++            int[] colors=theme==GuardianPanel.CLEAR?new int[]{0xff44375a,0xff1a2232,0xff285466}:
++                theme==GuardianPanel.BLACK?new int[]{0xff14161a,0xff050608,0xff111318}:
++                new int[]{0xffffffff,0xffe6edf1,0xfff4f6f8};
++            return new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
++        }
+         int base=GuardianPanel.base(theme),accent=GuardianPanel.accent(theme);
+         return new Drawable(){
+             final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -53,9 +68,15 @@
+             @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+         };
+     }
+-    static int heroArt(int theme){return new int[]{R.drawable.nx_hero_esmeralda,R.drawable.nx_hero_titanium,R.drawable.nx_hero_aurora}[theme];}
+-    static int accessArt(int theme){return new int[]{R.drawable.nx_access_esmeralda,R.drawable.nx_access_titanium,R.drawable.nx_access_aurora}[theme];}
++    static void neutralize(Drawable drawable,int theme){
++        if(drawable!=null&&GuardianPanel.neutral(theme)){
++            ColorMatrix matrix=new ColorMatrix();matrix.setSaturation(0);
++            drawable.mutate().setColorFilter(new ColorMatrixColorFilter(matrix));
++        }
++    }
++    static int heroArt(int theme){return new int[]{R.drawable.nx_hero_esmeralda,R.drawable.nx_hero_titanium,R.drawable.nx_hero_aurora}[GuardianPanel.neutral(theme)?1:theme];}
++    static int accessArt(int theme){return new int[]{R.drawable.nx_access_esmeralda,R.drawable.nx_access_titanium,R.drawable.nx_access_aurora}[GuardianPanel.neutral(theme)?1:theme];}
+     static int carArt(int theme){
+-        return new int[]{R.drawable.nx_car_esmeralda,R.drawable.nx_car_titanium,R.drawable.nx_car_aurora}[theme];
++        return new int[]{R.drawable.nx_car_esmeralda,R.drawable.nx_car_titanium,R.drawable.nx_car_aurora}[GuardianPanel.neutral(theme)?1:theme];
+     }
+ }
+--- a/app/src/main/java/org/androidguardian/app/NxWatchStyle.java
++++ b/app/src/main/java/org/androidguardian/app/NxWatchStyle.java
+@@ -7,12 +7,13 @@
+ /** Watch-only styling, separate from the approved home screen. */
+ final class NxWatchStyle {
+     static int theme(int saved,int home){
+-        if(saved>=0&&saved<3)return saved;
++        if(saved>=0&&saved<GuardianPanel.NAMES.length)return saved;
+         int index=GuardianPanel.index(home);
+         return index<0?0:index;
+     }
+-    static int cyan(int theme){return new int[]{0xff5fffc1,0xff46d8ff,0xff20d8ff}[theme];}
++    static int cyan(int theme){return new int[]{0xff5fffc1,0xff46d8ff,0xff20d8ff,0xffc1e8fa,0xffcbd5e1,0xff25465e}[theme];}
+     static GradientDrawable surface(Context c,int theme,boolean bright,int radius){
++        if(GuardianPanel.neutral(theme))return NxGlass.surface(c,theme,bright,radius);
+         int base=GuardianPanel.base(theme),accent=GuardianPanel.accent(theme),cyan=cyan(theme);
+         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{
+             NxGlass.blend(base,accent,bright?.42f:.29f),
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/WatchLockState.java
+@@ -0,0 +1,11 @@
++package org.androidguardian.app;
++
++/** The lock shows actual monitoring, rather than implying a permission cannot be revoked. */
++enum WatchLockState {
++    OFF, PAUSED, ACTIVE;
++
++    static WatchLockState of(boolean selected, boolean monitorRunning) {
++        if (!selected) return OFF;
++        return monitorRunning ? ACTIVE : PAUSED;
++    }
++}
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
+@@ -47,8 +47,8 @@
+             assertEquals(2,panel.selectedStyle());
+             assertNotNull(find(panel,"Shizuku"));assertNotNull(find(panel,"ADB"));
+             assertFalse(locate(panel,Switch.class).isChecked());
+-            for(int i=0;i<3;i++){
+-                assertTrue(find(panel,new String[]{"Verde","Grafite","Cristal"}[i]).performClick());
++            for(int i=0;i<6;i++){
++                assertTrue(find(panel,new String[]{"Verde","Grafite","Cristal","Transparente","Preto","Branco"}[i]).performClick());
+                 assertEquals(i,panel.selectedStyle());
+                 assertFalse(ShizukuUsage.enabled(app));
+                 assertFalse(LocalDiagnosticAccess.optedIn(app));
+--- a/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java
+@@ -100,14 +100,14 @@
+             MainActivity a=c.get();
+             Shadows.shadowOf(Looper.getMainLooper()).idle();
+             ViewGroup home=root(a);
+-            noCatalog(home);
++            assertNotNull(find(home,"Apps"));
+             if(show)capture(a,name);
+             if(theme>=GuardianPanel.FIRST){
+                 assertNotNull(find(home,"Ajustes"));
+                 assertNotNull(find(home,"AutoCAR 3D"));
+             }
+             assertNotNull(find(home,"Central Bluetooth"));
+-            TextView entry=find(home,theme>=GuardianPanel.FIRST?"Guardian Watch":"Monitoramento dos serviços");
++            TextView entry=find(home,"Acessibilidade");
+             assertTrue(entry.isClickable());
+             assertTrue(entry.performClick());
+             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(450));
+@@ -119,7 +119,7 @@
+             if(show&&theme==6)capture(a,"Watch");
+             assertTrue(find(watch,"Início").performClick());
+             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(450));
+-            noCatalog(root(a));
++            assertNotNull(find(root(a),"Apps"));
+             assertNotNull(find(root(a),"Central Bluetooth"));
+         }
+     }
+@@ -150,6 +150,9 @@
+     @Test public void titaniumBlue() throws Exception {verify(6,"Titanium",true);}
+     @Test public void esmeralda() throws Exception {verify(5,"Esmeralda",true);}
+     @Test public void aurora() throws Exception {verify(7,"Aurora",true);}
++    @Test public void clearTheme() throws Exception{verify(8,"Transparente",true);}
++    @Test public void blackTheme() throws Exception{verify(9,"Preto",true);}
++    @Test public void whiteTheme() throws Exception{verify(10,"Branco",true);}
+     @Test public void olderThemes() throws Exception {
+         for(int i=0;i<=4;i++)verify(i,"Classic"+i,false);
+     }
+@@ -238,7 +241,7 @@
+             assertTrue(find(dialog(),"Aparência").performClick());
+             settle();
+             android.app.AlertDialog options=(android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+-            assertEquals(9,options.getListView().getCount());
++            assertEquals(12,options.getListView().getCount());
+             assertEquals("Escudo azul",options.getListView().getItemAtPosition(0));
+             assertEquals("Titanium Blue NX",options.getListView().getItemAtPosition(2));
+             options.dismiss();
+--- /dev/null
++++ b/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
+@@ -0,0 +1,54 @@
++package org.androidguardian.app;
++
++import android.content.Context;
++import android.content.Intent;
++import android.os.Looper;
++import android.provider.Settings;
++import android.view.View;
++import android.widget.Button;
++import java.time.Duration;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.RuntimeEnvironment;
++import org.robolectric.Shadows;
++import org.robolectric.android.controller.ActivityController;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++import static org.junit.Assert.*;
++import static org.androidguardian.app.GuardianScreenCheckTest.*;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=36,qualifiers="pt-rBR-sw412dp-w412dp-h915dp-port-xxhdpi")
++@LooperMode(LooperMode.Mode.PAUSED)
++public class WatchLockScreenTest {
++    static final String FIRST="test.watch/test.watch.SampleService";
++    static final String SECOND="test.other/test.other.SampleService";
++    @Test public void locksAreIndependentAndOnlyGreenWhenMonitorRuns(){
++        Context app=RuntimeEnvironment.getApplication();
++        app.getSharedPreferences("guardian_ui",Context.MODE_PRIVATE).edit()
++            .putString("language","PT").putInt("watch_appearance",0).commit();
++        // Robolectric's isolated fake system settings only; never changes a device.
++        Settings.Secure.putString(app.getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,FIRST+":"+SECOND);
++        PermissionSelection.set(app,FIRST,true);
++        PermissionSelection.set(app,SECOND,false);
++        GuardianMonitorService.active=false;
++        Intent watch=new Intent(app,MainActivity.class).setAction(MainActivity.OPEN_WATCH);
++        try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class,watch).setup()){
++            Shadows.shadowOf(Looper.getMainLooper()).idle();
++            Button first=(Button)find((View)find(root(c.get()),FIRST).getParent(),"Vigia selecionado · monitor parado");
++            Button second=(Button)find((View)find(root(c.get()),SECOND).getParent(),"Vigia desativado");
++            assertEquals(0xffff5555,first.getCurrentTextColor());
++            assertEquals(0xffff5555,second.getCurrentTextColor());
++            GuardianMonitorService.active=true;
++            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
++            assertEquals("Vigia ativo",first.getText().toString());
++            assertEquals(0xff32ef9a,first.getCurrentTextColor());
++            assertEquals("Vigia desativado",second.getText().toString());
++            assertTrue(first.performClick());
++            assertFalse(PermissionSelection.read(app).contains(FIRST));
++            assertFalse(PermissionSelection.read(app).contains(SECOND));
++        }finally{GuardianMonitorService.active=false;}
++    }
++}
+--- a/app/src/test/java/org/androidguardian/app/BluetoothPanelStyleTest.java
++++ b/app/src/test/java/org/androidguardian/app/BluetoothPanelStyleTest.java
+@@ -12,14 +12,14 @@
+         }
+     }
+     @Test public void missingOrInvalidChoiceInheritsGlobalAppearance() {
+-        for (int local : new int[]{-1, 0, 4, 8, 99}) {
++        for (int local : new int[]{-1, 0, 4, 11, 99}) {
+             for (int global = -1; global <= 8; global++) {
+                 assertEquals(GuardianPanel.index(GuardianPanel.upgrade(global)), BluetoothPanelStyle.resolve(local, global));
+             }
+         }
+     }
+     @Test public void approvedOrderAndAuroraAccent() {
+-        assertArrayEquals(new int[]{1, 2, 0}, BluetoothPanelStyle.ORDER);
++        assertArrayEquals(new int[]{1, 2, 0, 3, 4, 5}, BluetoothPanelStyle.ORDER);
+         assertEquals(0xff45eaff, BluetoothPanelStyle.secondary(2));
+         assertEquals(GuardianPanel.accent(0), BluetoothPanelStyle.secondary(0));
+         assertEquals(GuardianPanel.accent(1), BluetoothPanelStyle.secondary(1));
+--- a/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java
++++ b/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java
+@@ -5,7 +5,7 @@
+ 
+ public class BoosterPanelStyleTest {
+     @Test public void allThreeChoicesCanBeSavedIndependently(){
+-        assertArrayEquals(new int[]{2,0,1},BoosterPanelStyle.ORDER);
++        assertArrayEquals(new int[]{2,0,1,3,4,5},BoosterPanelStyle.ORDER);
+         for(int style:BoosterPanelStyle.ORDER)for(int global=-1;global<=8;global++)
+             assertEquals(style,BoosterPanelStyle.resolve(GuardianPanel.preference(style),global));
+         for(int global=-1;global<=8;global++)
+--- a/app/src/test/java/org/androidguardian/app/GuardianPanelTest.java
++++ b/app/src/test/java/org/androidguardian/app/GuardianPanelTest.java
+@@ -5,7 +5,7 @@
+ public class GuardianPanelTest {
+     @Test public void preserveExistingStylesAndRestoreSelection(){
+         for(int i=-1;i<5;i++)assertEquals(-1,GuardianPanel.index(i));
+-        assertEquals(-1,GuardianPanel.index(8));
++        assertEquals(-1,GuardianPanel.index(11));
+         for(int i=0;i<3;i++){
+             int saved=GuardianPanel.preference(i);
+             assertEquals(5+i,saved);
+@@ -31,10 +31,10 @@
+         assertEquals(5,GuardianPanel.upgrade(-1));
+         assertEquals(7,GuardianPanel.upgrade(3));
+         assertEquals(6,GuardianPanel.upgrade(2));
+-        for(int i=5;i<=7;i++)assertEquals(i,GuardianPanel.upgrade(i));
++        for(int i=5;i<=10;i++)assertEquals(i,GuardianPanel.upgrade(i));
+     }
+     @Test public void liquidChoicesComeFirst(){
+-        int[] expected={5,6,7,0,1,2,3,4};
++        int[] expected={5,6,7,8,9,10,0,1,2,3,4};
+         for(int i=0;i<expected.length;i++)assertEquals(expected[i],GuardianPanel.choice(i));
+     }
+     @Test public void nxGlassThemesAreDistinctAndKeepPreferenceIds(){
+--- /dev/null
++++ b/app/src/test/java/org/androidguardian/app/WatchLockStateTest.java
+@@ -0,0 +1,13 @@
++package org.androidguardian.app;
++
++import org.junit.Test;
++import static org.junit.Assert.assertEquals;
++
++public class WatchLockStateTest {
++    @Test public void onlySelectedServiceWithRunningMonitorClosesLock() {
++        assertEquals(WatchLockState.OFF, WatchLockState.of(false, false));
++        assertEquals(WatchLockState.OFF, WatchLockState.of(false, true));
++        assertEquals(WatchLockState.PAUSED, WatchLockState.of(true, false));
++        assertEquals(WatchLockState.ACTIVE, WatchLockState.of(true, true));
++    }
++}
