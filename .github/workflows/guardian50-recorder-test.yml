@@ -1,4 +1,4 @@
-name: Guardian 0.22.55 - Booster-only validation
+name: Guardian 0.22.56 - Watch locks and animated glass home validation
 on:
   push:
     branches: [feature/guardian125-audio-continuity]
@@ -62,7 +62,9 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian126-consent-probe.patch
           echo 'd0b77d1bb1c20e2f075255af55fd42c8f2f6c5a46a6a1302592e265d22f0bb2e  patches/guardian127-booster-only.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian127-booster-only.patch
-      - name: Advance only the version metadata to Build 127
+          echo '8bb04de5b6f4e73587a0b4c868f204fb22420e801c40524f10b9008bce4acd9e  patches/guardian128-watch-glass-home.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian128-watch-glass-home.patch
+      - name: Advance only the version metadata to Build 128
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -74,14 +76,14 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 127; versionName '0.22.55'"))
+          p.write_text(s.replace(old, "versionCode 128; versionName '0.22.56'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.GuardianAudioForegroundTest' --no-daemon
+        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.GuardianAudioForegroundTest' --tests 'org.androidguardian.app.WatchLockScreenTest' --tests 'org.androidguardian.app.GuardianScreenCheckTest.esmeralda' --tests 'org.androidguardian.app.GuardianScreenCheckTest.clearTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.blackTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.whiteTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.existingAppearanceAndRotation' --no-daemon
       - name: Preserve the tested unsigned release candidate
         shell: bash
         run: |
@@ -129,8 +131,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='127' versionName='0.22.55'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.55'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='128' versionName='0.22.56'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.56'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -147,15 +149,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='127' versionName='0.22.55'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='128' versionName='0.22.56'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.55-Build127.apk
-          sha256sum release/Guardian-0.22.55-Build127.apk
+          cp "$signed" release/Guardian-0.22.56-Build128.apk
+          sha256sum release/Guardian-0.22.56-Build128.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.55-build127-signed
-          path: release/Guardian-0.22.55-Build127.apk
+          name: guardian-0.22.56-build128-signed
+          path: release/Guardian-0.22.56-Build128.apk
           if-no-files-found: error
           retention-days: 7
