@@ -1,0 +1,28 @@
+name: Guardian Watch - validation only
+on:
+  push:
+    branches:
+      - feature/watch-esmeralda-radar
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile development variant without production signing
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
