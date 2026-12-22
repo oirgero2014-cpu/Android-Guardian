@@ -68,6 +68,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian128-ramp-timing.patch
           echo '7120e7a9e89a116ebc15eef9867dff5310a1baab9cd218e75e06e5054ce18a8d  patches/guardian129-crystal-catalog.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-crystal-catalog.patch
+          echo '98ad6b18dc1d30daffa974cfaabaa4b3f90bdd236b8ef2a136d66f4344080a1a  patches/guardian129-player-lock.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-lock.patch
       - name: Advance only the version metadata to Build 129
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
