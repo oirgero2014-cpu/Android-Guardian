@@ -1,7 +1,7 @@
-name: Guardian 0.22.52 - assinatura permanente e DSP
+name: Guardian 0.22.52 - Watch Esmeralda validation
 on:
   push:
-    branches: [ci/guardian-0.22.50-play-desligar-teste]
+    branches: [feature/guardian124-watch-esmeralda]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,64 +51,18 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-focus.patch
           echo '1a393becd9cb0970de93f687d792ed60d0d53f620fd9c09ba1c10d5402b4d78a  patches/guardian50-audio-dsp-ui.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp-ui.patch
+          echo 'a719faccd93d69a45bc2e5518f0ffaafdffde2d083998a22bd7897b497cdfdcd  patches/guardian124-watch-esmeralda.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian124-watch-esmeralda.patch
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --no-daemon
-      - name: Verify package and sign with the authorized permanent key
-        id: verify
+      - name: Verify package identity, without signing or publishing
         shell: bash
-        env:
-          GUARDIAN_KEYSTORE_B64: ${{ secrets.GUARDIAN_PERMANENT_KEYSTORE_B64 }}
-          GUARDIAN_SIGNING_PASSWORD: ${{ secrets.GUARDIAN_PERMANENT_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p verification
           mapfile -t apks < <(find Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk')
           test "${#apks[@]}" = 1
-          apk="${apks[0]}"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='124' versionName='0.22.52'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.52'" verification/package.txt
-          if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
-            echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
-            exit 1
-          fi
-          umask 077
-          key=$(mktemp --suffix=.p12)
-          aligned=$(mktemp)
-          signed=$(mktemp)
-          trap 'rm -f "$key" "$aligned" "$signed"' EXIT
-          printf '%s' "$GUARDIAN_KEYSTORE_B64" | base64 -d > "$key"
-          "$tools/zipalign" -f -p 4 "$apk" "$aligned"
-          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias guardian --ks-pass env:GUARDIAN_SIGNING_PASSWORD --key-pass env:GUARDIAN_SIGNING_PASSWORD --out "$signed" "$aligned"
-          "$tools/apksigner" verify --verbose --print-certs "$signed" > verification/certificate.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
-          "$tools/zipalign" -c -v 4 "$signed"
-          "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='124' versionName='0.22.52'" verification/package.txt
-          mkdir -p release
-          cp "$signed" release/Guardian-0.22.52-Volume-Booster.apk
-          cp verification/package.txt verification/certificate.txt release/
-          echo "Mesmo pacote e certificado permanente da versão 0.22.51. Atualiza diretamente sobre a 0.22.51 já instalada; não desinstale. Para versões anteriores com outra chave, avalie migração e backup." > release/LEIA-ANTES-DE-INSTALAR.txt
-          (cd release && sha256sum *.apk > SHA256SUMS)
-          echo 'signed=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: steps.verify.outputs.signed == 'true'
-        with:
-          name: guardian-0.22.52-permanent-signed-apk
-          path: release/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: guardian-0.22.52-dsp-validation
-          path: |
-            verification/
-            Guardian48-Fonte-116-r11-revisada/app/build/reports/
-            Guardian48-Fonte-116-r11-revisada/app/build/test-results/
-            Guardian48-Fonte-116-r11-revisada/app/build/guardian-screens/
-          if-no-files-found: ignore
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "${apks[0]}" | grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='124' versionName='0.22.52'"
