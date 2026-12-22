@@ -1,0 +1,53 @@
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -668,6 +668,7 @@
+     private void advanceGain(){applyGain(true);}
+     private void applyGain(boolean timed){
+         if(!extraGain.active())return;
++        long started=android.os.SystemClock.uptimeMillis();
+         try{
+             if((!resumed&&!GuardianAudioForegroundService.owns(audioLease))||isFinishing()||isDestroyed())throw new IllegalStateException();
+             int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
+@@ -683,7 +684,10 @@
+                         extraGain.modeLabel(),left,extraGain.confirmedLeft()/100f));
+                 refreshExtraEligibility();
+             }
+-            if(rising&&!ui.hasCallbacks(gainTick))ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
++            if(rising&&!ui.hasCallbacks(gainTick)){
++                long delay=timed?AutoCarExtraGainPolicy.delayAfterTick(android.os.SystemClock.uptimeMillis()-started):AutoCarExtraGainPolicy.INTERVAL_MS;
++                ui.postDelayed(gainTick,delay);
++            }
+         }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
+     }
+     private int[] gainPlayerUids(){
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java
+@@ -11,6 +11,11 @@
+         int target=AutoCarEqPolicy.clamp(requested,0,MAX_STEP);
+         return Math.min(target,AutoCarEqPolicy.clamp(current,0,MAX_STEP)+2);
+     }
++    // Count the processing time within the 100 ms tick interval, never
++    // advance more than one step per callback and never catch up missed steps.
++    static long delayAfterTick(long elapsedMs){
++        return Math.max(0L, INTERVAL_MS-Math.max(0L,elapsedMs));
++    }
+     // Protect the music session whenever native capture could be in progress.
+     static boolean canApply(boolean nativeSession,boolean global){
+         return !global || !nativeSession;
+--- a/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java
++++ b/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java
+@@ -38,6 +38,14 @@
+         assertEquals(0,AutoCarExtraGainPolicy.next(100,-1));
+         assertEquals(1,AutoCarExtraGainPolicy.next(0,1));
+     }
++    @Test public void tickIntervalIncludesProcessingAndNeverSchedulesCatchUp(){
++        assertEquals(100L,AutoCarExtraGainPolicy.delayAfterTick(0));
++        assertEquals(65L,AutoCarExtraGainPolicy.delayAfterTick(35));
++        assertEquals(0L,AutoCarExtraGainPolicy.delayAfterTick(100));
++        assertEquals(0L,AutoCarExtraGainPolicy.delayAfterTick(240));
++        assertEquals(100L,AutoCarExtraGainPolicy.delayAfterTick(-1));
++        assertEquals(2,AutoCarExtraGainPolicy.next(0,100));
++    }
+     @Test public void customCurveMapsAndClamps(){
+         int[] c=AutoCarEqPolicy.profileCurve(0);
+         c[0]=300;c[1]=100;
