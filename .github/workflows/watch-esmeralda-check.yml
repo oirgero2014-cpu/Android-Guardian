@@ -22,6 +22,8 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-disabled: true
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Compile development variant without production signing
