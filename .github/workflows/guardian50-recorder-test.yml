@@ -64,6 +64,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian127-booster-only.patch
           echo '8bb04de5b6f4e73587a0b4c868f204fb22420e801c40524f10b9008bce4acd9e  patches/guardian128-watch-glass-home.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian128-watch-glass-home.patch
+          echo '385232847d0470a82c6dbfffceedde46c6b0303d0e803af63d9afeedfb7a9745  patches/guardian128-ramp-timing.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian128-ramp-timing.patch
       - name: Advance only the version metadata to Build 128
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
