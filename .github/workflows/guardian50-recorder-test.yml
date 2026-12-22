@@ -72,6 +72,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-lock.patch
           echo 'bcffc5742410d5dfbc6f88e7b915a3e2933b5bd95dfaaddd0d820a6cd59adf23  patches/guardian129-player-short-label.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-short-label.patch
+          echo '67c5af9e20f022fd7a4b775065bb9f4a1d0400f3bfa487c55edb4b712d3ccc29  patches/guardian129-player-brand-label.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-brand-label.patch
       - name: Advance only the version metadata to Build 129
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
