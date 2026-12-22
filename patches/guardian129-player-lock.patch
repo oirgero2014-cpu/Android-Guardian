@@ -1,0 +1,94 @@
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,4 +1,4 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+   <uses-permission android:name="android.permission.INTERNET"/>
+   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+   <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+@@ -7,8 +7,10 @@
+   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+-  <!-- Watch requires local app metadata even when an enabled accessibility service is filtered from the API. -->
+-  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
++  <!-- Accessibility/security catalog exception: the narrow AccessibilityService query is retained below,
++       but enabled components reported from Settings may not be returned by that query.
++       Resolve only their local labels/icons and declared accessibility services; do not collect an inventory. -->
++  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
+   <queries><intent><action android:name="android.accessibilityservice.AccessibilityService"/></intent><package android:name="moe.shizuku.privileged.api"/><package android:name="com.google.android.projection.gearhead"/><package android:name="com.spotify.music"/><package android:name="com.google.android.youtube"/><package android:name="com.google.android.apps.youtube.music"/>
+     <package android:name="com.android.soundrecorder"/>
+     <!-- Allow Android to identify the Xiaomi store that installed the phone's Recorder. -->
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -276,14 +276,14 @@
+         mediaStatus=text(panel,"Escolha um app acima ou controle a mídia atual do Android.",12,false);
+         mediaStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+         systemMedia=new android.widget.CheckBox(this);
+-        systemMedia.setText("Modo Android • controlar o player do sistema");
+-        systemMedia.setTextColor(WHITE);
+         systemMedia.setTextSize(13);
+         systemMedia.setButtonTintList(null);
+-        systemMedia.setButtonDrawable(MusicGlass.check(systemMedia));
++        systemMedia.setCompoundDrawablePadding(dp(9));
+         systemMedia.setMinHeight(dp(48));
+-        systemMedia.setChecked(lastOpenedPlayer==null || getPreferences(MODE_PRIVATE).getBoolean("systemMedia",false));
++        systemMedia.setChecked(getPreferences(MODE_PRIVATE).getBoolean("systemMedia",lastOpenedPlayer==null));
++        paintMediaModeLock();
+         systemMedia.setOnCheckedChangeListener((v,on)->{
++            paintMediaModeLock();
+             if(activation.pending()||extraGain.active())stopExtraGain("Player alterado. Ative o Booster para a nova seleção.");
+             transport.close();
+             getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
+@@ -294,6 +294,21 @@
+         phoneRecorder=new PhoneRecorderPanel(this,panel,state,()->{
+             if(extraGain.active()||activation.pending())stopExtraGain("Ganho zerado ao abrir o Gravador do celular.");
+         });
++    }
++    /** Red/open delegates to the system; green/closed selects Guardian direct control.
++        The lock represents a local routing choice, never a system permission grant. */
++    private void paintMediaModeLock(){
++        boolean androidMode=systemMedia.isChecked();
++        int color=androidMode?0xffff5555:0xff32ef9a;
++        GuardianGlyph icon=new GuardianGlyph(androidMode?GuardianGlyph.Kind.UNLOCK:GuardianGlyph.Kind.LOCK,color);
++        android.graphics.drawable.Drawable sized=new android.graphics.drawable.InsetDrawable(icon,dp(3)){
++            @Override public int getIntrinsicWidth(){return dp(32);}
++            @Override public int getIntrinsicHeight(){return dp(32);}
++        };
++        systemMedia.setButtonDrawable(sized);
++        systemMedia.setTextColor(color);
++        systemMedia.setText(androidMode?"Modo Android • controlar o player do sistema":"Modo Guardian • controlar pelo nosso painel");
++        systemMedia.setStateDescription(androidMode?"Cadeado aberto: player do Android":"Cadeado fechado: controle direto do Guardian");
+     }
+     private void addVolumeControls(LinearLayout parent){
+         android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+@@ -406,6 +406,27 @@
+         }
+     }
+ 
++    @Test public void playbackLockSelectsAndroidOrGuardianAndRemembersChoice(){
++        recorder();
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity a=c.get();
++            android.widget.CheckBox lock=(android.widget.CheckBox)find(root(a),"Modo Android • controlar o player do sistema");
++            assertTrue(lock.isChecked());
++            assertEquals(0xffff5555,lock.getCurrentTextColor());
++            assertEquals("Cadeado aberto: player do Android",lock.getStateDescription());
++            assertTrue(lock.performClick());
++            assertFalse(lock.isChecked());
++            assertSame(lock,find(root(a),"Modo Guardian • controlar pelo nosso painel"));
++            assertEquals(0xff32ef9a,lock.getCurrentTextColor());
++            assertEquals("Cadeado fechado: controle direto do Guardian",lock.getStateDescription());
++            assertFalse(a.getPreferences(android.content.Context.MODE_PRIVATE).getBoolean("systemMedia",true));
++            assertTrue(lock.performClick());
++            assertTrue(lock.isChecked());
++            assertEquals(0xffff5555,lock.getCurrentTextColor());
++            assertTrue(a.getPreferences(android.content.Context.MODE_PRIVATE).getBoolean("systemMedia",false));
++        }
++    }
++
+     @Test public void musicIsSeparateAndOldControlsAreGone(){
+         recorder();
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
