@@ -1,0 +1,44 @@
+name: Guardian - one-time signing identity check
+on:
+  push:
+    branches:
+      - feature/watch-esmeralda-radar
+    paths:
+      - '.github/workflows/watch-signing-identity.yml'
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare public certificate fingerprints only
+        env:
+          SIGNING_CONTAINER_B64: ${{ secrets.GUARDIAN_PERMANENT_KEYSTORE_B64 }}
+          SIGNING_CONTAINER_PASSWORD: ${{ secrets.GUARDIAN_PERMANENT_PASSWORD }}
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          if [[ -z "$SIGNING_CONTAINER_B64" || -z "$SIGNING_CONTAINER_PASSWORD" ]]; then
+            echo "Signing records unavailable to this workflow."
+            exit 1
+          fi
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$SIGNING_CONTAINER_B64" | base64 --decode > "$ks"
+          if ! matches="$(LC_ALL=C keytool -list -v -keystore "$ks" -storepass:env SIGNING_CONTAINER_PASSWORD 2>/dev/null | awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2)}')"; then
+            echo "Unable to read the stored public certificate."
+            exit 1
+          fi
+          if grep -qx 'acb7df82c6f4086bae3feb1d510c4b9bc287f4e41a5e692a47872a2c63796303' <<< "$matches"; then
+            echo "Build 116 certificate: MATCH"
+          else
+            echo "Build 116 certificate: NO MATCH"
+          fi
+          if grep -qx 'be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' <<< "$matches"; then
+            echo "Build 124 certificate: MATCH"
+          else
+            echo "Build 124 certificate: NO MATCH"
+          fi
+          unset SIGNING_CONTAINER_B64 SIGNING_CONTAINER_PASSWORD matches
