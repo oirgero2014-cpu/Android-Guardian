@@ -1,0 +1,17 @@
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -89,7 +89,13 @@
+                 View check=control(root,"Entendo os riscos");
+                 if(accept==null||check==null||!accept.isShown())continue;
+                 require(!accept.isEnabled(),"gain enabled before consent");
+-                require(check.performClick()&&accept.isEnabled(),"consent not recognized");
++                require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),
++                        "consent must start unchecked");
++                // CompoundButton toggles its checked state before View.performClick().
++                // The return value describes an OnClickListener, not an OnCheckedChangeListener.
++                check.performClick();
++                require(((android.widget.CheckBox)check).isChecked()&&accept.isEnabled(),
++                        "consent not recognized");
+                 require(accept.performClick(),"could not activate");
+                 return null;
+             }

@@ -58,6 +58,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian125-audio-continuity.patch
           echo 'f059f04f32173e7bbe88d9c3699ba2b04b5b2dd237a0c21c5cf7b33c933af902  patches/guardian126-probe-and-continuity.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian126-probe-and-continuity.patch
+          echo '4cfd3fb98fc81cc5f644eb6e544df40f9b1a5029dd265f117ff3ac2219f12d4c  patches/guardian126-consent-probe.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian126-consent-probe.patch
       - name: Advance only the version metadata to Build 126
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
