@@ -531,7 +531,17 @@ public class MainActivity extends Activity {
    if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
    if(!glassTheme&&!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
-   label(l,"Guardian Watch",23,FG,true,Gravity.START);
+   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
+   LinearLayout watchHeader=new LinearLayout(this);
+   watchHeader.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+   watchHeader.setGravity(Gravity.CENTER_VERTICAL);
+   l.addView(watchHeader,new LinearLayout.LayoutParams(-1,-2));
+   TextView heading=label(watchHeader,"Guardian Watch",23,FG,true,Gravity.START);
+   if(!narrow)heading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+   watchTitle=label(watchHeader,"",13,FG,true,Gravity.CENTER);
+   watchTitle.setPadding(dp(10),dp(7),dp(10),dp(7));
+   watchTitle.setBackground(panel((GREEN&0xffffff)|0x22000000,(GREEN&0xffffff)|0x12000000,(GREEN&0xffffff)|0x55000000,20));
+   watchTitle.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
    LinearLayout hero=glass(l);
    int cyan=glassTheme?NxWatchStyle.cyan(nxTheme):lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
    GradientDrawable rim=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{GREEN,cyan});
@@ -559,14 +569,15 @@ public class MainActivity extends Activity {
    if(configured!=null)all.addAll(configured);
    Set<String> watched=PermissionSelection.read(this);
    all.addAll(api);all.addAll(installed.keySet());all.addAll(watched);
-   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
-   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER);top.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-   hero.addView(top,new LinearLayout.LayoutParams(-1,-2));
    radar=new WatchRadar(this,GREEN,cyan,SUB,nxTheme);
-   top.addView(radar,narrow?new LinearLayout.LayoutParams(dp(152),dp(152)):new LinearLayout.LayoutParams(0,dp(156),.46f));
-   LinearLayout stats=new LinearLayout(this);stats.setOrientation(LinearLayout.VERTICAL);stats.setPadding(dp(6),0,0,0);
-   top.addView(stats,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,.54f));
-   watchTitle=label(stats,"",17,FG,true,Gravity.START);
+   int radarDp=Math.min(270,Math.max(180,getResources().getConfiguration().screenWidthDp-76));
+   LinearLayout.LayoutParams radarParams=new LinearLayout.LayoutParams(-1,dp(radarDp));
+   radarParams.gravity=Gravity.CENTER_HORIZONTAL;
+   hero.addView(radar,radarParams);
+   LinearLayout stats=new LinearLayout(this);
+   stats.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+   stats.setGravity(Gravity.CENTER);
+   hero.addView(stats,new LinearLayout.LayoutParams(-1,-2));
    watchMetric(stats,"Habilitados",configured==null?"—":String.valueOf(configured.size()),GREEN);
    watchMetric(stats,"Reportados pela API",apiKnown?String.valueOf(api.size()):"—",cyan);
    watchMetric(stats,"Vigiados",String.valueOf(watched.size()),SUB);
@@ -577,9 +588,10 @@ public class MainActivity extends Activity {
    watchStatus=label(words,"",13,SUB,false,Gravity.START);
    watchSwitch=new Switch(this);watchSwitch.setMinHeight(dp(48));watchSwitch.setContentDescription("Monitoramento em segundo plano");
    watchSwitch.setOnClickListener(v->{watchSwitch.setChecked(GuardianMonitorService.active);toggleMonitor();});strip.addView(watchSwitch);
-   monitorButton=action(l,"Iniciar monitoramento",true,this::toggleMonitor);
+   monitorButton=action(hero,"Iniciar monitoramento",true,this::toggleMonitor);
    monitorButton.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000),panel(GREEN,cyan,0,15),null));
    monitorButton.setTextColor(lightUi?Color.WHITE:0xff092126);
+   label(l,"Acesso rápido",20,FG,true,Gravity.START);
    LinearLayout first=watchTileRow(l,narrow);
    Button diagnostic=watchTile(first,"Diagnóstico Shizuku",ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Autorizado":"Verificar conexão",GuardianGlyph.Kind.TERMINAL,this::requestDiagnostic,narrow);
    diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
@@ -695,9 +707,15 @@ public class MainActivity extends Activity {
    scroll.post(()->{if(!destroyed&&page==GuardianNavigation.Screen.WATCH)scroll.scrollTo(0,jump?serviceHeading.getTop():previous);});
  }
  private void watchMetric(LinearLayout row,String title,String value,int color){
-   TextView chip=label(row,"●  "+title+": "+value,12,color,false,Gravity.START);
-   chip.setPadding(dp(6),dp(5),dp(6),dp(5));chip.setBackground(panel((color&0xffffff)|0x1d000000,(color&0xffffff)|0x10000000,(color&0xffffff)|0x55000000,8));
-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=dp(5);chip.setLayoutParams(p);
+   LinearLayout metric=new LinearLayout(this);
+   metric.setOrientation(LinearLayout.VERTICAL);
+   metric.setGravity(Gravity.CENTER);
+   metric.setPadding(dp(4),dp(5),dp(4),dp(5));
+   boolean vertical=row.getOrientation()==LinearLayout.VERTICAL;
+   LinearLayout.LayoutParams p=vertical?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+   row.addView(metric,p);
+   label(metric,value,24,color,true,Gravity.CENTER);
+   label(metric,title,12,SUB,false,Gravity.CENTER);
  }
  private LinearLayout watchTileRow(LinearLayout parent,boolean narrow){
    LinearLayout row=new LinearLayout(this);row.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
