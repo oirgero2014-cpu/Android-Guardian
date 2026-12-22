@@ -1,0 +1,431 @@
+diff -ruN original/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java updated/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+--- original/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java	2026-12-22 11:07:48.797614779 -0300
++++ updated/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java	2026-12-22 11:09:08.135943987 -0300
+@@ -115,6 +115,7 @@
+         Context app=getTargetContext();
+         CarMicActivity screen=(CarMicActivity)startActivitySync(new Intent(app,CarMicActivity.class)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
++        getUiAutomation().grantRuntimePermission(app.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
+         AudioManager audio=app.getSystemService(AudioManager.class);
+         AudioTrack track=null;
+         try{
+@@ -208,12 +209,19 @@
+                 }
+                 SystemClock.sleep(225);
+             }
+-            // A lost media session must tear down the gain only.
++            // Switch to the launcher without destroying the panel. The active
++            // session must survive on the visible, stoppable foreground service.
++            getUiAutomation().executeShellCommand("input keyevent KEYCODE_HOME").close();
++            SystemClock.sleep(1500);
++            require(onUi(()->!screen.hasWindowFocus()&&screen.extraGain.active()&&screen.extraGain.valid(audio)),
++                    "gain lost on home");
++            require(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==normal,"background changed system volume");
+             onUi(()->{
+                 last[0].callback.accept(new int[0]);
+-                require(!screen.extraGain.active()&&last[0].closed,"session loss didn't release effect");
++                require(!screen.extraGain.active()&&last[0].closed,"background session loss didn't release effect");
+                 return null;
+             });
++            report.putString("background","PASS_LEAVE_PANEL_AND_RELEASE");
+             SystemClock.sleep(350);
+             require(track.getPlaybackHeadPosition()!=lastHead,"release interrupted playback");
+             report.putString("checks","PASS_REAL_GAIN_WITHOUT_MIC");
+diff -ruN original/app/src/main/AndroidManifest.xml updated/app/src/main/AndroidManifest.xml
+--- original/app/src/main/AndroidManifest.xml	2026-12-22 11:07:48.785680794 -0300
++++ updated/app/src/main/AndroidManifest.xml	2026-12-22 11:09:08.122206420 -0300
+@@ -47,6 +47,7 @@
+   <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+   <receiver android:name=".GuardianBootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
+   <service android:name=".CarAudioTileService" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:label="Guardian Áudio Car" android:icon="@drawable/guardian_audio_tile"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
++  <service android:name=".GuardianAudioForegroundService" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Explicit user-controlled media audio effects with visible stop action while switching between audio player and Guardian"/></service>
+   <service android:name=".GuardianMonitorService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-authorized, visible accessibility monitoring with alerts; stoppable at any time"/></service>
+   </application>
+ </manifest>
+diff -ruN original/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java updated/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+--- original/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java	2026-12-22 11:07:48.793338601 -0300
++++ updated/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java	2026-12-22 11:09:08.128852548 -0300
+@@ -1,6 +1,7 @@
+ package org.androidguardian.app;
+ 
+ import android.media.AudioManager;
++import android.media.AudioDeviceInfo;
+ import android.media.AudioAttributes;
+ import android.media.AudioPlaybackConfiguration;
+ import android.media.audiofx.AudioEffect;
+@@ -152,6 +153,7 @@
+ 
+     private BoosterStage stage;
+     private boolean global, limited, stereo, mixer;
++    private java.util.Set<Integer> route;
+     boolean active() { return stage != null; }
+     boolean globalMix() { return active() && global; }
+     boolean stereo() { return active() && stereo; }
+@@ -189,6 +191,32 @@
+                 audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.isVolumeFixed());
+     }
+ 
++    // Public Android API: the predicted route for media attributes. A different
++    // selected output requires renewed consent; never carry gain to a new route.
++    private static java.util.Set<Integer> mediaRoute(AudioManager audio) {
++        java.util.Set<Integer> ids = new java.util.HashSet<>();
++        for (AudioDeviceInfo device : audio.getAudioDevicesForAttributes(
++                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
++                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())) {
++            if (device!=null) ids.add(device.getId());
++        }
++        if(ids.isEmpty())throw new IllegalStateException("No media route");
++        return ids;
++    }
++
++    // The legacy global effect is not a session mixer. Do not keep amplifying
++    // when Android reports other active audio usages or microphone capture.
++    private static boolean globalMediaOnly(AudioManager audio) {
++        try {
++            if(!audio.getActiveRecordingConfigurations().isEmpty())return false;
++            for(AudioPlaybackConfiguration playback:audio.getActivePlaybackConfigurations()){
++                AudioAttributes attr=playback.getAudioAttributes();
++                if(attr!=null&&attr.getUsage()!=AudioAttributes.USAGE_MEDIA)return false;
++            }
++            return true;
++        }catch(RuntimeException unavailable){return false;}
++    }
++
+     private void attach(int[] targets, boolean useLimiter, boolean useMixer) {
+         ArrayList<BoosterStage.Output> outputs = new ArrayList<>();
+         boolean independent = useLimiter;
+@@ -230,8 +258,10 @@
+         for (int id : sessions)
+             if (id <= 0 || !ids.add(id)) throw new IllegalStateException("Invalid session");
+         if (!guard.allows(sessions.length == 0)) throw new IllegalStateException("Recorder needs a media session");
++        route = mediaRoute(audio);
+         global = sessions.length == 0;
+         if (global) {
++            if(!globalMediaOnly(audio))throw new IllegalStateException("Global effect not appropriate");
+             attach(new int[]{0}, false, false);
+         } else {
+             try { attach(sessions, true, true); }
+@@ -249,13 +279,13 @@
+     }
+ 
+     boolean valid(AudioManager audio) {
+-        if (!active() || !guard.allows(global) || !allowed(audio)) return false;
++        if (!active() || !guard.allows(global) || !allowed(audio) || !route.equals(mediaRoute(audio)) || (global && !globalMediaOnly(audio))) return false;
+         stage.check();
+         return true;
+     }
+ 
+     void adjust(AudioManager audio, int leftStep, int rightStep) {
+-        if (!active() || !guard.allows(global) || !allowed(audio)) throw new IllegalStateException("Trial interrupted");
++        if (!valid(audio)) throw new IllegalStateException("Trial interrupted");
+         int left = AutoCarExtraGainPolicy.gain(leftStep, ceiling());
+         int right = AutoCarExtraGainPolicy.gain(rightStep, ceiling());
+         if (!stereo && left != right) throw new IllegalStateException("Independent channels unavailable");
+@@ -271,6 +301,7 @@
+     void close() {
+         if (stage != null) stage.close();
+         stage = null;
++        route = null;
+         global = limited = stereo = mixer = false;
+     }
+ }
+diff -ruN original/app/src/main/java/org/androidguardian/app/CarMicActivity.java updated/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+--- original/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-22 11:07:48.789495707 -0300
++++ updated/app/src/main/java/org/androidguardian/app/CarMicActivity.java	2026-12-22 11:09:08.125483897 -0300
+@@ -62,6 +62,7 @@
+     private BoosterSessionSource gainSessions;
+     BoosterSessionSource.Factory sessionSource=BoosterSessions::new;
+     private long gainGeneration;
++    private GuardianAudioForegroundService.Lease audioLease;
+     private boolean needsPlayerSession(){
+         return phoneRecorder!=null&&phoneRecorder.mayBeRecording();
+     }
+@@ -413,13 +414,12 @@
+ 
+     // A standalone test APK needs its own opt-in. Never turn permission into
+     // consent to amplify, or restart a cancelled gain request on resume.
+-    private boolean offerBoosterAccess(){
+-        if(!needsPlayerSession()
+-                ||ShizukuUsage.state(this)!=ShizukuUsage.State.NEEDS_PERMISSION)return false;
+-        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
++    private boolean offerBoosterAccess(int step){
++        if(ShizukuUsage.state(this)!=ShizukuUsage.State.NEEDS_PERMISSION)return false;
++        android.app.AlertDialog.Builder builder=new android.app.AlertDialog.Builder(this)
+             .setTitle("Identificar a música com o Shizuku")
+             .setMessage("Com o gravador ligado, o Booster precisa identificar a sessão do player. "
+-                +"O Shizuku concede acesso avançado ao Guardian. Para o Booster, a consulta é local e não grava áudio. "
++                +"Para usar o equalizador, o volume interno e os canais estéreo juntos, recomendamos identificar a sessão real da música. O Shizuku concede acesso avançado ao Guardian; esta consulta é local e não grava áudio. "
+                 +"Depois de autorizar, toque de novo em Ativar Booster ou em +.")
+             .setNegativeButton("Cancelar",null)
+             .setPositiveButton("Autorizar Shizuku",(d,w)->{
+@@ -431,19 +431,22 @@
+                 }catch(RuntimeException error){
+                     extraStatus.setText("Abra o Shizuku e confira a autorização desta versão do Guardian.");
+                 }
+-            }).create();
++            });
++        if(!needsPlayerSession())builder.setNeutralButton("Modo básico",(d,w)->ui.post(()->confirmExtraGain(step,true)));
++        android.app.AlertDialog dialog=builder.create();
+         boostConfirmation=dialog;
+         dialog.setOnDismissListener(d->{if(boostConfirmation==dialog)boostConfirmation=null;});
+         dialog.show();
+         return true;
+     }
+-    private void confirmExtraGain(int step){
++    private void confirmExtraGain(int step){confirmExtraGain(step,false);}
++    private void confirmExtraGain(int step,boolean skipAccess){
+         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
+                 ||activation.pending()||extraGain.active())return;
+         // A drag is only a proposal until the user has accepted the displayed level.
+         extraSlider.setProgress(0);
+         refreshExtraGainControls();
+-        if(!extraToggle.isEnabled()||offerBoosterAccess())return;
++        if(!extraToggle.isEnabled()||(!skipAccess&&offerBoosterAccess(step)))return;
+         CheckBox accept=new CheckBox(this);
+         accept.setText("Entendo os riscos para a audição e os alto-falantes e quero ativar o Booster.");
+         accept.setPadding(dp(20),dp(8),dp(20),dp(8));
+@@ -453,6 +456,7 @@
+             .setTitle("Volume Booster")
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Se estiver pausada, toque em Tocar aqui em até 30 segundos. "
++                +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+                 +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. Volume interno e equalizador DSP requerem uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                 +"Sem o gravador, o efeito global pode afetar outros sons. O Android pode recusar o efeito.")
+@@ -686,7 +690,7 @@
+     private void applyGain(boolean timed){
+         if(!extraGain.active())return;
+         try{
+-            if(!resumed||isFinishing()||isDestroyed())throw new IllegalStateException();
++            if((!resumed&&!GuardianAudioForegroundService.owns(audioLease))||isFinishing()||isDestroyed())throw new IllegalStateException();
+             int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
+             extraGain.adjust(getSystemService(AudioManager.class),left,right);
+             gainPlan.confirm(left,right);
+@@ -799,6 +803,9 @@
+                 return;
+             }
+             extraGain.start(audio,sessions);
++            audioLease=GuardianAudioForegroundService.acquire(this,
++                ()->stopExtraGain("Serviço de áudio encerrado."),
++                ()->{if(!resumed)checkExtraGain();});
+             internalVolume=100;refreshVolume();
+             if(requested>0){
+                 extraStatus.setText("Aplicando ganho gradual de "+requested+"%…");
+@@ -822,6 +829,7 @@
+         stopExtraGain("Ganho extra encerrado: volume, rota ou controle do efeito mudou.");
+     }
+     private void stopExtraGain(String message){
++        GuardianAudioForegroundService.release(this,audioLease);audioLease=null;
+         ui.removeCallbacks(gainTick);
+         gainPlan.reset();
+         activation.reset();
+@@ -1009,6 +1017,8 @@
+         super.onSaveInstanceState(out);
+     }
+     @Override protected void onDestroy(){
++        if(extraGain.active()||activation.pending()||audioLease!=null)stopExtraGain("Painel encerrado.");
++        ui.removeCallbacks(refresh);
+         Shizuku.removeRequestPermissionResultListener(boosterPermission);
+         super.onDestroy();
+     }
+@@ -1019,7 +1029,9 @@
+         if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
+         phoneRecorder.pause();
+         transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();
+-        if(extraGain.active()||activation.pending())stopExtraGain("Ganho extra encerrado ao sair da tela.");
++        if(activation.pending())stopExtraGain("Ativação ainda não concluída.");
++        else if(extraGain.active()&&!GuardianAudioForegroundService.owns(audioLease))
++            stopExtraGain("Ative as notificações para continuar o áudio fora do painel.");
+         ui.removeCallbacks(refresh);super.onPause();
+     }
+ }
+diff -ruN original/app/src/main/java/org/androidguardian/app/GuardianAudioForegroundService.java updated/app/src/main/java/org/androidguardian/app/GuardianAudioForegroundService.java
+--- original/app/src/main/java/org/androidguardian/app/GuardianAudioForegroundService.java	1969-12-31 21:00:00.000000000 -0300
++++ updated/app/src/main/java/org/androidguardian/app/GuardianAudioForegroundService.java	2026-12-22 11:09:08.132222532 -0300
+@@ -0,0 +1,124 @@
++package org.androidguardian.app;
++
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.app.Service;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ServiceInfo;
++import android.os.Build;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Looper;
++
++/**
++ * Keeps one explicitly authorized media effect alive while its panel is paused.
++ * No playback, microphone, wake lock, persistence, or automatic restart.
++ * The owning panel must release its lease on destruction. All calls run on main.
++ */
++public final class GuardianAudioForegroundService extends Service {
++    private static final String CHANNEL="guardian_audio_effect";
++    private static final String STOP="org.androidguardian.app.STOP_AUDIO_EFFECT";
++    private static final int ID=319;
++    private static Lease current;
++    private static long generation;
++    private final Handler main=new Handler(Looper.getMainLooper());
++    private Lease attached;
++
++    static final class Lease {
++        final long id=++generation;
++        final Runnable stop, validate;
++        boolean visible;
++        Lease(Runnable stop,Runnable validate){this.stop=stop;this.validate=validate;}
++    }
++
++    static Lease acquire(Context context,Runnable stop,Runnable validate){
++        NotificationManager nm=context.getSystemService(NotificationManager.class);
++        if(nm==null||!nm.areNotificationsEnabled())return null;
++        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Guardian · Efeito de áudio",NotificationManager.IMPORTANCE_LOW));
++        if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)return null;
++        // Only one owner: release any older session before replacing its lease.
++        Lease old=current;
++        if(old!=null){current=null;old.visible=false;old.stop.run();}
++        Lease lease=new Lease(stop,validate);
++        current=lease;
++        try{
++            // Called only from the visible panel, never from a background receiver.
++            context.startService(new Intent(context,GuardianAudioForegroundService.class).putExtra("lease",lease.id));
++            return lease;
++        }catch(RuntimeException unavailable){
++            if(current==lease)current=null;
++            return null;
++        }
++    }
++
++    static boolean owns(Lease lease){return lease!=null&&current==lease&&lease.visible;}
++
++    static void release(Context context,Lease lease){
++        if(lease==null||current!=lease)return;
++        current=null;lease.visible=false;
++        context.stopService(new Intent(context,GuardianAudioForegroundService.class));
++    }
++
++    private void revoke(){
++        Lease lease=attached;
++        attached=null;
++        main.removeCallbacks(pulse);
++        if(lease!=null&&current==lease){
++            current=null;lease.visible=false;
++            lease.stop.run();
++        }
++    }
++
++    private final Runnable pulse=new Runnable(){
++        @Override public void run(){
++            if(attached==null||!owns(attached)){stopSelf();return;}
++            NotificationManager nm=getSystemService(NotificationManager.class);
++            NotificationChannel channel=nm==null?null:nm.getNotificationChannel(CHANNEL);
++            if(nm==null||!nm.areNotificationsEnabled()||channel==null||channel.getImportance()==NotificationManager.IMPORTANCE_NONE){
++                revoke();stopSelf();return;
++            }
++            attached.validate.run();
++            if(attached!=null&&owns(attached))main.postDelayed(this,350);
++            else stopSelf();
++        }
++    };
++
++    @Override public int onStartCommand(Intent intent,int flags,int startId){
++        if(intent!=null&&STOP.equals(intent.getAction())){
++            // Ignore an old notification rather than stopping a newer request.
++            if(attached!=null&&intent.getLongExtra("lease",-1)==attached.id){
++                revoke();stopSelf();
++            }
++            return START_NOT_STICKY;
++        }
++        Lease lease=current;
++        if(lease==null||intent==null||lease.id!=intent.getLongExtra("lease",-1)){
++            if(current==null)stopSelf();
++            return START_NOT_STICKY;
++        }
++        attached=lease;
++        try{
++            PendingIntent off=PendingIntent.getService(this,(int)lease.id,
++                    new Intent(this,GuardianAudioForegroundService.class).setAction(STOP).putExtra("lease",lease.id),
++                    PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
++            Notification notice=new Notification.Builder(this,CHANNEL)
++                .setSmallIcon(android.R.drawable.ic_media_play)
++                .setContentTitle("Android Guardian · Áudio ativo")
++                .setContentText("Efeito autorizado · toque em Parar para remover.")
++                .setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
++                .addAction(new Notification.Action.Builder(null,"Parar",off).build()).build();
++            if(Build.VERSION.SDK_INT>=34)startForeground(ID,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
++            else startForeground(ID,notice);
++            lease.visible=true;
++            main.removeCallbacks(pulse);
++            main.post(pulse);
++        }catch(RuntimeException failure){revoke();stopSelf();}
++        return START_NOT_STICKY;
++    }
++
++    @Override public void onDestroy(){revoke();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
++    @Override public IBinder onBind(Intent intent){return null;}
++}
+diff -ruN original/app/src/screenTest/java/org/androidguardian/app/GuardianAudioForegroundTest.java updated/app/src/screenTest/java/org/androidguardian/app/GuardianAudioForegroundTest.java
+--- original/app/src/screenTest/java/org/androidguardian/app/GuardianAudioForegroundTest.java	1969-12-31 21:00:00.000000000 -0300
++++ updated/app/src/screenTest/java/org/androidguardian/app/GuardianAudioForegroundTest.java	2026-12-22 11:09:08.140438857 -0300
+@@ -0,0 +1,58 @@
++package org.androidguardian.app;
++
++import android.app.Application;
++import android.app.NotificationManager;
++import android.content.Intent;
++import android.os.Looper;
++import java.time.Duration;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.RuntimeEnvironment;
++import org.robolectric.android.controller.ServiceController;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++import static org.junit.Assert.*;
++import static org.robolectric.Shadows.shadowOf;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=36)
++@LooperMode(LooperMode.Mode.PAUSED)
++public class GuardianAudioForegroundTest {
++    @Test public void visibleLeaseValidatesAndStopRevokesExactlyOnce(){
++        Application app=RuntimeEnvironment.getApplication();
++        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
++        shadowOf(app.getSystemService(NotificationManager.class)).setNotificationsEnabled(true);
++        AtomicInteger stopped=new AtomicInteger(), checks=new AtomicInteger();
++        GuardianAudioForegroundService.Lease lease=GuardianAudioForegroundService.acquire(app,stopped::incrementAndGet,checks::incrementAndGet);
++        assertNotNull(lease);
++        assertFalse(GuardianAudioForegroundService.owns(lease));
++        ServiceController<GuardianAudioForegroundService> c=Robolectric.buildService(GuardianAudioForegroundService.class);
++        try{
++            GuardianAudioForegroundService service=c.create().get();
++            Intent start=new Intent(app,GuardianAudioForegroundService.class).putExtra("lease",lease.id);
++            assertEquals(android.app.Service.START_NOT_STICKY,service.onStartCommand(start,0,1));
++            assertTrue(GuardianAudioForegroundService.owns(lease));
++            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
++            assertTrue(checks.get()>0);
++            Intent stop=new Intent(app,GuardianAudioForegroundService.class).setAction("org.androidguardian.app.STOP_AUDIO_EFFECT");
++            service.onStartCommand(stop.putExtra("lease",lease.id-1),0,2);
++            assertTrue(GuardianAudioForegroundService.owns(lease));
++            assertEquals(0,stopped.get());
++            service.onStartCommand(stop.putExtra("lease",lease.id),0,3);
++            assertFalse(GuardianAudioForegroundService.owns(lease));
++            assertEquals(1,stopped.get());
++            int before=checks.get();
++            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(800));
++            assertEquals(before,checks.get());
++        }finally{c.destroy();GuardianAudioForegroundService.release(app,lease);}
++        assertEquals(1,stopped.get());
++    }
++    @Test public void noBackgroundLeaseWithoutVisibleNotification(){
++        Application app=RuntimeEnvironment.getApplication();
++        shadowOf(app.getSystemService(NotificationManager.class)).setNotificationsEnabled(false);
++        assertNull(GuardianAudioForegroundService.acquire(app,()->fail("unexpected callback"),()->fail("unexpected callback")));
++    }
++}
