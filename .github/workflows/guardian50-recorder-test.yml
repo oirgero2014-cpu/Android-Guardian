@@ -1,4 +1,4 @@
-name: Guardian 0.22.51 - atualização original DSP
+name: Guardian 0.22.51 - assinatura permanente e DSP
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -57,14 +57,12 @@ jobs:
       - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --no-daemon
-      - name: Verify package and sign only with recovered original key
+      - name: Verify package and sign with the authorized permanent key
         id: verify
         shell: bash
         env:
-          GUARDIAN_KEYSTORE_B64: ${{ secrets.GUARDIAN_KEYSTORE_B64 }}
-          GUARDIAN_STOREPASS: ${{ secrets.GUARDIAN_STOREPASS }}
-          GUARDIAN_KEYPASS: ${{ secrets.GUARDIAN_KEYPASS }}
-          GUARDIAN_KEY_ALIAS: ${{ secrets.GUARDIAN_KEY_ALIAS }}
+          GUARDIAN_KEYSTORE_B64: ${{ secrets.GUARDIAN_PERMANENT_KEYSTORE_B64 }}
+          GUARDIAN_SIGNING_PASSWORD: ${{ secrets.GUARDIAN_PERMANENT_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p verification
@@ -75,31 +73,33 @@ jobs:
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
           grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='123' versionName='0.22.51'" verification/package.txt
           grep -Fx "application-label:'Guardian Teste 0.22.51'" verification/package.txt
-          if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_STOREPASS" ] || [ -z "$GUARDIAN_KEYPASS" ]; then
-            echo 'Build validado sem assinatura; chave original ainda indisponível. Nenhum APK publicável.' | tee verification/signing-status.txt >> "$GITHUB_STEP_SUMMARY"
-            echo 'signed=false' >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
+            echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
+            exit 1
           fi
           umask 077
-          key=$(mktemp)
+          key=$(mktemp --suffix=.p12)
           aligned=$(mktemp)
           signed=$(mktemp)
           trap 'rm -f "$key" "$aligned" "$signed"' EXIT
           printf '%s' "$GUARDIAN_KEYSTORE_B64" | base64 -d > "$key"
           "$tools/zipalign" -f -p 4 "$apk" "$aligned"
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "${GUARDIAN_KEY_ALIAS:-androiddebugkey}" --ks-pass env:GUARDIAN_STOREPASS --key-pass env:GUARDIAN_KEYPASS --out "$signed" "$aligned"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias guardian --ks-pass env:GUARDIAN_SIGNING_PASSWORD --key-pass env:GUARDIAN_SIGNING_PASSWORD --out "$signed" "$aligned"
           "$tools/apksigner" verify --verbose --print-certs "$signed" > verification/certificate.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 7ce55e1eccbd415b827cef78e647192dd0cb1eeb4aa5714e651dbf643038a88e' verification/certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
+          "$tools/aapt2" dump badging "$signed" > verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='123' versionName='0.22.51'" verification/package.txt
           mkdir -p release
           cp "$signed" release/Guardian-0.22.51-Volume-Booster.apk
           cp verification/package.txt verification/certificate.txt release/
+          echo "Mesmo pacote, novo certificado permanente. Não instala por cima de APK assinado com a chave antiga. Avalie o backup e a migração antes de desinstalar." > release/LEIA-ANTES-DE-INSTALAR.txt
           (cd release && sha256sum *.apk > SHA256SUMS)
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.51-original-signed-apk
+          name: guardian-0.22.51-permanent-signed-apk
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
