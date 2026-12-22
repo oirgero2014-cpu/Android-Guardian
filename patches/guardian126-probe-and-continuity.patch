@@ -1,0 +1,57 @@
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -123,8 +123,13 @@
+             SystemClock.sleep(500);
+             require(app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                 ==android.content.pm.PackageManager.PERMISSION_DENIED, "Guardian must not use the microphone");
+-            require(onUi(()->control(screen.getWindow().getDecorView(),"Play.")!=null
+-                    &&control(screen.getWindow().getDecorView(),"Pause.")!=null), "expected Play and Pause controls");
++            require(onUi(()->{
++                View root=screen.getWindow().getDecorView();
++                View play=control(root,"Play.");
++                View stop=control(root,"Desligar. Encerrar a gravação atual");
++                return play!=null&&play.isEnabled()&&stop!=null&&!stop.isEnabled()
++                        &&control(root,"Pause.")==null;
++            }), "expected Play and Desligar controls; stop disabled without recording");
+             int normal=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+             short[] pcm = new short[48000];
+             for (int i=0; i<pcm.length; i++) pcm[i]=(short)(16*Math.sin(2*Math.PI*440*i/48000.0));
+@@ -178,14 +183,15 @@
+                     authorize(screen);requested=1;stage++;updated=now;
+                     onUi(()->{previous.callback.accept(new int[0]);return null;});
+                 }else if(stage==6&&t>=44000){
+-                    setSlider(screen,8);requested=8;stage++;updated=now;
++                    setSlider(screen,100);requested=100;stage++;updated=now;
+                 }
+                 require(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING,"player paused");
+                 int head=track.getPlaybackHeadPosition();
+                 if(head!=lastHead){lastHead=head;lastMove=now;changes++;}
+                 require(now-lastMove<2000,"stalled media cursor");
+                 require(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==normal,"normal volume changed");
+-                if(now-updated>1200||stage==0){
++                // The 100% increase must respect the existing gradual ramp (2% / 100 ms).
++                if(now-updated>(requested==100?7000:1200)||stage==0){
+                     final int expected=requested;
+                     int confirmed=onUi(()->{
+                         AutoCarExtraGainTrial engine=screen.extraGain;
+@@ -204,6 +210,9 @@
+                     report.putLong("duration_ms",t);
+                     report.putInt("head_changes",changes);
+                     report.putInt("peak_millibels",peak);
++                    int negotiatedCeiling=onUi(()->screen.extraGain.ceiling());
++                    require(peak==negotiatedCeiling,"maximum requested gain was not confirmed");
++                    report.putInt("negotiated_ceiling_millibels",negotiatedCeiling);
+                     report.putString("mode","native-only");
+                     break;
+                 }
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -408,7 +408,7 @@
+                 else extraPercent.setText(progress+"%");
+             }
+         });
+-        text(box,"Aumente aos poucos e compare com 0% no mesmo trecho da música. O percentual indica o reforço solicitado. O ganho em dB mostra o ajuste aceito pelo Android. O Booster desliga ao sair desta tela.",12,false);
++        text(box,"Aumente aos poucos e compare com 0% no mesmo trecho da música. O percentual indica o reforço solicitado. O ganho em dB mostra o ajuste aceito pelo Android. Com a notificação de áudio visível, o Booster pode continuar fora deste painel. Use Parar na notificação para desativar.",12,false);
+         refreshExtraEligibility();
+     }
+ 
