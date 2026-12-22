@@ -1,0 +1,172 @@
+--- a/app/src/main/java/org/androidguardian/app/MainActivity.java
++++ b/app/src/main/java/org/androidguardian/app/MainActivity.java
+@@ -569,7 +569,17 @@
+    if(page==GuardianNavigation.Screen.PROTECTION){renderProtection(l);return;}
+    if(page==GuardianNavigation.Screen.HOME){renderHome(l);scroll.post(()->scroll.scrollTo(0,previous));return;}
+    if(!glassTheme&&!lightUi&&!violetUi)scroll.setBackgroundColor(blackUi?DARK:0xff0c151f);
+-   label(l,"Guardian Watch",23,FG,true,Gravity.START);
++   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
++   LinearLayout watchHeader=new LinearLayout(this);
++   watchHeader.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
++   watchHeader.setGravity(Gravity.CENTER_VERTICAL);
++   l.addView(watchHeader,new LinearLayout.LayoutParams(-1,-2));
++   TextView heading=label(watchHeader,"Guardian Watch",23,FG,true,Gravity.START);
++   if(!narrow)heading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
++   watchTitle=label(watchHeader,"",13,FG,true,Gravity.CENTER);
++   watchTitle.setPadding(dp(10),dp(7),dp(10),dp(7));
++   watchTitle.setBackground(panel((GREEN&0xffffff)|0x22000000,(GREEN&0xffffff)|0x12000000,(GREEN&0xffffff)|0x55000000,20));
++   watchTitle.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+    LinearLayout hero=glass(l);
+    int cyan=glassTheme?NxWatchStyle.cyan(nxTheme):lightUi?0xff006a81:violetUi?0xff93cfff:0xff62e3f4;
+    GradientDrawable rim=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{GREEN,cyan});
+@@ -597,14 +607,15 @@
+    if(configured!=null)all.addAll(configured);
+    Set<String> watched=PermissionSelection.read(this);
+    all.addAll(api);all.addAll(installed.keySet());all.addAll(watched);
+-   boolean narrow=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.25f;
+-   LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER);top.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+-   hero.addView(top,new LinearLayout.LayoutParams(-1,-2));
+    radar=new WatchRadar(this,GREEN,cyan,SUB,nxTheme);
+-   top.addView(radar,narrow?new LinearLayout.LayoutParams(dp(152),dp(152)):new LinearLayout.LayoutParams(0,dp(156),.46f));
+-   LinearLayout stats=new LinearLayout(this);stats.setOrientation(LinearLayout.VERTICAL);stats.setPadding(dp(6),0,0,0);
+-   top.addView(stats,narrow?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,.54f));
+-   watchTitle=label(stats,"",17,FG,true,Gravity.START);
++   int radarDp=Math.min(270,Math.max(180,getResources().getConfiguration().screenWidthDp-76));
++   LinearLayout.LayoutParams radarParams=new LinearLayout.LayoutParams(-1,dp(radarDp));
++   radarParams.gravity=Gravity.CENTER_HORIZONTAL;
++   hero.addView(radar,radarParams);
++   LinearLayout stats=new LinearLayout(this);
++   stats.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
++   stats.setGravity(Gravity.CENTER);
++   hero.addView(stats,new LinearLayout.LayoutParams(-1,-2));
+    watchMetric(stats,"Habilitados",configured==null?"—":String.valueOf(configured.size()),GREEN);
+    watchMetric(stats,"Reportados pela API",apiKnown?String.valueOf(api.size()):"—",cyan);
+    watchMetric(stats,"Vigiados",String.valueOf(watched.size()),SUB);
+@@ -615,9 +626,10 @@
+    watchStatus=label(words,"",13,SUB,false,Gravity.START);
+    watchSwitch=new Switch(this);watchSwitch.setMinHeight(dp(48));watchSwitch.setContentDescription("Monitoramento em segundo plano");
+    watchSwitch.setOnClickListener(v->{watchSwitch.setChecked(GuardianMonitorService.active);toggleMonitor();});strip.addView(watchSwitch);
+-   monitorButton=action(l,"Iniciar monitoramento",true,this::toggleMonitor);
++   monitorButton=action(hero,"Iniciar monitoramento",true,this::toggleMonitor);
+    monitorButton.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000),panel(GREEN,cyan,0,15),null));
+    monitorButton.setTextColor(lightUi?Color.WHITE:0xff092126);
++   label(l,"Acesso rápido",20,FG,true,Gravity.START);
+    LinearLayout first=watchTileRow(l,narrow);
+    Button diagnostic=watchTile(first,"Diagnóstico Shizuku",ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Autorizado":"Verificar conexão",GuardianGlyph.Kind.TERMINAL,this::requestDiagnostic,narrow);
+    diagnostic.setEnabled(!pending && ShizukuUsage.enabled(this));
+@@ -731,9 +743,15 @@
+    scroll.post(()->{if(!destroyed&&page==GuardianNavigation.Screen.WATCH)scroll.scrollTo(0,jump?serviceHeading.getTop():previous);});
+  }
+  private void watchMetric(LinearLayout row,String title,String value,int color){
+-   TextView chip=label(row,"●  "+title+": "+value,12,color,false,Gravity.START);
+-   chip.setPadding(dp(6),dp(5),dp(6),dp(5));chip.setBackground(panel((color&0xffffff)|0x1d000000,(color&0xffffff)|0x10000000,(color&0xffffff)|0x55000000,8));
+-   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=dp(5);chip.setLayoutParams(p);
++   LinearLayout metric=new LinearLayout(this);
++   metric.setOrientation(LinearLayout.VERTICAL);
++   metric.setGravity(Gravity.CENTER);
++   metric.setPadding(dp(4),dp(5),dp(4),dp(5));
++   boolean vertical=row.getOrientation()==LinearLayout.VERTICAL;
++   LinearLayout.LayoutParams p=vertical?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
++   row.addView(metric,p);
++   label(metric,value,24,color,true,Gravity.CENTER);
++   label(metric,title,12,SUB,false,Gravity.CENTER);
+  }
+  private LinearLayout watchTileRow(LinearLayout parent,boolean narrow){
+    LinearLayout row=new LinearLayout(this);row.setOrientation(narrow?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+--- a/app/src/main/java/org/androidguardian/app/WatchRadar.java
++++ b/app/src/main/java/org/androidguardian/app/WatchRadar.java
+@@ -9,13 +9,11 @@
+ final class WatchRadar extends View {
+     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+     private final int mint,cyan,muted,theme;
+-    private final GuardianGlyph shield;
+     private boolean running;
+     private final ValueAnimator sweep=ValueAnimator.ofFloat(0,360);
+     private float angle;
+     WatchRadar(Context ctx,int mint,int cyan,int muted,int theme){
+         super(ctx);this.mint=mint;this.cyan=cyan;this.muted=muted;this.theme=theme;
+-        shield=new GuardianGlyph(GuardianGlyph.Kind.SHIELD,mint);shield.setBounds(69,36,91,58);
+         sweep.setDuration(5200);sweep.setRepeatCount(ValueAnimator.INFINITE);
+         sweep.setInterpolator(new android.view.animation.LinearInterpolator());
+         sweep.addUpdateListener(v->{angle=(Float)v.getAnimatedValue();invalidate();});
+@@ -30,28 +28,62 @@
+     }
+     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);sync();}
+     @Override protected void onDetachedFromWindow(){sweep.cancel();super.onDetachedFromWindow();}
++    private void drawShield(Canvas c){
++        // The shield is fixed at the center; only the surrounding radar rotates.
++        Path shield=new Path();
++        shield.moveTo(80,39);shield.cubicTo(92,47,104,49,115,51);
++        shield.lineTo(113,79);shield.cubicTo(111,98,98,112,80,122);
++        shield.cubicTo(62,112,49,98,47,79);shield.lineTo(45,51);
++        shield.cubicTo(56,49,68,47,80,39);shield.close();
++        pen.setStyle(Paint.Style.STROKE);pen.setStrokeJoin(Paint.Join.ROUND);
++        pen.setColor(mint);pen.setStrokeWidth(6);pen.setAlpha(45);c.drawPath(shield,pen);
++        pen.setAlpha(255);pen.setStrokeWidth(2);
++        pen.setShader(new LinearGradient(46,39,114,122,new int[]{0xffa5f9cc,mint,0xff0a5b49},null,Shader.TileMode.CLAMP));
++        c.drawPath(shield,pen);pen.setShader(null);
++        pen.setStyle(Paint.Style.FILL);
++        pen.setShader(new LinearGradient(50,44,111,120,new int[]{0xff376f63,0xff0d3c35,0xff041b20},null,Shader.TileMode.CLAMP));
++        c.drawPath(shield,pen);pen.setShader(null);
++        pen.setStyle(Paint.Style.STROKE);pen.setColor(mint);pen.setStrokeWidth(1.6f);c.drawPath(shield,pen);
++        c.save();c.clipPath(shield);
++        Path glint=new Path();glint.moveTo(43,43);glint.lineTo(116,43);glint.lineTo(51,103);glint.close();
++        pen.setStyle(Paint.Style.FILL);pen.setColor(Color.WHITE);pen.setAlpha(21);c.drawPath(glint,pen);
++        c.restore();
++        pen.setAlpha(255);pen.setStyle(Paint.Style.FILL);pen.setTextAlign(Paint.Align.CENTER);
++        pen.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));pen.setTextSize(43);pen.setColor(running?0xffadffce:0xffb9cbc5);
++        c.drawText("A",80,94,pen);
++        pen.setTypeface(Typeface.DEFAULT);
++    }
+     @Override protected void onDraw(Canvas c){
++        super.onDraw(c);
+         float scale=Math.min(getWidth(),getHeight())/160f;
++        if(scale<=0)return;
+         c.save();c.translate(getWidth()/2f,getHeight()/2f);c.scale(scale,scale);c.translate(-80,-80);
+-        pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(1);pen.setColor(cyan);pen.setAlpha(64);
+-        for(int r=24;r<=72;r+=16)c.drawCircle(80,80,r,pen);
+-        for(int i=0;i<72;i++){c.drawLine(80,17,80,i%9==0?30:20,pen);c.rotate(5,80,80);}
+-        pen.setStrokeWidth(2);pen.setColor(mint);c.drawCircle(80,80,65,pen);
+-        if(theme>=0){
+-            pen.setStrokeWidth(theme==1?8:3);pen.setShader(new SweepGradient(80,80,new int[]{mint,cyan,theme==1?0xffe8f3ff:mint,cyan,mint},null));
+-            c.drawCircle(80,80,76,pen);pen.setShader(null);
+-            pen.setColor(cyan);pen.setStrokeWidth(1);c.drawCircle(80,80,70,pen);
++        pen.setAlpha(255);pen.setStyle(Paint.Style.FILL);
++        pen.setShader(new RadialGradient(80,80,76,new int[]{0xff174c3c,0xff07272b,0xff06191f},null,Shader.TileMode.CLAMP));
++        c.drawCircle(80,80,74,pen);pen.setShader(null);
++        pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(.65f);pen.setColor(cyan);pen.setAlpha(60);
++        for(int r=20;r<=60;r+=13)c.drawCircle(80,80,r,pen);
++        c.save();
++        for(int i=0;i<8;i++){c.drawLine(80,15,80,145,pen);c.rotate(22.5f,80,80);}
++        c.restore();
++        pen.setAlpha(255);pen.setStrokeWidth(1);pen.setColor(cyan);c.drawCircle(80,80,66,pen);
++        pen.setColor(mint);pen.setStrokeWidth(.75f);
++        for(int i=0;i<72;i++){c.drawLine(80,13,80,i%9==0?20:16,pen);c.rotate(5,80,80);}
++        pen.setStrokeWidth(2.6f);pen.setShader(new SweepGradient(80,80,new int[]{mint,cyan,0xff164a42,mint,cyan,mint},null));
++        c.drawCircle(80,80,76,pen);pen.setShader(null);
++        pen.setColor(cyan);pen.setStrokeWidth(.75f);c.drawCircle(80,80,72,pen);
++        if(running){
++            c.save();c.rotate(angle,80,80);
++            pen.setStyle(Paint.Style.FILL);pen.setColor(mint);pen.setAlpha(40);
++            c.drawArc(15,15,145,145,-90,52,true,pen);
++            pen.setAlpha(255);pen.setStrokeWidth(1.2f);c.drawLine(80,80,131,40,pen);
++            pen.setShader(new RadialGradient(131,40,5,new int[]{Color.WHITE,mint,mint&0x00ffffff},null,Shader.TileMode.CLAMP));
++            c.drawCircle(131,40,5,pen);pen.setShader(null);
++            pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(2.4f);pen.setColor(mint);
++            c.drawArc(5,5,155,155,-92,30,false,pen);c.drawArc(5,5,155,155,88,38,false,pen);
++            c.restore();
+         }
+-        c.save();c.rotate(angle,80,80);
+-        for(int i=0;i<4;i++){
+-            pen.setColor(i%2==0?cyan:mint);pen.setStrokeWidth(4);
+-            c.drawArc(7,7,153,153,5,54,false,pen);c.rotate(90,80,80);
+-        }
+-        if(running){pen.setStyle(Paint.Style.FILL);pen.setColor(mint);pen.setAlpha(34);c.drawArc(16,16,144,144,-90,46,true,pen);
+-            pen.setColor(mint);pen.setStrokeWidth(1.6f);c.drawLine(80,80,125,35,pen);}
+-        c.restore();shield.draw(c);pen.setStyle(Paint.Style.FILL);pen.setTextAlign(Paint.Align.CENTER);
+-        pen.setColor(muted);pen.setTextSize(10);pen.setFakeBoldText(false);c.drawText("STATUS",80,78,pen);
+-        pen.setColor(running?mint:muted);pen.setTextSize(11);pen.setFakeBoldText(true);c.drawText(running?"MONITORANDO":"PARADO",80,94,pen);
++        drawShield(c);
+         c.restore();
+     }
+ }
