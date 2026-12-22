@@ -1,7 +1,7 @@
-name: Guardian 0.22.53 - Watch Esmeralda signed update
+name: Guardian 0.22.54 - Audio continuity validation
 on:
   push:
-    branches: [feature/guardian124-watch-esmeralda]
+    branches: [feature/guardian125-audio-continuity]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -54,7 +54,9 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp-ui.patch
           echo 'a719faccd93d69a45bc2e5518f0ffaafdffde2d083998a22bd7897b497cdfdcd  patches/guardian124-watch-esmeralda.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian124-watch-esmeralda.patch
-      - name: Advance only the version metadata to Build 125
+          echo '64e1fd47484923e33f4f7effe3b964286cbc9e90d1bfed6b4fbf72d7e31b7e63  patches/guardian125-audio-continuity.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian125-audio-continuity.patch
+      - name: Advance only the version metadata to Build 126
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -66,58 +68,32 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 125; versionName '0.22.53'"))
+          p.write_text(s.replace(old, "versionCode 126; versionName '0.22.54'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --no-daemon
-      - name: Verify package and sign with the authorized permanent key
-        id: verify
-        shell: bash
-        env:
-          GUARDIAN_KEYSTORE_B64: ${{ secrets.GUARDIAN_PERMANENT_KEYSTORE_B64 }}
-          GUARDIAN_SIGNING_PASSWORD: ${{ secrets.GUARDIAN_PERMANENT_PASSWORD }}
+        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.GuardianAudioForegroundTest' --no-daemon
+      - name: Compile instrumentation probe
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Enable emulator acceleration
         run: |
-          set +x
-          set -euo pipefail
-          mkdir -p verification
-          mapfile -t apks < <(find Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk')
-          test "${#apks[@]}" = 1
-          apk="${apks[0]}"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='125' versionName='0.22.53'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.53'" verification/package.txt
-          if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
-            echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
-            exit 1
-          fi
-          umask 077
-          key=$(mktemp --suffix=.p12)
-          aligned=$(mktemp)
-          signed=$(mktemp)
-          trap 'rm -f "$key" "$aligned" "$signed"' EXIT
-          printf '%s' "$GUARDIAN_KEYSTORE_B64" | base64 -d > "$key"
-          "$tools/zipalign" -f -p 4 "$apk" "$aligned"
-          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias guardian --ks-pass env:GUARDIAN_SIGNING_PASSWORD --key-pass env:GUARDIAN_SIGNING_PASSWORD --out "$signed" "$aligned"
-          "$tools/apksigner" verify --verbose --print-certs "$signed" > verification/certificate.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
-          "$tools/zipalign" -c -v 4 "$signed"
-          "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='125' versionName='0.22.53'" verification/package.txt
-          mkdir -p release
-          cp "$signed" release/Guardian-0.22.53-Watch-Esmeralda.apk
-          cp verification/package.txt verification/certificate.txt release/
-          echo "Mesmo pacote e certificado permanente do APK de referência 0.22.52 Build 124. Tente atualizar sem desinstalar. Se o Android recusar a atualização, não remova o aplicativo existente." > release/LEIA-ANTES-DE-INSTALAR.txt
-          (cd release && sha256sum *.apk > SHA256SUMS)
-          echo 'signed=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: steps.verify.outputs.signed == 'true'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify audio session continuity in a disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: guardian-0.22.53-watch-esmeralda-signed
-          path: release/
-          if-no-files-found: error
-          retention-days: 7
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -r org.androidguardian.app.test50recorder.test/org.androidguardian.app.RecorderBoosterProbe | tee audio-probe.txt
+            grep -F 'PASS_RECORDER_AND_BOOSTER' audio-probe.txt
+            grep -F 'PASS_LEAVE_PANEL_AND_RELEASE' audio-probe.txt
