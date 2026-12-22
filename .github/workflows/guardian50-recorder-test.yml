@@ -1,4 +1,4 @@
-name: Guardian 0.22.51 - assinatura permanente e DSP
+name: Guardian 0.22.52 - assinatura permanente e DSP
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -49,8 +49,8 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-fix.patch
           echo 'a5cd201ceda3f4a2f3d8e8cc65c353907f29fe11919bdc6bd521003d2df8117a  patches/guardian50-focus.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-focus.patch
-          echo 'a4871b440d63a44b416a23373d159871c3988f08d58660e2be773946e4640f6c  patches/guardian50-audio-dsp.patch' | sha256sum -c -
-          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp.patch
+          echo 'a21ce6b04b1fa9ea80ad457f3b1740265e39846e9be71846849d26e52bffeabf  patches/guardian50-audio-dsp-ui.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp-ui.patch
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
@@ -71,8 +71,8 @@ jobs:
           apk="${apks[0]}"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='123' versionName='0.22.51'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.51'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='124' versionName='0.22.52'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.52'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -89,25 +89,26 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='123' versionName='0.22.51'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='124' versionName='0.22.52'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.51-Volume-Booster.apk
+          cp "$signed" release/Guardian-0.22.52-Volume-Booster.apk
           cp verification/package.txt verification/certificate.txt release/
-          echo "Mesmo pacote, novo certificado permanente. Não instala por cima de APK assinado com a chave antiga. Avalie o backup e a migração antes de desinstalar." > release/LEIA-ANTES-DE-INSTALAR.txt
+          echo "Mesmo pacote e certificado permanente da versão 0.22.51. Atualiza diretamente sobre a 0.22.51 já instalada; não desinstale. Para versões anteriores com outra chave, avalie migração e backup." > release/LEIA-ANTES-DE-INSTALAR.txt
           (cd release && sha256sum *.apk > SHA256SUMS)
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.51-permanent-signed-apk
+          name: guardian-0.22.52-permanent-signed-apk
           path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.51-dsp-validation
+          name: guardian-0.22.52-dsp-validation
           path: |
             verification/
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
+            Guardian48-Fonte-116-r11-revisada/app/build/guardian-screens/
           if-no-files-found: ignore
