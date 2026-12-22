@@ -1,0 +1,321 @@
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -31,10 +31,10 @@
+     private String mutedRoute="";
+     private int mutedRestore=-1;
+     private ScrollView autoCarScroll;
+-    private TextView volumeLabel, normalPercent, extraPercent;
++    private TextView extraPercent;
+     private TextView boosterProtection;
+     private BoosterInstrument extraDial;
+-    private LinearLayout boosterShell,boosterControls,boosterNormalPanel,boosterExtraPanel,boosterProtectionPanel;
++    private LinearLayout boosterShell,boosterControls,boosterExtraPanel,boosterProtectionPanel;
+     private TextView boosterProtectionTitle;
+     private Button boosterPicker;
+     private int boosterTheme;
+@@ -45,17 +45,16 @@
+         value.setMinWidth(dp(45));row.addView(value,-2,dp(34));
+         return value;
+     }
+-    private ExtraGainSeekBar volumeSlider;
+-    private int internalVolume=100;
++    // Unity baseline: leave ordinary volume to the phone or receiver.
++    private static final int SESSION_BASE_VOLUME=GuardianAudioMix.MAX_VOLUME;
+     @Override protected boolean usesSessionMixer(){return true;}
+     @Override protected boolean hasSessionMixer(){return extraGain.supportsMix();}
+     @Override protected boolean applySessionMix(int[] levels){
+         if(!extraGain.supportsMix())return false;
+-        try{extraGain.configureMix(getSystemService(AudioManager.class),internalVolume,levels);return true;}
++        try{extraGain.configureMix(getSystemService(AudioManager.class),SESSION_BASE_VOLUME,levels);return true;}
+         catch(RuntimeException unavailable){stopExtraGain("O Android recusou o ajuste DSP da sessão.");return false;}
+     }
+-    private Button volumeDown,volumeUp;
+-    private boolean draggingVolume,draggingExtra;
++    private boolean draggingExtra;
+     private android.app.AlertDialog boostConfirmation;
+     private static final int REQUEST_BOOSTER_ACCESS=184, REQUEST_UNIVERSAL_BLUETOOTH=185;
+     final AutoCarExtraGainTrial extraGain=new AutoCarExtraGainTrial(this::gainAllowed);
+@@ -85,10 +84,10 @@
+                 :"Shizuku não autorizado. O ganho com gravador permanece em 0%.");
+         });
+     };
+-    private long lastVolumeAt;
++    private long lastMixerUiAt;
+     private final Runnable refresh=new Runnable(){
+         public void run(){
+-            if(android.os.SystemClock.elapsedRealtime()-lastVolumeAt>=2000L&&!draggingVolume)refreshVolume();
++            if(android.os.SystemClock.elapsedRealtime()-lastMixerUiAt>=2000L)refreshMixerControls();
+             checkExtraGain();
+             refreshExtraEligibility();
+             refreshUniversalBluetooth();
+@@ -219,7 +218,7 @@
+                 else{universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
+             }else if(delta!=0)before.step(delta);
+             else before.set(progress);
+-            checkExtraGain();refreshVolume();refreshUniversalBluetooth();
++            checkExtraGain();refreshMixerControls();refreshUniversalBluetooth();
+             universalBluetooth.showFeedback("Comando enviado à saída Bluetooth. Verifique se o equipamento respondeu.");
+         }catch(RuntimeException unavailable){
+             refreshUniversalBluetooth();universalBluetooth.showFeedback("A saída mudou ou não aceitou o comando.");
+@@ -299,7 +298,6 @@
+         android.content.SharedPreferences prefs=getSharedPreferences("guardian_ui",MODE_PRIVATE);
+         boosterTheme=BoosterPanelStyle.resolve(prefs.getInt(BoosterPanelStyle.KEY,-1),
+             prefs.getInt("appearance",GuardianPanel.FIRST));
+-        int accent=boosterAccent();
+         LinearLayout box=new LinearLayout(this);boosterShell=box;box.setOrientation(LinearLayout.VERTICAL);
+         box.setPadding(dp(7),dp(9),dp(7),dp(10));
+         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);parent.addView(box,p);
+@@ -310,8 +308,7 @@
+         boosterPicker.setOnClickListener(v->showBoosterAppearances());
+         LinearLayout.LayoutParams pickerParams=new LinearLayout.LayoutParams(-2,-2);
+         pickerParams.gravity=Gravity.CENTER_HORIZONTAL;box.addView(boosterPicker,pickerParams);
+-        // One large, centered gain instrument; the independent session volume
+-        // remains available in its own panel outside the Booster surface.
++        // Only the centered gain instrument; ordinary volume stays on the device.
+         extraDial=new BoosterInstrument(this,boosterTheme,true);
+         LinearLayout.LayoutParams dialParams=new LinearLayout.LayoutParams(-1,-2);
+         dialParams.topMargin=dp(10);dialParams.bottomMargin=dp(9);
+@@ -319,39 +316,9 @@
+         boosterControls=new LinearLayout(this);boosterControls.setOrientation(LinearLayout.VERTICAL);
+         boosterControls.setPadding(0,0,0,0);
+         box.addView(boosterControls,-1,-2);
+-        LinearLayout normal=new LinearLayout(this);boosterNormalPanel=normal;normal.setOrientation(LinearLayout.VERTICAL);
+-        normal.setPadding(dp(12),dp(9),dp(12),dp(9));
+-        LinearLayout.LayoutParams normalParams=new LinearLayout.LayoutParams(-1,-2);
+-        normalParams.topMargin=dp(10);
+-        parent.addView(normal,parent.indexOfChild(box),normalParams);
+-        LinearLayout normalTitle=new LinearLayout(this);normalTitle.setGravity(Gravity.CENTER_VERTICAL);
+-        normal.addView(normalTitle,-1,-2);
+-        boosterRowTitle(normalTitle,"Volume interno");
+-        normalPercent=volumePercent(normalTitle);normalPercent.setTextColor(accent);
+-        volumeLabel=text(normal,"Consultando volume…",13,false);
+-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);normal.addView(row,new LinearLayout.LayoutParams(-1,-2));
+-        volumeDown=volumeButton(row,"−","Diminuir volume interno",accent,()->stepVolume(-1));
+-        volumeSlider=new ExtraGainSeekBar(this);volumeSlider.setContentDescription("Volume interno da sessão de música do Guardian, de zero a cem por cento");boosterSlider(volumeSlider);
+-        row.addView(volumeSlider,new LinearLayout.LayoutParams(0,dp(48),1));
+-        volumeUp=volumeButton(row,"+","Aumentar volume interno",accent,()->stepVolume(1));
+-        volumeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+-            public void onStartTrackingTouch(SeekBar bar){draggingVolume=true;}
+-            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
+-                if(!fromUser)return;
+-                int chosen=AutoCarVolumePolicy.percent(progress,bar.getMax());
+-                normalPercent.setText(chosen+"%");
+-                if(!draggingVolume)setMediaVolume(progress,false);
+-                else {
+-                    volumeLabel.setText("Ajuste escolhido: "+chosen+"%");
+-                }
+-            }
+-            public void onStopTrackingTouch(SeekBar bar){draggingVolume=false;setMediaVolume(bar.getProgress(),false);}
+-        });
+-        rangeLabels(normal);
+-        text(normal,"Controle DSP da sessão de música. Não altera os níveis do telefone ou do carro.",12,false);
+         addExtraGain(boosterControls);
+         applyBoosterAppearance();
+-        refreshVolume();
++        refreshMixerControls();
+     }
+     private void addExtraGain(LinearLayout box){
+         LinearLayout section=new LinearLayout(this);boosterExtraPanel=section;section.setOrientation(LinearLayout.VERTICAL);
+@@ -419,7 +386,7 @@
+         android.app.AlertDialog.Builder builder=new android.app.AlertDialog.Builder(this)
+             .setTitle("Identificar a música com o Shizuku")
+             .setMessage("Com o gravador ligado, o Booster precisa identificar a sessão do player. "
+-                +"Para usar o equalizador, o volume interno e os canais estéreo juntos, recomendamos identificar a sessão real da música. O Shizuku concede acesso avançado ao Guardian; esta consulta é local e não grava áudio. "
++                +"Para usar o equalizador e os canais estéreo juntos, recomendamos identificar a sessão real da música. O Shizuku concede acesso avançado ao Guardian; esta consulta é local e não grava áudio. "
+                 +"Depois de autorizar, toque de novo em Ativar Booster ou em +.")
+             .setNegativeButton("Cancelar",null)
+             .setPositiveButton("Autorizar Shizuku",(d,w)->{
+@@ -457,7 +424,7 @@
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Se estiver pausada, toque em Tocar aqui em até 30 segundos. "
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+-                +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. Volume interno e equalizador DSP requerem uma sessão compatível. Zerar remove o ganho.\n\n"
++                +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                 +"Sem o gravador, o efeito global pode afetar outros sons. O Android pode recusar o efeito.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+@@ -509,21 +476,20 @@
+                 0xff0b1720,NxGlass.blend(0xff10212b,GuardianPanel.base(boosterTheme),.46f)});
+         backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),0xff2f4852);
+         boosterShell.setBackground(boosterTheme==0?BoosterSkin.backdrop(boosterShell):backdrop);
+-        boosterNormalPanel.setBackground(boosterSurface(boosterNormalPanel,false,16));
+         boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
+         boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,16));
+         boosterPicker.setText("Aparência: "+GuardianPanel.NAMES[boosterTheme]+"  ▾");
+         boosterKey(boosterPicker,32);
+         if(boosterTheme==0)boosterPicker.setTypeface(Typeface.DEFAULT);
+         extraDial.setTheme(boosterTheme);
+-        normalPercent.setTextColor(boosterSecondary());extraPercent.setTextColor(boosterSecondary());
++        extraPercent.setTextColor(boosterSecondary());
+         boosterProtectionTitle.setTextColor(boosterTheme==0?WHITE:boosterSecondary());
+         GuardianGlyph shield=new GuardianGlyph(GuardianGlyph.Kind.NX_SHIELD,boosterSecondary());
+         shield.setBounds(0,0,dp(24),dp(24));
+         boosterProtectionTitle.setCompoundDrawablesRelative(shield,null,null,null);
+         boosterProtectionTitle.setCompoundDrawablePadding(dp(8));
+-        boosterSlider(volumeSlider);boosterSlider(extraSlider);
+-        boosterKey(volumeDown,24);boosterKey(volumeUp,24);boosterKey(extraDown,24);boosterKey(extraUp,24);
++        boosterSlider(extraSlider);
++        boosterKey(extraDown,24);boosterKey(extraUp,24);
+         boosterKey(extraToggle,30);
+         extraToggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(boosterSecondary()));
+     }
+@@ -586,7 +552,7 @@
+         extraDial.updateExtra(percent,confirmed,active,activation.pending());
+         boolean limited=active&&extraGain.ceiling()==AutoCarExtraGainPolicy.MAX_GAIN_MB;
+         String protection=!active?(activation.pending()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
+-            :limited?(confirmed>0||GuardianAudioMix.required(internalVolume,sessionCurve())?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
++            :limited?(confirmed>0||GuardianAudioMix.required(SESSION_BASE_VOLUME,sessionCurve())?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
+             :"Modo básico · limitador de picos indisponível";
+         if(!protection.contentEquals(boosterProtection.getText()))boosterProtection.setText(protection);
+     }
+@@ -806,7 +772,7 @@
+             audioLease=GuardianAudioForegroundService.acquire(this,
+                 ()->stopExtraGain("Serviço de áudio encerrado."),
+                 ()->{if(!resumed)checkExtraGain();});
+-            internalVolume=100;refreshVolume();
++            refreshMixerControls();
+             if(requested>0){
+                 extraStatus.setText("Aplicando ganho gradual de "+requested+"%…");
+                 setExtraGainProgress(requested,false);
+@@ -836,7 +802,7 @@
+         gainGeneration++;
+         if(gainSessions!=null){gainSessions.close();gainSessions=null;}
+         extraGain.close();
+-        internalVolume=100;draggingVolume=false;refreshVolume();
++        refreshMixerControls();
+         draggingExtra=false;
+         if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(0);refreshExtraGainControls();}
+         if(extraStatus!=null){extraStatus.setText(message+" · ganho extra 0%");refreshExtraEligibility();}
+@@ -846,34 +812,12 @@
+         button.setAllCaps(false);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);boosterKey(button,24);
+         button.setContentDescription(description);parent.addView(button,new LinearLayout.LayoutParams(dp(48),dp(48)));button.setOnClickListener(v->action.run());return button;
+     }
+-    private void refreshVolume(){refreshVolume(false,-1);}
+-    private void refreshVolume(boolean animate,int previousVolume){
+-        if(volumeSlider==null||draggingVolume)return;
+-        lastVolumeAt=android.os.SystemClock.elapsedRealtime();
+-        boolean available=extraGain.supportsMix();
+-        volumeSlider.setMax(100);
+-        volumeSlider.setProgress(internalVolume,animate&&android.animation.ValueAnimator.areAnimatorsEnabled());
+-        volumeSlider.setEnabled(available);
+-        volumeDown.setEnabled(available&&internalVolume>0);
+-        volumeUp.setEnabled(available&&internalVolume<100);
+-        normalPercent.setText(available?internalVolume+"%":"—");
+-        volumeLabel.setText(available?(internalVolume==0?"Atenuação máxima · não é mudo do aparelho":"Volume interno · sessão DSP"):
+-            "Ative o Booster com Shizuku autorizado e uma sessão DSP compatível.");
++    private void refreshMixerControls(){
++        lastMixerUiAt=android.os.SystemClock.elapsedRealtime();
++        // Keep EQ and bass availability synchronized with the active DSP session.
+         syncSessionMixer();
+         refreshExtraEligibility();
+     }
+-    private void stepVolume(int delta){
+-        if(volumeSlider!=null&&volumeSlider.isEnabled())setMediaVolume(internalVolume+delta,true);
+-    }
+-    private void setMediaVolume(int progress,boolean animate){
+-        if(!extraGain.supportsMix()){refreshVolume();return;}
+-        int previous=internalVolume;
+-        internalVolume=GuardianAudioMix.volume(progress);
+-        if(applySessionMix(sessionCurve())){
+-            if(previous!=internalVolume)volumeSlider.confirmAdjustment();
+-            refreshVolume(animate,previous);
+-        }
+-    }
+     private void addPlayerShortcuts(LinearLayout panel){
+         text(panel,"Escolher aplicativo de música",15,true);
+         boolean compact=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>1.2f;
+@@ -1009,7 +953,7 @@
+                 ?"Controle direto disponível. Toque em Tocar para retomar o YouTube."
+                 :"Controle direto sem autorização. Você pode usar o modo Android.");
+         }
+-        refreshPlayerShortcuts();refreshVolume();ui.removeCallbacks(refresh);refresh.run();
++        refreshPlayerShortcuts();refreshMixerControls();ui.removeCallbacks(refresh);refresh.run();
+     }
+     @Override protected void onSaveInstanceState(Bundle out){
+         phoneRecorder.save(out);
+@@ -1028,7 +972,7 @@
+         if(boostConfirmation!=null){boostConfirmation.dismiss();boostConfirmation=null;}
+         if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
+         phoneRecorder.pause();
+-        transport.close();if(volumeSlider!=null)volumeSlider.resetFeedback();
++        transport.close();
+         if(activation.pending())stopExtraGain("Ativação ainda não concluída.");
+         else if(extraGain.active()&&!GuardianAudioForegroundService.owns(audioLease))
+             stopExtraGain("Ative as notificações para continuar o áudio fora do painel.");
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -93,7 +93,7 @@
+             png(body,"Guardian116-Engrenagem-r4");
+         }
+     }
+-    @Test public void emeraldBoosterHasLiveVolumeAndStillRequiresConsent() throws Exception {
++    @Test public void emeraldBoosterIsOnlyGainPanelAndStillRequiresConsent() throws Exception {
+         Context app=RuntimeEnvironment.getApplication();
+         app.getSharedPreferences("guardian_ui",Context.MODE_PRIVATE).edit().putInt(BoosterPanelStyle.KEY,GuardianPanel.preference(0)).commit();
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+@@ -110,7 +110,9 @@
+             measure(main,w,h);shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
+             assertEquals(1,instrumentCount(main));
+             assertEquals(1,instrumentCount(booster));
+-            absent(booster,"Volume interno");
++            absent(main,"Volume interno");
++            assertNull(byDesc(main,"Diminuir volume interno"));
++            assertNull(byDesc(main,"Aumentar volume interno"));
+             View instrument=null;
+             for(int i=0;i<booster.getChildCount();i++)
+                 if(booster.getChildAt(i) instanceof BoosterInstrument)instrument=booster.getChildAt(i);
+@@ -118,14 +120,9 @@
+             assertTrue("Large centered gauge",instrument.getMeasuredHeight()>=booster.getMeasuredWidth()*.70f);
+             assertEquals(booster.getPaddingLeft(),instrument.getLeft());
+             assertEquals(booster.getMeasuredWidth()-booster.getPaddingRight(),instrument.getRight());
+-            png(booster,"Guardian-0.22.52-Volume-Booster");
+-            ViewGroup normal=topSection(body,find(main,"Volume interno"));
+-            assertNotSame(booster,normal);
+-            assertTrue(body.indexOfChild(normal)<body.indexOfChild(booster));
+-            View down=byDesc(normal,"Diminuir volume interno"),up=byDesc(normal,"Aumentar volume interno");
+-            assertNotNull(down);assertNotNull(up);
+-            assertFalse(down.isEnabled());assertFalse(up.isEnabled());
+-            down.performClick();up.performClick();
++            png(booster,"Guardian-0.22.55-Volume-Booster");
++            assertNotNull(byDesc(booster,"Diminuir ganho extra"));
++            assertNotNull(byDesc(booster,"Aumentar ganho extra"));
+             assertEquals(15,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+             assertTrue(find(booster,"Ativar Booster").performClick());
+             AlertDialog confirm=(AlertDialog)ShadowDialog.getLatestDialog();
+--- a/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
+@@ -39,12 +39,12 @@
+             while(recorder.getParent()!=body)recorder=(View)recorder.getParent();
+             assertEquals(1,body.indexOfChild(recorder));
+             assertNotNull(find(body.getChildAt(2),"GUARDIANEQ"));
+-            // Session volume is a distinct control preceding the single-gauge Booster.
+-            assertNotNull(find(body.getChildAt(3),"Volume interno"));
+-            assertNull(locate(body.getChildAt(3),BoosterInstrument.class));
+-            assertNotNull(find(body.getChildAt(4),"Volume Booster"));
+-            assertNotNull(locate(body.getChildAt(4),BoosterInstrument.class));
+-            assertTrue(body.getChildAt(5) instanceof AutoCarCabin);
++            // Only the Booster, immediately after the EQ; no separate normal-volume panel.
++            for(android.widget.TextView node:texts(body))
++                assertNotEquals("Volume interno",node.getText().toString());
++            assertNotNull(find(body.getChildAt(3),"Volume Booster"));
++            assertNotNull(locate(body.getChildAt(3),BoosterInstrument.class));
++            assertTrue(body.getChildAt(4) instanceof AutoCarCabin);
+         }
+     }
+ }
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -136,6 +136,13 @@
+                 return play!=null&&play.isEnabled()&&stop!=null&&!stop.isEnabled()
+                         &&control(root,"Pause.")==null;
+             }), "expected Play and Desligar controls; stop disabled without recording");
++            require(onUi(()->{
++                View root=screen.getWindow().getDecorView();
++                return control(root,"Volume interno da sessão")==null
++                        &&control(root,"Diminuir volume interno")==null
++                        &&control(root,"Aumentar volume interno")==null
++                        &&control(root,"Ganho adicional de áudio")!=null;
++            }), "only the additional gain control may remain");
+             int normal=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+             short[] pcm = new short[48000];
+             for (int i=0; i<pcm.length; i++) pcm[i]=(short)(16*Math.sin(2*Math.PI*440*i/48000.0));
