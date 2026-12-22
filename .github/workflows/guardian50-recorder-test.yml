@@ -49,7 +49,7 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-fix.patch
           echo 'a5cd201ceda3f4a2f3d8e8cc65c353907f29fe11919bdc6bd521003d2df8117a  patches/guardian50-focus.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-focus.patch
-          echo 'a21ce6b04b1fa9ea80ad457f3b1740265e39846e9be71846849d26e52bffeabf  patches/guardian50-audio-dsp-ui.patch' | sha256sum -c -
+          echo '1a393becd9cb0970de93f687d792ed60d0d53f620fd9c09ba1c10d5402b4d78a  patches/guardian50-audio-dsp-ui.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp-ui.patch
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada

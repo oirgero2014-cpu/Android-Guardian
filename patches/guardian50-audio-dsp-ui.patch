@@ -693,6 +693,25 @@ index 82f0904..72daf55 100644
              assertTrue(find(booster,"Ativar Booster").performClick());
              AlertDialog confirm=(AlertDialog)ShadowDialog.getLatestDialog();
              assertNotNull(confirm);assertTrue(confirm.isShowing());
+diff --git a/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java b/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
+index a83e1cf..e8f45f3 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/RemovedBluetoothCardTest.java
+@@ -39,8 +39,12 @@ public class RemovedBluetoothCardTest {
+             while(recorder.getParent()!=body)recorder=(View)recorder.getParent();
+             assertEquals(1,body.indexOfChild(recorder));
+             assertNotNull(find(body.getChildAt(2),"GUARDIANEQ"));
+-            assertNotNull(find(body.getChildAt(3),"Volume Booster"));
+-            assertNotNull(locate(body,AutoCarCabin.class));
++            // Session volume is a distinct control preceding the single-gauge Booster.
++            assertNotNull(find(body.getChildAt(3),"Volume interno"));
++            assertNull(locate(body.getChildAt(3),BoosterInstrument.class));
++            assertNotNull(find(body.getChildAt(4),"Volume Booster"));
++            assertNotNull(locate(body.getChildAt(4),BoosterInstrument.class));
++            assertTrue(body.getChildAt(5) instanceof AutoCarCabin);
+         }
+     }
+ }
 diff --git a/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java b/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java
 new file mode 100644
 index 0000000..01425cb
