@@ -1,4 +1,4 @@
-name: Guardian 0.22.50 - parada nativa Xiaomi Focus
+name: Guardian 0.22.51 - atualização original DSP
 on:
   push:
     branches: [ci/guardian-0.22.50-play-desligar-teste]
@@ -49,37 +49,65 @@ jobs:
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-stop-fix.patch
           echo 'a5cd201ceda3f4a2f3d8e8cc65c353907f29fe11919bdc6bd521003d2df8117a  patches/guardian50-focus.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-focus.patch
-      - name: Compile and test the independent test package
+          echo 'a4871b440d63a44b416a23373d159871c3988f08d58660e2be773946e4640f6c  patches/guardian50-audio-dsp.patch' | sha256sum -c -
+          patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian50-audio-dsp.patch
+      - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=false :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
-      - name: Verify the removed card and adjacent panels
+        run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=false -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --no-daemon
-      - name: Verify package identity and APK signature
+        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --no-daemon
+      - name: Verify package and sign only with recovered original key
+        id: verify
         shell: bash
+        env:
+          GUARDIAN_KEYSTORE_B64: ${{ secrets.GUARDIAN_KEYSTORE_B64 }}
+          GUARDIAN_STOREPASS: ${{ secrets.GUARDIAN_STOREPASS }}
+          GUARDIAN_KEYPASS: ${{ secrets.GUARDIAN_KEYPASS }}
+          GUARDIAN_KEY_ALIAS: ${{ secrets.GUARDIAN_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          apk=Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p verification
+          mapfile -t apks < <(find Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk')
+          test "${#apks[@]}" = 1
+          apk="${apks[0]}"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p trial
-          "$tools/aapt2" dump badging "$apk" > trial/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='122' versionName='0.22.50'" trial/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.50'" trial/package.txt
-          "$tools/apksigner" verify --verbose --print-certs "$apk" > trial/certificate.txt
-          "$tools/zipalign" -c -v 4 "$apk"
-          cp "$apk" trial/Guardian-0.22.50-Xiaomi-DESLIGAR-Teste.apk
-          cd trial
-          sha256sum *.apk > SHA256SUMS
+          "$tools/aapt2" dump badging "$apk" > verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='123' versionName='0.22.51'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.51'" verification/package.txt
+          if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_STOREPASS" ] || [ -z "$GUARDIAN_KEYPASS" ]; then
+            echo 'Build validado sem assinatura; chave original ainda indisponível. Nenhum APK publicável.' | tee verification/signing-status.txt >> "$GITHUB_STEP_SUMMARY"
+            echo 'signed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          key=$(mktemp)
+          aligned=$(mktemp)
+          signed=$(mktemp)
+          trap 'rm -f "$key" "$aligned" "$signed"' EXIT
+          printf '%s' "$GUARDIAN_KEYSTORE_B64" | base64 -d > "$key"
+          "$tools/zipalign" -f -p 4 "$apk" "$aligned"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "${GUARDIAN_KEY_ALIAS:-androiddebugkey}" --ks-pass env:GUARDIAN_STOREPASS --key-pass env:GUARDIAN_KEYPASS --out "$signed" "$aligned"
+          "$tools/apksigner" verify --verbose --print-certs "$signed" > verification/certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 7ce55e1eccbd415b827cef78e647192dd0cb1eeb4aa5714e651dbf643038a88e' verification/certificate.txt
+          "$tools/zipalign" -c -v 4 "$signed"
+          mkdir -p release
+          cp "$signed" release/Guardian-0.22.51-Volume-Booster.apk
+          cp verification/package.txt verification/certificate.txt release/
+          (cd release && sha256sum *.apk > SHA256SUMS)
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.50-xiaomi-desligar-apk
-          path: trial/
+          name: guardian-0.22.51-original-signed-apk
+          path: release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guardian-0.22.50-xiaomi-desligar-reports
+          name: guardian-0.22.51-dsp-validation
           path: |
+            verification/
             Guardian48-Fonte-116-r11-revisada/app/build/reports/
             Guardian48-Fonte-116-r11-revisada/app/build/test-results/
           if-no-files-found: ignore
