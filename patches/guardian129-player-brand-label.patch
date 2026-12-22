@@ -1,0 +1,49 @@
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -307,7 +307,7 @@
+         };
+         systemMedia.setButtonDrawable(sized);
+         systemMedia.setTextColor(color);
+-        systemMedia.setText("Controle do Guardião");
++        systemMedia.setText("Controle do Guardian");
+         systemMedia.setStateDescription(androidMode?"Cadeado aberto: player do Android":"Cadeado fechado: controle direto do Guardian");
+     }
+     private void addVolumeControls(LinearLayout parent){
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+@@ -410,13 +410,13 @@
+         recorder();
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+             CarMicActivity a=c.get();
+-            android.widget.CheckBox lock=(android.widget.CheckBox)find(root(a),"Controle do Guardião");
++            android.widget.CheckBox lock=(android.widget.CheckBox)find(root(a),"Controle do Guardian");
+             assertTrue(lock.isChecked());
+             assertEquals(0xffff5555,lock.getCurrentTextColor());
+             assertEquals("Cadeado aberto: player do Android",lock.getStateDescription());
+             lock.performClick();
+             assertFalse(lock.isChecked());
+-            assertSame(lock,find(root(a),"Controle do Guardião"));
++            assertSame(lock,find(root(a),"Controle do Guardian"));
+             assertEquals(0xff32ef9a,lock.getCurrentTextColor());
+             assertEquals("Cadeado fechado: controle direto do Guardian",lock.getStateDescription());
+             assertFalse(a.getPreferences(android.content.Context.MODE_PRIVATE).getBoolean("systemMedia",true));
+@@ -432,7 +432,7 @@
+         try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
+             CarMicActivity a=c.get();
+             RecorderPanel p=scrollToPanel(c);
+-            assertSame(find(root(a),"Controle do Guardião").getParent(),p.getParent());
++            assertSame(find(root(a),"Controle do Guardian").getParent(),p.getParent());
+             for(TextView t:texts(root(a))){
+                 for(String label:new String[]{"Iniciar gravador ao tocar","Testar foco","Abrir gravador",
+                         "Gravador Guardian","Colocar em segundo plano","Desligar gravador","Ver sessão do Guardian"})
+--- a/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/UniversalBluetoothPanelTest.java
+@@ -164,7 +164,7 @@
+             a.onWindowFocusChanged(true);
+             c.pause().resume();
+             // Independently of the top panel's direct player selection, Universal follows Android media.
+-            android.widget.CheckBox system=(android.widget.CheckBox)find(root(a),"Controle do Guardião");
++            android.widget.CheckBox system=(android.widget.CheckBox)find(root(a),"Controle do Guardian");
+             assertNotNull(system);
+             system.setChecked(false);
+             route(a,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
