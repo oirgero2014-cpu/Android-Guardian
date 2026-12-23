@@ -1,0 +1,553 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index 0e2056d..f1e0a45 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -238,6 +238,24 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             require(onUi(()->!screen.hasWindowFocus()&&screen.extraGain.active()&&screen.extraGain.valid(audio)),
+                     "gain lost on home");
+             require(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==normal,"background changed system volume");
++            // End the music, not the user's authorization. No DSP while paused.
++            KnownTrack beforePause=last[0];
++            track.pause();
++            SystemClock.sleep(2500);
++            require(onUi(()->!screen.extraGain.active()&&beforePause.closed
++                &&control(screen.getWindow().getDecorView(),"Desativar Booster")!=null),
++                "music gap disabled authorization or retained the effect");
++            track.play();
++            // The same authorized player resumes without another dialog.
++            long reconnectDeadline=SystemClock.elapsedRealtime()+14000;
++            while(!onUi(()->screen.extraGain.active()&&screen.extraGain.confirmedLeft()
++                ==AutoCarExtraGainPolicy.gain(100,screen.extraGain.ceiling()))){
++                require(SystemClock.elapsedRealtime()<reconnectDeadline,"automatic reattachment or gradual gain restoration failed");
++                SystemClock.sleep(200);
++            }
++            require(onUi(()->last[0]!=beforePause&&!screen.extraGain.globalMix()
++                &&screen.extraGain.valid(audio)),"session not revalidated");
++            report.putString("continuity","PASS_AUTOMATIC_BOOSTER_REATTACH");
+             onUi(()->{
+                 last[0].callback.accept(new int[0]);
+                 require(!screen.extraGain.active()&&last[0].closed,"background session loss didn't release effect");
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+index a9b8393..0eda8a8 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+@@ -193,7 +193,7 @@ final class AutoCarExtraGainTrial {
+ 
+     // Public Android API: the predicted route for media attributes. A different
+     // selected output requires renewed consent; never carry gain to a new route.
+-    private static java.util.Set<Integer> mediaRoute(AudioManager audio) {
++    static java.util.Set<Integer> mediaRoute(AudioManager audio) {
+         java.util.Set<Integer> ids = new java.util.HashSet<>();
+         for (AudioDeviceInfo device : audio.getAudioDevicesForAttributes(
+                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterContinuity.java b/app/src/main/java/org/androidguardian/app/BoosterContinuity.java
+new file mode 100644
+index 0000000..67d0e6a
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/BoosterContinuity.java
+@@ -0,0 +1,18 @@
++package org.androidguardian.app;
++
++/** User authorization survives a gap in playback. Only an individual lookup expires. */
++final class BoosterContinuity {
++    static final long RETRY_MS=2000L, LOOKUP_MS=30000L;
++    private boolean armed, looking;
++    private long retryAt, lookupAt;
++    boolean armed(){return armed;}
++    void enable(){armed=true;looking=false;retryAt=0;}
++    void disable(){armed=false;looking=false;retryAt=0;}
++    boolean beginLookup(long now){
++        if(!armed||looking||now<retryAt)return false;
++        looking=true;lookupAt=now;return true;
++    }
++    boolean lookupExpired(long now){return looking&&now-lookupAt>=LOOKUP_MS;}
++    void attached(){looking=false;}
++    void waitAgain(long now){looking=false;retryAt=now+RETRY_MS;}
++}
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index c713cbb..b923601 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -68,7 +68,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private boolean gainAllowed(boolean global){
+         return !global && AutoCarExtraGainPolicy.canApply(phoneRecorder!=null&&phoneRecorder.mayBeRecording(),global);
+     }
+-    private final BoosterActivation activation=new BoosterActivation();
++    // Consent belongs to the current panel/foreground lease, not a transient AudioTrack.
++    private final BoosterContinuity continuity=new BoosterContinuity();
++    private java.util.Set<Integer> authorizedRoute;
++    private boolean waitingForMusic(){return continuity.armed()&&!extraGain.active();}
+     private final StereoGainPlan gainPlan=new StereoGainPlan();
+     private final Runnable gainTick=this::advanceGain;
+     private ExtraGainSeekBar extraSlider;
+@@ -78,7 +81,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private final Shizuku.OnRequestPermissionResultListener boosterPermission=(code,result)->{
+         if(code!=REQUEST_BOOSTER_ACCESS)return;
+         ui.post(()->{
+-            if(isFinishing()||isDestroyed()||activation.pending()||extraGain.active())return;
++            if(isFinishing()||isDestroyed()||continuity.armed())return;
+             extraStatus.setText(result==PackageManager.PERMISSION_GRANTED
+                 ?"Shizuku autorizado. Toque novamente em Ativar Booster ou em +."
+                 :"Shizuku não autorizado. O ganho com gravador permanece em 0%.");
+@@ -213,7 +216,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         }
+         try{
+             if(toggleMute){
+-                if(extraGain.active()||activation.pending())stopExtraGain("Mudo acionado. O ganho foi zerado.");
++                if(continuity.armed())stopExtraGain("Mudo acionado. O ganho foi zerado.");
+                 if(!before.muted){mutedRoute=before.key;mutedRestore=before.progress();before.set(0);}
+                 else if(before.key.equals(mutedRoute)&&mutedRestore>0){before.set(mutedRestore);}
+                 else{universalBluetooth.showFeedback("Use + para aumentar o volume a partir de zero.");return;}
+@@ -284,7 +287,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         paintMediaModeLock();
+         systemMedia.setOnCheckedChangeListener((v,on)->{
+             paintMediaModeLock();
+-            if(activation.pending()||extraGain.active())stopExtraGain("Player alterado. Ative o Booster para a nova seleção.");
++            if(continuity.armed())stopExtraGain("Player alterado. Ative o Booster para a nova seleção.");
+             transport.close();
+             getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
+             mediaStatus.setText(on?"O Android escolhe o player.":lastOpenedPlayer==null?"Escolha um aplicativo acima.":"Controle direto • "+lastOpenedPlayer.label);
+@@ -292,7 +295,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         });
+         panel.addView(systemMedia,-1,-2);
+         phoneRecorder=new PhoneRecorderPanel(this,panel,state,()->{
+-            if(extraGain.active()||activation.pending())stopExtraGain("Ganho zerado ao abrir o Gravador do celular.");
++            if(continuity.armed())stopExtraGain("Ganho zerado ao abrir o Gravador do celular.");
+         });
+     }
+     /** Red/open delegates to the system; green/closed selects Guardian direct control.
+@@ -311,7 +314,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         systemMedia.setStateDescription(androidMode?"Cadeado aberto: player do Android":"Cadeado fechado: controle direto do Guardian");
+     }
+     private void refreshSharedAudioLock(){
+-        boolean connected=extraGain.active()&&!extraGain.globalMix();
++        boolean connected=continuity.armed();
+         int color=connected?0xff32ef9a:0xffff5555;
+         for(Button button:new Button[]{extraToggle}){
+             if(button==null)continue;
+@@ -319,7 +322,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             glyph.setBounds(0,0,dp(30),dp(30));
+             button.setCompoundDrawableTintList(null);
+             button.setCompoundDrawablesRelative(glyph,null,null,null);
+-            button.setStateDescription(connected?"Conectado":"Desconectado");
++            button.setStateDescription(connected?(extraGain.active()?"Conectado":"Habilitado · aguardando música"):"Desconectado");
+             button.setEnabled(extraToggle.isEnabled());
+             button.setText(extraToggle.getText());
+         }
+@@ -388,8 +391,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         extraToggle.setMinHeight(dp(48));
+         LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(-1,-2);toggleParams.topMargin=dp(9);box.addView(extraToggle,toggleParams);
+         extraToggle.setOnClickListener(v->{
+-            if(activation.pending()){stopExtraGain("Ativação cancelada");return;}
+-            if(extraGain.active()){stopExtraGain("Desligado · ganho removido");return;}
++            if(continuity.armed()){stopExtraGain("Desligado · ganho removido");return;}
+             confirmExtraGain(0);
+         });
+         extraSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+@@ -439,7 +441,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private void confirmExtraGain(int step){confirmExtraGain(step,false);}
+     private void confirmExtraGain(int step,boolean skipAccess){
+         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
+-                ||activation.pending()||extraGain.active())return;
++                ||continuity.armed())return;
+         // A drag is only a proposal until the user has accepted the displayed level.
+         extraSlider.setProgress(0);
+         refreshExtraGainControls();
+@@ -452,11 +454,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+             .setTitle("Volume Booster")
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+-                +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Se estiver pausada, toque em Tocar aqui em até 30 segundos. "
++                +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+                 +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+-                +"Sem o gravador, o efeito global pode afetar outros sons. O Android pode recusar o efeito.")
++                +"Não há ganho global. Mudança de saída ou perda de controle do efeito exige nova autorização. O Android pode interromper o serviço.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+             .setPositiveButton("Ativar",(d,w)->{if(accept.isChecked())startExtraGain(step);}).create();
+         boostConfirmation=dialog;
+@@ -590,11 +592,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private void refreshBoosterDial(){
+         if(extraDial==null||boosterProtection==null)return;
+         boolean active=extraGain.active();
+-        int percent=active?gainPlan.maxRequested():activation.selected();
++        int percent=gainPlan.maxRequested();
+         int confirmed=active?Math.max(extraGain.confirmedLeft(),extraGain.confirmedRight()):0;
+-        extraDial.updateExtra(percent,confirmed,active,activation.pending());
++        extraDial.updateExtra(percent,confirmed,active,waitingForMusic());
+         boolean limited=active&&extraGain.ceiling()==AutoCarExtraGainPolicy.MAX_GAIN_MB;
+-        String protection=!active?(activation.pending()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
++        String protection=!active?(waitingForMusic()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
+             :limited?(confirmed>0||GuardianAudioMix.required(SESSION_BASE_VOLUME,sessionCurve())?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
+             :"Modo básico · limitador de picos indisponível";
+         if(!protection.contentEquals(boosterProtection.getText()))boosterProtection.setText(protection);
+@@ -614,7 +616,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                     eligible=AutoCarExtraGainPolicy.allowed(min,max,current,false);
+                     highVolume=pct>60;
+                     playing=extraGain.active()||AutoCarExtraGainTrial.mediaPlaying(audio);
+-                    title=activation.pending()&&!playing?"Toque em Tocar nesta tela em até 30 s."
++                    title=waitingForMusic()&&!playing?"Booster habilitado · aguardando música compatível."
+                         :!playing?"Escolha o ganho e depois toque a música.":"Volume do equipamento/Android "+pct+"% · ganho independente.";
+                     if(highVolume)title+=" Teste inicialmente com o volume do aparelho baixo.";
+                 }
+@@ -622,22 +624,22 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         }catch(RuntimeException ignored){}
+         extraEligibility.setText(title);
+         extraEligibility.setTextColor(eligible&&playing&&!highVolume?(GuardianPanel.light(boosterTheme)?0xff08783f:GREEN):(GuardianPanel.light(boosterTheme)?0xff855400:0xffffd18a));
+-        extraToggle.setEnabled(activation.pending()||eligible||extraGain.active());
+-        String action=activation.pending()?"Cancelar ativação":extraGain.active()?"Desativar Booster":"Ativar Booster";
++        extraToggle.setEnabled(waitingForMusic()||eligible||extraGain.active());
++        String action=continuity.armed()?"Desativar Booster":"Ativar Booster";
+         if(!action.contentEquals(extraToggle.getText()))extraToggle.setText(action);
+         refreshSharedAudioLock();
+         updateGainButtons(eligible);
+         refreshBoosterDial();
+-        if(cabin!=null)cabin.showBooster(extraGain.active(),extraGain.stereo(),gainPlan.requested(0),gainPlan.requested(1),extraToggle.isEnabled(),activation.pending(),
+-            activation.pending()||extraGain.active()||eligible?extraStatus.getText():title);
++        if(cabin!=null)cabin.showBooster(extraGain.active(),extraGain.stereo(),gainPlan.requested(0),gainPlan.requested(1),extraToggle.isEnabled(),waitingForMusic(),
++            continuity.armed()||eligible?extraStatus.getText():title);
+     }
+     private int chosenExtraGain(){
+-        return extraGain.active()?gainPlan.maxRequested():activation.selected();
++        return gainPlan.maxRequested();
+     }
+     private void updateGainButtons(boolean eligible){
+         if(extraSlider==null||extraDown==null||extraUp==null)return;
+         int step=chosenExtraGain();
+-        boolean canChoose=eligible||activation.pending()||extraGain.active();
++        boolean canChoose=eligible||continuity.armed();
+         extraSlider.setEnabled(canChoose);
+         extraDown.setEnabled(canChoose&&step>0);
+         extraUp.setEnabled(canChoose&&step<AutoCarExtraGainPolicy.MAX_STEP);
+@@ -654,17 +656,16 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     }
+     private void chooseExtraGain(int requested,boolean animate){
+         if(extraGain.active()){setExtraGainProgress(requested,animate);return;}
+-        if(activation.pending()){
+-            if(requested<=0){stopExtraGain("Ativação cancelada");return;}
+-            activation.choose(requested);
+-            extraSlider.setProgress(activation.selected());
++        if(waitingForMusic()){
++            gainPlan.requestAll(requested);
++            extraSlider.setProgress(gainPlan.maxRequested());
+             showWaitingGain();
+             refreshExtraGainControls();
+         }else if(requested>0)confirmExtraGain(requested);
+         else refreshExtraGainControls();
+     }
+     private void showWaitingGain(){
+-        String waiting=activation.selected()+"% escolhido · aguardando música · sem amplificação";
++        String waiting=gainPlan.maxRequested()+"% escolhido · habilitado · aguardando música · sem amplificação";
+         if(!waiting.contentEquals(extraStatus.getText()))extraStatus.setText(waiting);
+     }
+     private void setExtraGainProgress(int requested,boolean animate){
+@@ -702,6 +703,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         long started=android.os.SystemClock.uptimeMillis();
+         try{
+             if((!resumed&&!GuardianAudioForegroundService.owns(audioLease))||isFinishing()||isDestroyed())throw new IllegalStateException();
++            AudioManager audio=getSystemService(AudioManager.class);
++            if(authorizedEnvironment(audio)&&!AutoCarExtraGainTrial.mediaPlaying(audio)){
++                suspendGain("Booster habilitado · aguardando música");return;
++            }
+             int left=gainPlan.next(0,timed),right=gainPlan.next(1,timed);
+             extraGain.adjust(getSystemService(AudioManager.class),left,right);
+             gainPlan.confirm(left,right);
+@@ -719,7 +724,15 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                 long delay=timed?AutoCarExtraGainPolicy.delayAfterTick(android.os.SystemClock.uptimeMillis()-started):AutoCarExtraGainPolicy.INTERVAL_MS;
+                 ui.postDelayed(gainTick,delay);
+             }
+-        }catch(RuntimeException e){stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");}
++        }catch(RuntimeException e){
++            try{
++                AudioManager audio=getSystemService(AudioManager.class);
++                if(continuity.armed()&&authorizedEnvironment(audio)&&!AutoCarExtraGainTrial.mediaPlaying(audio)){
++                    suspendGain("Booster habilitado · aguardando música");return;
++                }
++            }catch(RuntimeException ignored){}
++            stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");
++        }
+     }
+     private int[] gainPlayerUids(){
+         java.util.LinkedHashSet<Integer> result=new java.util.LinkedHashSet<>();
+@@ -733,44 +746,61 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         return uids;
+     }
+     private void startExtraGain(int step){
+-        if(activation.pending()||extraGain.active()||!resumed)return;
+-        activation.request(android.os.SystemClock.elapsedRealtime(),step);
+-        if(needsPlayerSession())activation.requireSession();
+-        extraSlider.setProgress(activation.selected());
+-        refreshExtraGainControls();
+-        pollActivation();
+-    }
+-    private void pollActivation(){
++        if(continuity.armed()||!resumed)return;
+         try{
+             AudioManager audio=getSystemService(AudioManager.class);
+-            if(needsPlayerSession())activation.requireSession();
+-            boolean permitted=resumed&&!isFinishing()&&!isDestroyed()
+-                &&AutoCarExtraGainTrial.routeAllowed(audio);
+-            switch(activation.poll(android.os.SystemClock.elapsedRealtime(),permitted,
+-                    permitted&&AutoCarExtraGainTrial.mediaPlaying(audio))){
+-                case WAIT:
+-                    showWaitingGain();
+-                    break;
+-                case LOOK_UP:
+-                    extraStatus.setText("Identificando a sessão da música…");
+-                    refreshExtraEligibility();
+-                    final long generation=++gainGeneration;
+-                    gainSessions=sessionSource.create(this,gainPlayerUids(),sessions->{
+-                        if(generation==gainGeneration)startExtraGainEngine(sessions);
+-                    });
+-                    gainSessions.start();
+-                    break;
+-                case CANCEL:
+-                    stopExtraGain("Ativação interrompida. Confira a saída de áudio.");
+-                    break;
+-                case EXPIRE:
+-                    stopExtraGain("Música não detectada. Toque a música no telefone e tente novamente.");
+-                    break;
+-                case NONE: break;
+-            }
+-        }catch(RuntimeException failure){
+-            stopExtraGain("Não foi possível identificar a reprodução.");
++            if(!AutoCarExtraGainTrial.routeAllowed(audio))return;
++            authorizedRoute=AutoCarExtraGainTrial.mediaRoute(audio);
++            gainPlan.requestAll(step);
++            continuity.enable();
++            audioLease=GuardianAudioForegroundService.acquire(this,
++                ()->stopExtraGain("Serviço de áudio encerrado."),
++                ()->{if(!resumed)checkExtraGain();});
++            extraSlider.setProgress(gainPlan.maxRequested());
++            showWaitingGain();refreshExtraGainControls();
++            checkExtraGain();
++        }catch(RuntimeException failure){stopExtraGain("Não foi possível iniciar o Booster.");}
++    }
++    private void closeSessionSource(){
++        gainGeneration++;
++        BoosterSessionSource old=gainSessions;
++        gainSessions=null;
++        if(old!=null)old.close();
++    }
++    private void suspendGain(String message){
++        // Keep the chosen gain and consent, but remove all amplification and stale callbacks.
++        closeSessionSource();
++        ui.removeCallbacks(gainTick);
++        extraGain.close();
++        gainPlan.confirm(0,0);
++        continuity.waitAgain(android.os.SystemClock.elapsedRealtime());
++        draggingExtra=false;
++        if(extraSlider!=null){extraSlider.resetFeedback();extraSlider.setProgress(gainPlan.maxRequested());}
++        extraStatus.setText(message+" · sem amplificação");
++        refreshMixerControls();refreshExtraGainControls();
++    }
++    private boolean authorizedEnvironment(AudioManager audio){
++        return !isFinishing()&&!isDestroyed()
++            &&(resumed||GuardianAudioForegroundService.owns(audioLease))
++            &&AutoCarExtraGainTrial.routeAllowed(audio)
++            &&authorizedRoute!=null&&authorizedRoute.equals(AutoCarExtraGainTrial.mediaRoute(audio));
++    }
++    private void pollActivation(AudioManager audio,long now){
++        if(!AutoCarExtraGainTrial.mediaPlaying(audio)){
++            if(gainSessions!=null)suspendGain("Booster habilitado · aguardando música");
++            return;
++        }
++        if(gainSessions!=null){
++            if(continuity.lookupExpired(now))suspendGain("Booster habilitado · aguardando sessão compatível");
++            return;
+         }
++        if(!continuity.beginLookup(now))return;
++        extraStatus.setText("Identificando a sessão da música…");
++        final long generation=++gainGeneration;
++        gainSessions=sessionSource.create(this,gainPlayerUids(),sessions->{
++            if(generation==gainGeneration&&continuity.armed())startExtraGainEngine(sessions);
++        });
++        gainSessions.start();
+     }
+     private void showBypass(boolean changed){
+         extraStatus.setText((changed?"Sessão alterada. Ajuste novamente. ":"")
+@@ -786,69 +816,66 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         }
+     }
+     private void startExtraGainEngine(int[] sessions){
+-        if(gainSessions==null)return;
+-        // A change after the first attachment is a new target. Release only
+-        // our gain and require a new confirmation; never transfer it.
+-        if(!activation.pending()){
+-            stopExtraGain("Sessão da música alterada. Ative o Booster novamente.");
+-            return;
+-        }
+-        if(!activation.canAttach(android.os.SystemClock.elapsedRealtime())){
+-            stopExtraGain("Tempo esgotado. Confira a música e ative novamente.");
+-            return;
+-        }
+-        boolean sessionOnly=activation.sessionRequired()||needsPlayerSession();
+-        int requested=activation.consume();
++        if(gainSessions==null||!continuity.armed())return;
+         try{
+-            if(!resumed||isFinishing()||isDestroyed())throw new IllegalStateException();
+-            if(sessionOnly&&sessions.length==0){
+-                stopExtraGain("Sessão da música não encontrada. "
+-                    +missingSessionHint());
+-                return;
++            AudioManager audio=getSystemService(AudioManager.class);
++            if(!authorizedEnvironment(audio)){
++                stopExtraGain("Saída ou controle de áudio mudou. Confirme novamente.");return;
+             }
++            if(sessions==null||sessions.length==0||!AutoCarExtraGainTrial.mediaPlaying(audio)){
++                suspendGain("Booster habilitado · aguardando sessão compatível. "+missingSessionHint());return;
++            }
++            // Never transfer a live effect: detach first, then attach only to newly verified IDs.
+             ui.removeCallbacks(gainTick);
+             extraGain.close();
+-            gainPlan.reset();
++            gainPlan.confirm(0,0);
++            continuity.attached();
+             draggingExtra=false;
+-            extraSlider.setProgress(0);
+-            AudioManager audio=getSystemService(AudioManager.class);
+-            if(!AutoCarExtraGainTrial.mediaPlaying(audio)){
+-                stopExtraGain("A música parou. Retome a reprodução e ative novamente.");
+-                return;
+-            }
+             extraGain.start(audio,sessions);
+-            audioLease=GuardianAudioForegroundService.acquire(this,
+-                ()->stopExtraGain("Serviço de áudio encerrado."),
+-                ()->{if(!resumed)checkExtraGain();});
+-            refreshMixerControls();
+-            if(requested>0){
+-                extraStatus.setText("Aplicando ganho gradual de "+requested+"%…");
+-                setExtraGainProgress(requested,false);
+-            }else{
+-                showBypass(false);
+-                refreshExtraGainControls();
+-                extraSlider.confirmAdjustment();
++            if(!extraGain.stereo()){
++                // A mono replacement must never increase the quieter channel.
++                gainPlan.requestAll(Math.min(gainPlan.requested(0),gainPlan.requested(1)));
+             }
+-        }catch(RuntimeException e){
+-            stopExtraGain(sessions.length==0
+-                ?"Efeito global indisponível. Confira o player e a autorização do Shizuku para usar a sessão da música."
+-                :"O Android não liberou o efeito para esta música. Confira se outro amplificador está ligado.");
++            extraSlider.setProgress(gainPlan.maxRequested());
++            refreshMixerControls();
++            if(gainPlan.pending()){
++                extraStatus.setText("Aplicando ganho gradual de "+gainPlan.maxRequested()+"%…");
++                ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
++            }else showBypass(false);
++            refreshExtraGainControls();extraSlider.confirmAdjustment();
++        }catch(RuntimeException failure){
++            stopExtraGain("O Android não liberou o efeito para esta música. Confira a saída e ative novamente.");
+         }
+     }
+     private void checkExtraGain(){
+-        if(activation.pending()){pollActivation();return;}
+-        if(!extraGain.active())return;
+-        try{if(extraGain.valid(getSystemService(AudioManager.class)))return;}
+-        catch(RuntimeException ignored){}
+-        stopExtraGain("Ganho extra encerrado: volume, rota ou controle do efeito mudou.");
++        if(!continuity.armed())return;
++        try{
++            AudioManager audio=getSystemService(AudioManager.class);
++            if(!authorizedEnvironment(audio)){
++                stopExtraGain("Saída ou controle de áudio mudou. Confirme novamente.");return;
++            }
++            long now=android.os.SystemClock.elapsedRealtime();
++            if(extraGain.active()){
++                if(!AutoCarExtraGainTrial.mediaPlaying(audio)){
++                    suspendGain("Booster habilitado · aguardando música");return;
++                }
++                if(!extraGain.valid(audio)){
++                    if(authorizedEnvironment(audio)&&!AutoCarExtraGainTrial.mediaPlaying(audio))
++                        suspendGain("Booster habilitado · aguardando música");
++                    else stopExtraGain("Controle do efeito mudou. Confirme novamente.");
++                }
++                return;
++            }
++            pollActivation(audio,now);
++        }catch(RuntimeException failure){stopExtraGain("Não foi possível verificar a saída de áudio.");}
+     }
+     private void stopExtraGain(String message){
++        continuity.disable();
++        authorizedRoute=null;
+         GuardianAudioForegroundService.release(this,audioLease);audioLease=null;
+         ui.removeCallbacks(gainTick);
+         gainPlan.reset();
+-        activation.reset();
+-        gainGeneration++;
+-        if(gainSessions!=null){gainSessions.close();gainSessions=null;}
++        closeSessionSource();
+         extraGain.close();
+         refreshMixerControls();
+         draggingExtra=false;
+@@ -908,6 +935,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         Intent intent=playerIntent(player);
+         if(intent==null){refreshPlayerShortcuts();playerStatus.setText(player.label+" indisponível neste perfil.");return;}
+         try{
++            if(continuity.armed()&&lastOpenedPlayer!=player)
++                stopExtraGain("Player alterado. Confirme o Booster para a nova seleção.");
+             startActivity(intent);
+             transport.close();
+             lastOpenedPlayer=player;
+@@ -927,8 +956,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         b.setCompoundDrawablesRelative(null,icon,null,null);b.setCompoundDrawablePadding(dp(4));MusicGlass.apply(b,MusicGlass.Part.KEY);
+         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(4),dp(2),dp(4));row.addView(b,p);
+         b.setContentDescription(label+" música");b.setOnClickListener(v->{
+-            if(command==AutoCarMediaKeys.Command.PAUSE&&(extraGain.active()||activation.pending()))
+-                stopExtraGain("Música pausada. O ganho foi zerado.");
++            if(command==AutoCarMediaKeys.Command.PAUSE&&continuity.armed())
++                suspendGain("Música pausada · Booster habilitado");
+             sendMedia(command,label);
+         });
+     }
+@@ -1009,7 +1038,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         super.onSaveInstanceState(out);
+     }
+     @Override protected void onDestroy(){
+-        if(extraGain.active()||activation.pending()||audioLease!=null)stopExtraGain("Painel encerrado.");
++        if(continuity.armed()||audioLease!=null)stopExtraGain("Painel encerrado.");
+         ui.removeCallbacks(refresh);
+         Shizuku.removeRequestPermissionResultListener(boosterPermission);
+         super.onDestroy();
+@@ -1021,8 +1050,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         if(youtubeChoice!=null){youtubeChoice.dismiss();youtubeChoice=null;}
+         phoneRecorder.pause();
+         transport.close();
+-        if(activation.pending())stopExtraGain("Ativação ainda não concluída.");
+-        else if(extraGain.active()&&!GuardianAudioForegroundService.owns(audioLease))
++        if(continuity.armed()&&!GuardianAudioForegroundService.owns(audioLease))
+             stopExtraGain("Ative as notificações para continuar o áudio fora do painel.");
+         ui.removeCallbacks(refresh);super.onPause();
+     }
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java b/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java
+new file mode 100644
+index 0000000..5cfc8f4
+--- /dev/null
++++ b/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java
+@@ -0,0 +1,24 @@
++package org.androidguardian.app;
++import org.junit.Test;
++import static org.junit.Assert.*;
++public class BoosterContinuityTest {
++    @Test public void musicGapDoesNotExpireConsent(){
++        BoosterContinuity c=new BoosterContinuity();c.enable();
++        assertTrue(c.beginLookup(100));c.attached();c.waitAgain(500);
++        assertFalse(c.beginLookup(501));
++        assertTrue(c.armed());assertTrue(c.beginLookup(3_600_000));
++        c.attached();assertTrue(c.armed());
++    }
++    @Test public void failedLookupRetriesButManualStopNeverDoes(){
++        BoosterContinuity c=new BoosterContinuity();c.enable();
++        assertTrue(c.beginLookup(0));assertFalse(c.beginLookup(1));
++        assertTrue(c.lookupExpired(30000));c.waitAgain(30000);
++        assertFalse(c.beginLookup(31999));assertTrue(c.beginLookup(32000));
++        c.disable();assertFalse(c.armed());assertFalse(c.beginLookup(999999));
++    }
++    @Test public void previousGainRestartsFromZeroWithoutJump(){
++        StereoGainPlan p=new StereoGainPlan();p.requestAll(60);p.confirm(60,60);
++        p.confirm(0,0);assertEquals(60,p.maxRequested());assertEquals(2,p.next(0,true));
++        assertEquals(0,p.next(1,false));
++    }
++}
