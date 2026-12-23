@@ -144,6 +144,21 @@ jobs:
           if not count:
               raise SystemExit('No Maven Central declarations found')
           PY
+      - name: Route Robolectric runtime downloads through the same mirror
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        shell: bash
+        run: |
+          cat >> app/build.gradle <<'GRADLE'
+
+          android {
+              testOptions {
+                  unitTests.all {
+                      systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/"
+                      systemProperty "robolectric.dependency.repo.id", "google-central-mirror"
+                  }
+              }
+          }
+          GRADLE
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
