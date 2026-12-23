@@ -1,0 +1,250 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index 444d32f..b743061 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -173,6 +173,8 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             });
+             authorize(screen);
+             SystemClock.sleep(950);
++            report.putString("loudness_stage",onUi(()->screen.extraGain.reinforcementActive())
++                ?"REINFORCEMENT_PARAMETERS_ACCEPTED":"BASE_DSP_FALLBACK");
+             long t0=SystemClock.elapsedRealtime(),lastMove=t0;
+             int lastHead=track.getPlaybackHeadPosition(),changes=0,stage=0;
+             int requested=1;
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+index 0eda8a8..2f0455c 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+@@ -48,30 +48,62 @@ final class AutoCarExtraGainTrial {
+         final int channels;
+         int normalVolume = 100;
+         int[] curve = new int[AutoCarEqPolicy.anchorCount()];
+-        final boolean mixer;
+-        private static DynamicsProcessing.Config config(boolean mixer) {
++        final boolean mixer, compressor;
++        private static DynamicsProcessing.Config config(boolean mixer, boolean compressor) {
+             DynamicsProcessing.Config.Builder b = new DynamicsProcessing.Config.Builder(
+                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+-                    mixer, mixer ? AutoCarEqPolicy.anchorCount() : 0, false, 0, false, 0, true)
++                    mixer, mixer ? AutoCarEqPolicy.anchorCount() : 0, compressor, compressor ? 1 : 0, false, 0, true)
+                     .setInputGainAllChannelsTo(0f)
+                     .setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(
+                             true, true, 0, 1f, 100f, 20f, -1.5f, 0f));
+             if (mixer) b.setPreEqAllChannelsTo(equalizer(new int[AutoCarEqPolicy.anchorCount()]));
++            if (compressor) b.setMbcAllChannelsTo(compressor(0));
+             return b.build();
+         }
+-        Limited(int session, boolean mixer) {
+-            super(new DynamicsProcessing(-1, session, config(mixer)));
++        Limited(int session, boolean mixer, boolean compressor) {
++            super(new DynamicsProcessing(-1, session, config(mixer, compressor)));
+             this.mixer = mixer;
++            this.compressor = compressor;
+             try {
+                 requireControl(false);
+                 channels = effect.getChannelCount();
+                 if (channels <= 0) throw new IllegalStateException("No channel");
+                 owned = true;
++                if (compressor) {
++                    // Preflight the reinforcement while the effect is disabled.
++                    // A device that rejects parameters gets the unchanged limiter mode.
++                    write(AutoCarExtraGainPolicy.MAX_GAIN_MB, AutoCarExtraGainPolicy.MAX_GAIN_MB);
++                    check(AutoCarExtraGainPolicy.MAX_GAIN_MB, AutoCarExtraGainPolicy.MAX_GAIN_MB, false);
++                    write(0, 0);
++                    check(0, 0, false);
++                }
+             } catch (RuntimeException failure) {
+-                effect.release();
++                try { release(); } catch (RuntimeException ignored) { }
+                 throw failure;
+             }
+         }
++        private static DynamicsProcessing.Mbc compressor(int gainMb) {
++            DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(true, BoosterLoudnessPolicy.enabled(gainMb), 1);
++            mbc.setBand(0, new DynamicsProcessing.MbcBand(true, BoosterLoudnessPolicy.CUTOFF_HZ,
++                BoosterLoudnessPolicy.ATTACK_MS, BoosterLoudnessPolicy.RELEASE_MS,
++                BoosterLoudnessPolicy.ratio(gainMb), BoosterLoudnessPolicy.THRESHOLD_DB,
++                BoosterLoudnessPolicy.KNEE_DB, -90f, 1f, 0f, BoosterLoudnessPolicy.makeupDb(gainMb)));
++            return mbc;
++        }
++        private static boolean closeTo(float actual, float expected) {
++            return Float.isFinite(actual) && Math.abs(actual - expected) <= .02f;
++        }
++        private void checkCompressor(int channel, int gainMb) {
++            DynamicsProcessing.Mbc mbc = effect.getMbcByChannelIndex(channel);
++            if (!mbc.isInUse() || mbc.isEnabled() != BoosterLoudnessPolicy.enabled(gainMb) || mbc.getBandCount() != 1)
++                throw new IllegalStateException("Loudness stage unavailable");
++            DynamicsProcessing.MbcBand band = mbc.getBand(0);
++            if (!band.isEnabled() || !closeTo(band.getPostGain(), BoosterLoudnessPolicy.makeupDb(gainMb))
++                    || !closeTo(band.getRatio(), BoosterLoudnessPolicy.ratio(gainMb))
++                    || !closeTo(band.getThreshold(), BoosterLoudnessPolicy.THRESHOLD_DB)
++                    || !closeTo(band.getPreGain(), 0f) || !closeTo(band.getExpanderRatio(), 1f))
++                throw new IllegalStateException("Loudness parameters rejected");
++        }
+         private static DynamicsProcessing.Eq equalizer(int[] levels) {
+             DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, levels.length);
+             for (int b = 0; b < levels.length; b++)
+@@ -97,6 +129,7 @@ final class AutoCarExtraGainTrial {
+                 float actual = effect.getInputGainByChannelIndex(i) * 100f;
+                 if (!Float.isFinite(actual) || Math.abs(actual - expected) > 1f)
+                     throw new IllegalStateException("Session gain not accepted");
++                if (compressor) checkCompressor(i, normalVolume == 0 ? 0 : i == 1 ? right : left);
+                 if (!mixer) continue;
+                 DynamicsProcessing.Eq eq = effect.getPreEqByChannelIndex(i);
+                 if (!eq.isInUse() || !eq.isEnabled() || eq.getBandCount() != curve.length)
+@@ -111,6 +144,10 @@ final class AutoCarExtraGainTrial {
+             }
+         }
+         @Override public void write(int left, int right) {
++            if (compressor) {
++                for (int i = 0; i < channels; i++)
++                    effect.setMbcByChannelIndex(i, compressor(normalVolume == 0 ? 0 : i == 1 ? right : left));
++            }
+             if (channels == 2) {
+                 effect.setInputGainbyChannel(0, GuardianAudioMix.inputMb(normalVolume, left) / 100f);
+                 effect.setInputGainbyChannel(1, GuardianAudioMix.inputMb(normalVolume, right) / 100f);
+@@ -118,7 +155,11 @@ final class AutoCarExtraGainTrial {
+                 effect.setInputGainAllChannelsTo(GuardianAudioMix.inputMb(normalVolume, left) / 100f);
+             }
+         }
+-        @Override void restore() { effect.setInputGainAllChannelsTo(0f); if (mixer) effect.setPreEqAllChannelsTo(equalizer(new int[AutoCarEqPolicy.anchorCount()])); }
++        @Override void restore() {
++            effect.setInputGainAllChannelsTo(0f);
++            if (compressor) effect.setMbcAllChannelsTo(compressor(0));
++            if (mixer) effect.setPreEqAllChannelsTo(equalizer(new int[AutoCarEqPolicy.anchorCount()]));
++        }
+     }
+ 
+     private static final class Basic extends AndroidOutput<LoudnessEnhancer> {
+@@ -152,11 +193,12 @@ final class AutoCarExtraGainTrial {
+     }
+ 
+     private BoosterStage stage;
+-    private boolean global, limited, stereo, mixer;
++    private boolean global, limited, stereo, mixer, reinforced;
+     private java.util.Set<Integer> route;
+     boolean active() { return stage != null; }
+     boolean globalMix() { return active() && global; }
+     boolean stereo() { return active() && stereo; }
++    boolean reinforcementActive() { return active() && reinforced; }
+     int ceiling() { return limited ? AutoCarExtraGainPolicy.MAX_GAIN_MB : AutoCarExtraGainPolicy.BASIC_MB; }
+     String modeLabel() {
+         if (limited) return stereo ? "Estéreo E/D · limitador" : "Ganho conjunto · limitador";
+@@ -217,13 +259,13 @@ final class AutoCarExtraGainTrial {
+         }catch(RuntimeException unavailable){return false;}
+     }
+ 
+-    private void attach(int[] targets, boolean useLimiter, boolean useMixer) {
++    private void attach(int[] targets, boolean useLimiter, boolean useMixer, boolean compressor) {
+         ArrayList<BoosterStage.Output> outputs = new ArrayList<>();
+         boolean independent = useLimiter;
+         try {
+             for (int session : targets) {
+                 if (useLimiter) {
+-                    Limited output = new Limited(session, useMixer);
++                    Limited output = new Limited(session, useMixer, compressor);
+                     outputs.add(output);
+                     independent &= output.channels == 2;
+                 } else {
+@@ -236,6 +278,7 @@ final class AutoCarExtraGainTrial {
+             limited = useLimiter;
+             stereo = independent;
+             mixer = useMixer;
++            reinforced = compressor;
+         } catch (RuntimeException failure) {
+             for (BoosterStage.Output output : outputs) {
+                 try { output.release(); } catch (RuntimeException ignored) { }
+@@ -262,12 +305,18 @@ final class AutoCarExtraGainTrial {
+         global = sessions.length == 0;
+         if (global) {
+             if(!globalMediaOnly(audio))throw new IllegalStateException("Global effect not appropriate");
+-            attach(new int[]{0}, false, false);
++            attach(new int[]{0}, false, false, false);
+         } else {
+-            try { attach(sessions, true, true); }
+-            catch (RuntimeException mixUnavailable) {
+-                try { attach(sessions, true, false); }
+-                catch (RuntimeException limiterUnavailable) { attach(sessions, false, false); }
++            try { attach(sessions, true, true, true); }
++            catch (RuntimeException enhancedMixUnavailable) {
++                try { attach(sessions, true, true, false); }
++                catch (RuntimeException mixUnavailable) {
++                    try { attach(sessions, true, false, true); }
++                    catch (RuntimeException enhancedLimiterUnavailable) {
++                        try { attach(sessions, true, false, false); }
++                        catch (RuntimeException limiterUnavailable) { attach(sessions, false, false, false); }
++                    }
++                }
+             }
+         }
+         try {
+@@ -302,6 +351,6 @@ final class AutoCarExtraGainTrial {
+         if (stage != null) stage.close();
+         stage = null;
+         route = null;
+-        global = limited = stereo = mixer = false;
++        global = limited = stereo = mixer = reinforced = false;
+     }
+ }
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterLoudnessPolicy.java b/app/src/main/java/org/androidguardian/app/BoosterLoudnessPolicy.java
+new file mode 100644
+index 0000000..473e988
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/BoosterLoudnessPolicy.java
+@@ -0,0 +1,17 @@
++package org.androidguardian.app;
++
++/** Modest level-dependent makeup before the existing peak limiter, never global. */
++final class BoosterLoudnessPolicy {
++    static final float MAX_MAKEUP_DB = 2f;
++    static final float ATTACK_MS = 10f, RELEASE_MS = 180f;
++    static final float THRESHOLD_DB = -6f, KNEE_DB = 3f;
++    static final float CUTOFF_HZ = 20000f;
++    private BoosterLoudnessPolicy() {}
++    static float fraction(int gainMb) {
++        return Math.max(0, Math.min(AutoCarExtraGainPolicy.MAX_GAIN_MB, gainMb))
++            / (float)AutoCarExtraGainPolicy.MAX_GAIN_MB;
++    }
++    static float makeupDb(int gainMb) { return MAX_MAKEUP_DB * fraction(gainMb); }
++    static float ratio(int gainMb) { return 1f + .25f * fraction(gainMb); }
++    static boolean enabled(int gainMb) { return gainMb > 0; }
++}
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index 2598663..9e1f23b 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -456,7 +456,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+-                +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
++                +"O ganho direto é de até +6,02 dB com limitador ou +3 dB no modo básico. Em sessões compatíveis, o compressor acrescenta até +2 dB nos trechos menos intensos antes do limitador. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                 +"Não há ganho global. Mudança de saída exige nova autorização. Se a sessão de áudio falhar, o ganho é removido e só retorna após nova validação da sessão. O Android pode interromper o serviço.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java b/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java
+new file mode 100644
+index 0000000..626b9b3
+--- /dev/null
++++ b/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java
+@@ -0,0 +1,20 @@
++package org.androidguardian.app;
++import org.junit.Test;
++import static org.junit.Assert.*;
++public class BoosterLoudnessPolicyTest {
++    @Test public void boundedGradualAndNeutralAtZero(){
++        assertEquals(0f,BoosterLoudnessPolicy.makeupDb(0),0f);
++        assertEquals(1f,BoosterLoudnessPolicy.ratio(0),0f);
++        assertFalse(BoosterLoudnessPolicy.enabled(0));
++        assertEquals(2f,BoosterLoudnessPolicy.makeupDb(602),.001f);
++        assertEquals(1.25f,BoosterLoudnessPolicy.ratio(602),.001f);
++        assertEquals(2f,BoosterLoudnessPolicy.makeupDb(9999),.001f);
++        assertEquals(0f,BoosterLoudnessPolicy.makeupDb(-1),0f);
++        float previous=0f;
++        for(int step=0;step<=100;step++){
++            float makeup=BoosterLoudnessPolicy.makeupDb(AutoCarExtraGainPolicy.gain(step,602));
++            assertTrue(makeup>=previous&&makeup<=2f);
++            previous=makeup;
++        }
++    }
++}
