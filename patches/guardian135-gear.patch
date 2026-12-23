@@ -1,0 +1,71 @@
+diff --git a/app/src/main/java/org/androidguardian/app/GuardianHome.java b/app/src/main/java/org/androidguardian/app/GuardianHome.java
+index 2b3847e..a3c3a94 100644
+--- a/app/src/main/java/org/androidguardian/app/GuardianHome.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianHome.java
+@@ -82,7 +82,6 @@ final class GuardianHome {
+         actions.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+         icon(actions,GuardianGlyph.Kind.NX_BELL,t("Histórico de monitoramento","Monitoring history","Historial de monitoreo"),history);
+         icon(actions,GuardianGlyph.Kind.NX_PROFILE,t("Minha conta Guardian","My Guardian account","Mi cuenta Guardian"),profile);
+-        icon(actions,GuardianGlyph.Kind.NX_GEAR,t("Configurações","Settings","Configuración"),settings);
+         FrameLayout.LayoutParams toolbar=new FrameLayout.LayoutParams(width,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+         toolbar.topMargin=Math.max(0,heroH*103/544-dp(24));
+         hero.addView(actions,toolbar);
+diff --git a/app/src/main/java/org/androidguardian/app/MainActivity.java b/app/src/main/java/org/androidguardian/app/MainActivity.java
+index 5e8edc2..73555e9 100644
+--- a/app/src/main/java/org/androidguardian/app/MainActivity.java
++++ b/app/src/main/java/org/androidguardian/app/MainActivity.java
+@@ -1191,7 +1191,6 @@ public class MainActivity extends Activity {
+    top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+    top.addView(nxIconButton(GuardianGlyph.Kind.NX_BELL,"Histórico de monitoramento",this::showHistory),new LinearLayout.LayoutParams(dp(48),dp(48)));
+    top.addView(nxIconButton(GuardianGlyph.Kind.NX_PROFILE,"Minha conta Guardian",this::openGuardianProfile),new LinearLayout.LayoutParams(dp(48),dp(48)));
+-   top.addView(nxIconButton(GuardianGlyph.Kind.NX_GEAR,"Configurações e aparência",this::openNxSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));
+    root.addView(top,new LinearLayout.LayoutParams(-1,-2));
+  }
+  private CharSequence nxFeatureText(String title,String sub){
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
+index 4e6443a..43ef006 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarSettingsNavigationTest.java
+@@ -123,9 +123,10 @@ public class AutoCarSettingsNavigationTest {
+             .putBoolean(GuardianHome.PREF,false).putBoolean("directHomeV1",true).putString("language","PT").commit();
+         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
+             MainActivity a=c.get();settle();
+-            View gear=icon(root(a),"Configurações");
+-            if(gear==null)gear=icon(root(a),"Configurações e aparência");
+-            assertNotNull(gear);gear.performClick();settle();
++            assertNull(icon(root(a),"Configurações"));
++            assertNull(icon(root(a),"Configurações e aparência"));
++            View gear=find(root(a),"Ajustes");
++            assertNotNull(gear);assertTrue(gear.performClick());settle();
+             Dialog dialog=ShadowDialog.getLatestDialog();assertNotNull(dialog);assertTrue(dialog.isShowing());
+             assertTrue(find(dialog.getWindow().getDecorView(),"Configurações do AutoCar").performClick());
+             Intent intent=shadowOf(a).getNextStartedActivity();
+diff --git a/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java b/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java
+index c1cabf3..9723575 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/GuardianScreenCheckTest.java
+@@ -103,6 +103,9 @@ public class GuardianScreenCheckTest {
+             assertNotNull(find(home,"Apps"));
+             if(show)capture(a,name);
+             if(theme>=GuardianPanel.FIRST){
++                assertNull(icon(home,"Configurações"));
++                assertNull(icon(home,"Configurações e aparência"));
++                assertEquals(1L,texts(home).stream().filter(t->"Ajustes".contentEquals(t.getText())).count());
+                 assertNotNull(find(home,"Ajustes"));
+                 assertNotNull(find(home,"AutoCAR 3D"));
+             }
+@@ -237,7 +240,13 @@ public class GuardianScreenCheckTest {
+             settle();
+             assertNotNull(find(root(c.get()),"Acessibilidade"));
+             c.recreate();settle();
+-            assertTrue(icon(root(c.get()),"Configurações").performClick());
++            ViewGroup home=root(c.get());
++            assertNull(icon(home,"Configurações"));
++            assertNull(icon(home,"Configurações e aparência"));
++            assertNotNull(icon(home,"Histórico de monitoramento"));
++            assertNotNull(icon(home,"Minha conta Guardian"));
++            assertEquals(1L,texts(home).stream().filter(t->"Ajustes".contentEquals(t.getText())).count());
++            assertTrue(find(home,"Ajustes").performClick());
+             assertTrue(find(dialog(),"Aparência").performClick());
+             settle();
+             android.app.AlertDialog options=(android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
