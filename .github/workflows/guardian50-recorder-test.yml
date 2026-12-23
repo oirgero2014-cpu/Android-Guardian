@@ -1,7 +1,7 @@
-name: Guardian 0.22.62 - Shizuku and ADB connection validation
+name: Guardian 0.22.63 - Single home settings button validation
 on:
   push:
-    branches: [guardian134-connections]
+    branches: [guardian135-single-settings]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -84,7 +84,10 @@ jobs:
           echo 'd4ce0bf22157eafe6bef0939ee11fe1590ef8e206a1b50336b1d4e70445c1cf9  patches/guardian134-connections.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian134-connections.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian134-connections.patch
-      - name: Advance only the version metadata to Build 134
+          echo '29c378bd0477279501865ae79c88f33f3d57f66432ce91bbced2e23e544f370e  patches/guardian135-gear.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian135-gear.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian135-gear.patch
+      - name: Advance only the version metadata to Build 135
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -96,14 +99,14 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 134; versionName '0.22.62'"))
+          p.write_text(s.replace(old, "versionCode 135; versionName '0.22.63'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify recorder, panel and volume regression tests
         working-directory: Guardian48-Fonte-116-r11-revisada
-        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.GuardianAudioForegroundTest' --tests 'org.androidguardian.app.WatchLockScreenTest' --tests 'org.androidguardian.app.CrystalCatalogScreenTest' --tests 'org.androidguardian.app.GuardianScreenCheckTest.esmeralda' --tests 'org.androidguardian.app.GuardianScreenCheckTest.clearTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.blackTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.whiteTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.existingAppearanceAndRotation' --no-daemon
+        run: gradle -PguardianUnsigned=true -PguardianScreens=true :app:testDebugUnitTest --tests 'org.androidguardian.app.RemovedBluetoothCardTest' --tests 'org.androidguardian.app.GuardianUniversalGearTest' --tests 'org.androidguardian.app.AutoCarConnectionPanelTest' --tests 'org.androidguardian.app.PhoneRecorderTest' --tests 'org.androidguardian.app.AutoCarR4Test' --tests 'org.androidguardian.app.GuardianAudioForegroundTest' --tests 'org.androidguardian.app.WatchLockScreenTest' --tests 'org.androidguardian.app.CrystalCatalogScreenTest' --tests 'org.androidguardian.app.GuardianScreenCheckTest.esmeralda' --tests 'org.androidguardian.app.GuardianScreenCheckTest.clearTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.blackTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.whiteTheme' --tests 'org.androidguardian.app.GuardianScreenCheckTest.existingAppearanceAndRotation' --tests 'org.androidguardian.app.AutoCarSettingsNavigationTest.guardianMainGearOpensSameSettings' --no-daemon
       - name: Preserve the tested unsigned release candidate
         shell: bash
         run: |
@@ -154,8 +157,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='134' versionName='0.22.62'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.62'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='135' versionName='0.22.63'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.63'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -172,15 +175,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='134' versionName='0.22.62'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='135' versionName='0.22.63'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.62-Build134.apk
-          sha256sum release/Guardian-0.22.62-Build134.apk
+          cp "$signed" release/Guardian-0.22.63-Build135.apk
+          sha256sum release/Guardian-0.22.63-Build135.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.62-build134-signed
-          path: release/Guardian-0.22.62-Build134.apk
+          name: guardian-0.22.63-build135-signed
+          path: release/Guardian-0.22.63-Build135.apk
           if-no-files-found: error
           retention-days: 7
