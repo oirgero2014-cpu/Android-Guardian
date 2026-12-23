@@ -1,0 +1,276 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index f1e0a45..444d32f 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -256,6 +256,21 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             require(onUi(()->last[0]!=beforePause&&!screen.extraGain.globalMix()
+                 &&screen.extraGain.valid(audio)),"session not revalidated");
+             report.putString("continuity","PASS_AUTOMATIC_BOOSTER_REATTACH");
++            // Simulate a seek that invalidates the old DSP while media keeps playing.
++            KnownTrack beforeEffectLoss=last[0];
++            onUi(()->{screen.extraGain.close();return null;});
++            require(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING,"seek simulation paused player");
++            long effectDeadline=SystemClock.elapsedRealtime()+22000;
++            while(!onUi(()->last[0]!=beforeEffectLoss&&screen.extraGain.active()
++                &&screen.extraGain.confirmedLeft()==AutoCarExtraGainPolicy.gain(100,screen.extraGain.ceiling()))){
++                require(SystemClock.elapsedRealtime()<effectDeadline,"vanished effect failed to reattach");
++                require(onUi(()->control(screen.getWindow().getDecorView(),"Desativar Booster")!=null),
++                    "effect interruption disabled authorization");
++                SystemClock.sleep(200);
++            }
++            require(beforeEffectLoss.closed,"retired source leaked");
++            require(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==normal,"recovery changed system volume");
++            report.putString("seek_recovery","PASS_EFFECT_RECOVERY_WHILE_PLAYING");
+             onUi(()->{
+                 last[0].callback.accept(new int[0]);
+                 require(!screen.extraGain.active()&&last[0].closed,"background session loss didn't release effect");
+@@ -264,6 +279,21 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             report.putString("background","PASS_LEAVE_PANEL_AND_RELEASE");
+             SystemClock.sleep(350);
+             require(track.getPlaybackHeadPosition()!=lastHead,"release interrupted playback");
++            long permissionDeadline=SystemClock.elapsedRealtime()+18000;
++            while(!onUi(()->screen.extraGain.active())){
++                require(SystemClock.elapsedRealtime()<permissionDeadline,"no reattach before opt-out check");
++                SystemClock.sleep(200);
++            }
++            try{
++                require(onUi(()->ShizukuUsage.setEnabled(app,false)),"could not pause Guardian use");
++                SystemClock.sleep(1200);
++                require(onUi(()->!screen.extraGain.active()
++                    &&control(screen.getWindow().getDecorView(),"Desativar Booster")==null),
++                    "explicit Shizuku opt-out did not cancel Booster");
++            }finally{onUi(()->ShizukuUsage.setEnabled(app,true));}
++            SystemClock.sleep(2500);
++            require(onUi(()->!screen.extraGain.active()),"permission resume rearmed Booster without consent");
++            report.putString("permission_opt_out","PASS_PERMISSION_OPT_OUT");
+             report.putString("checks","PASS_REAL_GAIN_WITHOUT_MIC");
+         }finally{
+             runOnMainSync(screen::finish);
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+index 2e4fccb..aa3e4aa 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+@@ -37,7 +37,7 @@ final class AutoCarConnectionPanel extends LinearLayout {
+     private long permissionUntil=0;
+     private boolean updating;
+     private final Shizuku.OnRequestPermissionResultListener permissionListener=(code,result)->{
+-        if(code==REQUEST)post(()->{permissionUntil=0;refresh();});
++        if(code==REQUEST)post(()->{permissionUntil=0;GuardianMonitorService.onShizukuUsageChanged();refresh();});
+     };
+     AutoCarConnectionPanel(Activity activity){
+         super(activity);host=activity;prefs=host.getSharedPreferences(PREF,Context.MODE_PRIVATE);
+@@ -151,9 +151,9 @@ final class AutoCarConnectionPanel extends LinearLayout {
+             adbSwitch.setChecked(adb);adbSwitch.setEnabled(LocalDiagnosticAccess.supported());
+             adbSwitch.setContentDescription(adb?"Pausar diagnóstico ADB/DUMP":"Ativar diagnóstico ADB/DUMP");
+         }finally{updating=false;}
+-        String s=pending?"Aguardando autorização":active?"Conectado":state==ShizukuUsage.State.PAUSED?"Pausado":
++        String s=pending?"Aguardando autorização":active?"Autorizado · ativo":state==ShizukuUsage.State.PAUSED?"Uso pausado":
+             state==ShizukuUsage.State.NEEDS_PERMISSION?"Falta autorizar":state==ShizukuUsage.State.UNSUPPORTED?"Indisponível":"Desconectado";
+-        String a=!LocalDiagnosticAccess.supported()?"Indisponível":adb?"DUMP autorizado":has?"Uso local pausado":"Configurar DUMP";
++        String a=!LocalDiagnosticAccess.supported()?"Indisponível":adb?(LocalDiagnosticAccess.lastReading(host)==1?"DUMP · leitura válida":LocalDiagnosticAccess.lastReading(host)<0?"DUMP · leitura falhou":"DUMP ativo · não testado"):has?"Uso local pausado":"Configurar DUMP";
+         if(!s.contentEquals(shizukuStatus.getText()))shizukuStatus.setText(s);
+         if(!a.contentEquals(adbStatus.getText()))adbStatus.setText(a);
+         shizukuStatus.setTextColor(active?(GuardianPanel.light(style)?0xff08783f:GREEN):GuardianPanel.muted(style));adbStatus.setTextColor(adb?(GuardianPanel.light(style)?0xff205d88:BLUE):GuardianPanel.muted(style));
+@@ -161,7 +161,7 @@ final class AutoCarConnectionPanel extends LinearLayout {
+     private void changeShizuku(){
+         ShizukuUsage.State state=ShizukuUsage.state(host);
+         if(state==ShizukuUsage.State.AUTHORIZED){
+-            ShizukuUsage.setEnabled(host,false);
++            if(!ShizukuUsage.setEnabled(host,false)){Toast.makeText(host,"Não foi possível pausar o Shizuku.",Toast.LENGTH_SHORT).show();refresh();return;}
+             GuardianMonitorService.onShizukuUsageChanged();refresh();return;
+         }
+         if(state==ShizukuUsage.State.PAUSED){
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterContinuity.java b/app/src/main/java/org/androidguardian/app/BoosterContinuity.java
+index 67d0e6a..f61331e 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterContinuity.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterContinuity.java
+@@ -6,6 +6,7 @@ final class BoosterContinuity {
+     private boolean armed, looking;
+     private long retryAt, lookupAt;
+     boolean armed(){return armed;}
++    boolean lookupPending(){return looking;}
+     void enable(){armed=true;looking=false;retryAt=0;}
+     void disable(){armed=false;looking=false;retryAt=0;}
+     boolean beginLookup(long now){
+@@ -15,4 +16,6 @@ final class BoosterContinuity {
+     boolean lookupExpired(long now){return looking&&now-lookupAt>=LOOKUP_MS;}
+     void attached(){looking=false;}
+     void waitAgain(long now){looking=false;retryAt=now+RETRY_MS;}
++    // Effect errors are retried more slowly; never keep an unverified effect active.
++    void effectFailed(long now){looking=false;retryAt=now+5000L;}
+ }
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterSessionSource.java b/app/src/main/java/org/androidguardian/app/BoosterSessionSource.java
+index aeeb6ea..c0a0747 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterSessionSource.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterSessionSource.java
+@@ -9,5 +9,6 @@ interface BoosterSessionSource extends AutoCloseable {
+         BoosterSessionSource create(Activity activity, int[] playerUids, Consumer<int[]> changed);
+     }
+     void start();
++    default boolean authorized(){return true;}
+     @Override void close();
+ }
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterSessions.java b/app/src/main/java/org/androidguardian/app/BoosterSessions.java
+index 33e0ea9..88b4e0b 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterSessions.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterSessions.java
+@@ -46,6 +46,8 @@ final class BoosterSessions extends AudioManager.AudioPlaybackCallback implement
+         }
+     }
+ 
++    @Override public boolean authorized(){return shizuku();}
++
+     private boolean shizuku() {
+         return ShizukuUsage.state(activity) == ShizukuUsage.State.AUTHORIZED;
+     }
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index b923601..2598663 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -52,7 +52,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     @Override protected boolean applySessionMix(int[] levels){
+         if(!extraGain.supportsMix())return false;
+         try{extraGain.configureMix(getSystemService(AudioManager.class),SESSION_BASE_VOLUME,levels);return true;}
+-        catch(RuntimeException unavailable){stopExtraGain("O Android recusou o ajuste DSP da sessão.");return false;}
++        catch(RuntimeException unavailable){recoverEffect("O Android recusou o ajuste DSP da sessão.");return false;}
+     }
+     private boolean draggingExtra;
+     private android.app.AlertDialog boostConfirmation;
+@@ -458,7 +458,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+                 +"O limite é de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+-                +"Não há ganho global. Mudança de saída ou perda de controle do efeito exige nova autorização. O Android pode interromper o serviço.")
++                +"Não há ganho global. Mudança de saída exige nova autorização. Se a sessão de áudio falhar, o ganho é removido e só retorna após nova validação da sessão. O Android pode interromper o serviço.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+             .setPositiveButton("Ativar",(d,w)->{if(accept.isChecked())startExtraGain(step);}).create();
+         boostConfirmation=dialog;
+@@ -695,11 +695,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             }
+             refreshExtraGainControls();
+             if(!draggingExtra)extraSlider.confirmAdjustment();
+-        }catch(RuntimeException e){stopExtraGain("Ganho encerrado. Mecanismo ou saída indisponível.");}
++        }catch(RuntimeException e){recoverEffect("Mecanismo ou saída indisponível.");}
+     }
+     private void advanceGain(){applyGain(true);}
+     private void applyGain(boolean timed){
+         if(!extraGain.active())return;
++        if(!ShizukuUsage.enabled(this)){stopExtraGain("Shizuku pausado no Guardian.");return;}
++        if(gainSessions==null||!gainSessions.authorized()){suspendGain("Booster habilitado · aguardando autorização Shizuku");return;}
+         long started=android.os.SystemClock.uptimeMillis();
+         try{
+             if((!resumed&&!GuardianAudioForegroundService.owns(audioLease))||isFinishing()||isDestroyed())throw new IllegalStateException();
+@@ -731,7 +733,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                     suspendGain("Booster habilitado · aguardando música");return;
+                 }
+             }catch(RuntimeException ignored){}
+-            stopExtraGain("Ganho encerrado: mecanismo ou rota indisponível.");
++            recoverEffect("Mecanismo ou rota indisponível.");
+         }
+     }
+     private int[] gainPlayerUids(){
+@@ -779,6 +781,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         extraStatus.setText(message+" · sem amplificação");
+         refreshMixerControls();refreshExtraGainControls();
+     }
++    private void recoverEffect(String message){
++        try{
++            AudioManager audio=getSystemService(AudioManager.class);
++            if(continuity.armed()&&ShizukuUsage.enabled(this)&&authorizedEnvironment(audio)){
++                suspendGain("Booster habilitado · recuperando sessão. "+message);
++                continuity.effectFailed(android.os.SystemClock.elapsedRealtime());
++                return;
++            }
++        }catch(RuntimeException ignored){}
++        stopExtraGain(message+" Confirme novamente.");
++    }
+     private boolean authorizedEnvironment(AudioManager audio){
+         return !isFinishing()&&!isDestroyed()
+             &&(resumed||GuardianAudioForegroundService.owns(audioLease))
+@@ -791,7 +804,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             return;
+         }
+         if(gainSessions!=null){
+-            if(continuity.lookupExpired(now))suspendGain("Booster habilitado · aguardando sessão compatível");
++            if(!continuity.lookupPending())recoverEffect("Efeito anterior encerrado.");
++            else if(continuity.lookupExpired(now))suspendGain("Booster habilitado · aguardando sessão compatível");
+             return;
+         }
+         if(!continuity.beginLookup(now))return;
+@@ -817,12 +831,13 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     }
+     private void startExtraGainEngine(int[] sessions){
+         if(gainSessions==null||!continuity.armed())return;
++        if(!ShizukuUsage.enabled(this)){stopExtraGain("Shizuku pausado no Guardian.");return;}
+         try{
+             AudioManager audio=getSystemService(AudioManager.class);
+             if(!authorizedEnvironment(audio)){
+                 stopExtraGain("Saída ou controle de áudio mudou. Confirme novamente.");return;
+             }
+-            if(sessions==null||sessions.length==0||!AutoCarExtraGainTrial.mediaPlaying(audio)){
++            if(!gainSessions.authorized()||sessions==null||sessions.length==0||!AutoCarExtraGainTrial.mediaPlaying(audio)){
+                 suspendGain("Booster habilitado · aguardando sessão compatível. "+missingSessionHint());return;
+             }
+             // Never transfer a live effect: detach first, then attach only to newly verified IDs.
+@@ -838,17 +853,19 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             }
+             extraSlider.setProgress(gainPlan.maxRequested());
+             refreshMixerControls();
++            if(!extraGain.active())return;
+             if(gainPlan.pending()){
+                 extraStatus.setText("Aplicando ganho gradual de "+gainPlan.maxRequested()+"%…");
+                 ui.postDelayed(gainTick,AutoCarExtraGainPolicy.INTERVAL_MS);
+             }else showBypass(false);
+             refreshExtraGainControls();extraSlider.confirmAdjustment();
+         }catch(RuntimeException failure){
+-            stopExtraGain("O Android não liberou o efeito para esta música. Confira a saída e ative novamente.");
++            recoverEffect("O Android não liberou o efeito para esta música.");
+         }
+     }
+     private void checkExtraGain(){
+         if(!continuity.armed())return;
++        if(!ShizukuUsage.enabled(this)){stopExtraGain("Shizuku pausado no Guardian.");return;}
+         try{
+             AudioManager audio=getSystemService(AudioManager.class);
+             if(!authorizedEnvironment(audio)){
+@@ -856,18 +873,21 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             }
+             long now=android.os.SystemClock.elapsedRealtime();
+             if(extraGain.active()){
++                if(gainSessions==null||!gainSessions.authorized()){
++                    suspendGain("Booster habilitado · aguardando autorização Shizuku");return;
++                }
+                 if(!AutoCarExtraGainTrial.mediaPlaying(audio)){
+                     suspendGain("Booster habilitado · aguardando música");return;
+                 }
+                 if(!extraGain.valid(audio)){
+                     if(authorizedEnvironment(audio)&&!AutoCarExtraGainTrial.mediaPlaying(audio))
+                         suspendGain("Booster habilitado · aguardando música");
+-                    else stopExtraGain("Controle do efeito mudou. Confirme novamente.");
++                    else recoverEffect("Controle do efeito mudou.");
+                 }
+                 return;
+             }
+             pollActivation(audio,now);
+-        }catch(RuntimeException failure){stopExtraGain("Não foi possível verificar a saída de áudio.");}
++        }catch(RuntimeException failure){recoverEffect("Não foi possível verificar a sessão de áudio.");}
+     }
+     private void stopExtraGain(String message){
+         continuity.disable();
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java b/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java
+index 5cfc8f4..b696c6c 100644
+--- a/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java
++++ b/app/src/test/java/org/androidguardian/app/BoosterContinuityTest.java
+@@ -21,4 +21,12 @@ public class BoosterContinuityTest {
+         p.confirm(0,0);assertEquals(60,p.maxRequested());assertEquals(2,p.next(0,true));
+         assertEquals(0,p.next(1,false));
+     }
++    @Test public void vanishedEffectKeepsConsentAndRetriesWithBackoff(){
++        BoosterContinuity c=new BoosterContinuity();c.enable();
++        assertTrue(c.beginLookup(0));assertTrue(c.lookupPending());
++        c.attached();assertFalse(c.lookupPending());
++        c.effectFailed(1000);assertTrue(c.armed());assertFalse(c.lookupPending());
++        assertFalse(c.beginLookup(5999));assertTrue(c.beginLookup(6000));
++        c.disable();assertFalse(c.beginLookup(12000));
++    }
+ }
