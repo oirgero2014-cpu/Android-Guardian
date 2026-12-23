@@ -1,0 +1,112 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 003d7bb..6166935 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -5,6 +5,8 @@
+   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
++  <!-- User-confirmed exception for the core, opt-in Watch recovery feature. -->
++  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+   <!-- Accessibility/security catalog exception: the narrow AccessibilityService query is retained below,
+diff --git a/app/src/main/java/org/androidguardian/app/MainActivity.java b/app/src/main/java/org/androidguardian/app/MainActivity.java
+index 2100ab0..94120e4 100644
+--- a/app/src/main/java/org/androidguardian/app/MainActivity.java
++++ b/app/src/main/java/org/androidguardian/app/MainActivity.java
+@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
+  private ScrollView scroll;
+  private int filter=0;
+  private TextView monitorLabel,watchTitle,watchStatus,watchdogStatus;
+- private Button watchdogButton;
++ private Button watchdogButton,watchBatteryButton;
+  private WatchRadar radar;
+  private View serviceHeading;
+  private final Map<String,Button> watchLocks=new LinkedHashMap<>();
+@@ -517,9 +517,11 @@ public class MainActivity extends Activity {
+      boolean armed=authorized&&GuardianMonitorService.active&&MonitorPreferences.sessionRequested(this);
+      boolean unrestricted=armed&&GuardianWatchdog.exempt(this);
+      String guard=!authorized?"Desativado":!armed?"Autorizado · inicie o monitor"
+-         :unrestricted?"Ativo · recuperação automática":"Autorizado · bateria ainda restrita";
++         :unrestricted?"Ativo · recuperação automática":"Ativo · retomada limitada pela bateria";
+      watchdogStatus.setText(guard);
+-     paintControlLock(watchdogButton,unrestricted,authorized?"Desativar cão de guarda":"Ativar cão de guarda",guard);
++     paintControlLock(watchdogButton,armed,authorized?"Desativar cão de guarda":"Ativar cão de guarda",guard);
++     if(watchBatteryButton!=null)watchBatteryButton.setVisibility(
++         authorized&&!GuardianWatchdog.exempt(this)?View.VISIBLE:View.GONE);
+    }
+    if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
+    if(reviewButton!=null)reviewButton.setEnabled(!pending && (ShizukuUsage.enabled(this)||LocalDiagnosticAccess.usable(this)));
+@@ -575,6 +577,14 @@ public class MainActivity extends Activity {
+       }).show();
+  }
+  private void openWatchBatterySettings(){
++   if(MonitorPreferences.watchdogEnabled(this)&&!GuardianWatchdog.exempt(this)){
++     try{
++       // Android shows the package-specific consent dialog; never grant it from code.
++       startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
++           android.net.Uri.parse("package:"+getPackageName())));
++       return;
++     }catch(RuntimeException ignored){ /* Manufacturer may not implement the dialog. */ }
++   }
+    try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+    catch(RuntimeException e){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+       catch(RuntimeException ignored){Toast.makeText(this,"Abra as configurações de bateria do Guardian no Android.",Toast.LENGTH_LONG).show();}}
+@@ -637,7 +647,7 @@ public class MainActivity extends Activity {
+    int previous=scroll==null?0:scroll.getScrollY();
+    radar=null;watchTitle=null;watchStatus=null;
+    watchLocks.clear();displayedWatchRunning=null;
+-   monitorLabel=null; watchdogStatus=null; watchdogButton=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
++   monitorLabel=null; watchdogStatus=null; watchdogButton=null; watchBatteryButton=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+    if(GuardianNavigation.handlesBack(page) && !backRegistered){
+      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+      backRegistered=true;
+@@ -733,6 +743,8 @@ public class MainActivity extends Activity {
+    label(guardWords,"Cão de guarda",14,FG,true,Gravity.START);
+    watchdogStatus=label(guardWords,"",13,SUB,false,Gravity.START);
+    watchdogButton=controlLock(guardStrip,this::toggleWatchdog);
++   watchBatteryButton=button(hero,"Autorizar bateria sem restrições",this::openWatchBatterySettings);
++   watchBatteryButton.setVisibility(View.GONE);
+    label(l,"Acesso rápido",20,FG,true,Gravity.START);
+    LinearLayout first=watchTileRow(l,narrow);
+    Button diagnostic=watchTile(first,"Diagnóstico Shizuku",ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Autorizado":"Verificar conexão",GuardianGlyph.Kind.TERMINAL,this::requestDiagnostic,narrow);
+diff --git a/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java b/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
+index c66cc3f..adf59b4 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
+@@ -61,11 +61,33 @@ public class WatchLockScreenTest {
+             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
+             assertEquals("Vigia ativo",first.getText().toString());
+             assertTrue(monitorLock.isSelected());assertFalse(guardLock.isSelected());
++            assertTrue(MonitorPreferences.setSessionRequested(app,true));
++            assertTrue(MonitorPreferences.setWatchdogEnabled(app,true));
++            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
++            assertTrue("battery policy must not make an authorized active watchdog look off",guardLock.isSelected());
++            assertEquals("Desativar cão de guarda",guardLock.getContentDescription());
++            if(!GuardianWatchdog.exempt(app)){
++                assertNotNull(find(root(c.get()),"Ativo · retomada limitada pela bateria"));
++                View battery=find(root(c.get()),"Autorizar bateria sem restrições");
++                assertEquals(View.VISIBLE,battery.getVisibility());
++                assertTrue(battery.performClick());
++                Intent requested=Shadows.shadowOf(c.get()).getNextStartedActivity();
++                assertNotNull(requested);
++                assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,requested.getAction());
++                assertEquals("package:"+app.getPackageName(),requested.getDataString());
++            }
++            assertTrue(guardLock.performClick());assertFalse(MonitorPreferences.watchdogEnabled(app));
++            assertTrue(monitorLock.isSelected());assertFalse(guardLock.isSelected());
+             assertEquals(0xff32ef9a,first.getCurrentTextColor());
+             assertEquals("Vigia desativado",second.getText().toString());
+             assertTrue(first.performClick());
+             assertFalse(PermissionSelection.read(app).contains(FIRST));
+             assertFalse(PermissionSelection.read(app).contains(SECOND));
+-        }finally{GuardianMonitorService.active=false;}
++        }finally{
++            GuardianMonitorService.active=false;
++            MonitorPreferences.setSessionRequested(app,false);
++            MonitorPreferences.setWatchdogEnabled(app,false);
++            GuardianWatchdog.cancel(app);
++        }
+     }
+ }
