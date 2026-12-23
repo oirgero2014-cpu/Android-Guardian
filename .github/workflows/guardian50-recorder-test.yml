@@ -122,6 +122,28 @@ jobs:
           assert "'.test50recorder'" in s
           p.write_text(s.replace(old, "versionCode 142; versionName '0.22.70'"))
           PY
+      - name: Use Google-hosted mirror of Maven Central for CI dependencies
+        working-directory: Guardian48-Fonte-116-r11-revisada
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          count = 0
+          for p in sorted(set(Path('.').rglob('*.gradle')) | set(Path('.').rglob('*.gradle.kts'))):
+              if any(part in {'.gradle', 'build'} for part in p.parts):
+                  continue
+              old = p.read_text()
+              new, n = re.subn(r'\bmavenCentral\s*\(\s*\)', 'maven { url = uri("' + mirror + '") }', old)
+              if n:
+                  p.write_text(new)
+                  count += n
+                  print(f'{p}: redirected {n} Central repositories')
+          if not count:
+              raise SystemExit('No Maven Central declarations found')
+          PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
         run: gradle -PguardianUnsigned=true :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
