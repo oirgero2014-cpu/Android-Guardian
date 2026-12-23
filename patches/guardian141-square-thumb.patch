@@ -1,0 +1,69 @@
+diff --git a/app/src/main/java/org/androidguardian/app/AudioGlass.java b/app/src/main/java/org/androidguardian/app/AudioGlass.java
+index 20a80dd..c800514 100644
+--- a/app/src/main/java/org/androidguardian/app/AudioGlass.java
++++ b/app/src/main/java/org/androidguardian/app/AudioGlass.java
+@@ -40,7 +40,9 @@ final class AudioGlass extends Drawable {
+         s.setContentDescription("Personalizar AutoCar");
+     }
+     static Drawable silverThumb(float d,int accent){
+-        int size=Math.round(20*d);
++        return silverThumb(d,accent,Math.round(20*d));
++    }
++    static Drawable silverThumb(float d,int accent,int size){
+         int rim=Math.max(1,Math.round(d));
+         GradientDrawable frame=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+             new int[]{0xfff7fcff,accent,0xff9caebc,accent});
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index 8eb42ea..80aa3bc 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -572,22 +572,10 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private void boosterSlider(ExtraGainSeekBar s){
+         int accent=boosterAccent(),secondary=boosterSecondary();
+         AudioGlass.slider(s,accent); // Retain native interaction and haptic feedback.
+-        int thumbSize=dp(24),rim=dp(1);
+-        GradientDrawable frame=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+-            new int[]{0xffefffff,0xff8aafbc,secondary,0xff304b56});
+-        frame.setShape(GradientDrawable.OVAL);frame.setSize(thumbSize,thumbSize);
+-        GradientDrawable lens=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+-            boosterTheme==0?new int[]{0xffd7f9f8,0xff71989f,0xff355963,0xff25414c,0xffb1d9da}:
+-            new int[]{0xffe1f4f8,0xff688892,0xffc7dfe3,0xff284b54,0xffa7c8ce});
+-        lens.setShape(GradientDrawable.OVAL);
+-        if(boosterTheme==0){
+-            lens.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+-            lens.setGradientCenter(.26f,.22f);lens.setGradientRadius(thumbSize*.86f);
+-        }
+-        android.graphics.drawable.LayerDrawable thumb=new android.graphics.drawable.LayerDrawable(
+-            new android.graphics.drawable.Drawable[]{frame,lens});
+-        thumb.setLayerInset(1,rim,rim,rim,rim);
+-        s.setThumb(thumb);s.setThumbOffset(thumbSize/2);
++        int thumbSize=dp(24);
++        // Match the metallic rounded-square thumb of the other audio control.
++        s.setThumb(AudioGlass.silverThumb(getResources().getDisplayMetrics().density,accent,thumbSize));
++        s.setThumbOffset(thumbSize/2);
+         s.setPadding(dp(16),0,dp(16),0);
+         GradientDrawable track=boosterTheme==0?new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+             new int[]{0xff10262d,0xff32494f,0xff253943}):new GradientDrawable();
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+index eb3b353..3264867 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -123,6 +123,18 @@ public class AutoCarR4Test {
+             png(booster,"Guardian-0.22.55-Volume-Booster");
+             assertNotNull(byDesc(booster,"Diminuir ganho extra"));
+             assertNotNull(byDesc(booster,"Aumentar ganho extra"));
++            SeekBar gain=(SeekBar)byDesc(booster,"Ganho adicional de áudio, de zero a cem por cento do limite compatível com a sessão e o limitador");
++            assertNotNull(gain);
++            assertEquals(100,gain.getMax());assertEquals(0,gain.getProgress());
++            android.graphics.drawable.LayerDrawable thumb=(android.graphics.drawable.LayerDrawable)gain.getThumb();
++            assertEquals(2,thumb.getNumberOfLayers());
++            for(int i=0;i<2;i++){
++                android.graphics.drawable.GradientDrawable layer=(android.graphics.drawable.GradientDrawable)thumb.getDrawable(i);
++                assertEquals(android.graphics.drawable.GradientDrawable.RECTANGLE,layer.getShape());
++                assertTrue(layer.getCornerRadius()>0f);
++                assertEquals(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,layer.getOrientation());
++            }
++            assertEquals(thumb.getIntrinsicWidth()/2,gain.getThumbOffset());
+             assertEquals(15,audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+             assertTrue(find(booster,"Ativar Booster").performClick());
+             AlertDialog confirm=(AlertDialog)ShadowDialog.getLatestDialog();
