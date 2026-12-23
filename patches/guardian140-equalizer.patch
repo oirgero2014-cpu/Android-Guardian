@@ -1,0 +1,254 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index b743061..1c57d1b 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -81,8 +81,19 @@ public final class RecorderBoosterProbe extends Instrumentation {
+         waitForIdleSync();
+     }
+ 
+-    private void authorize(Activity screen) throws Exception {
+-        click(screen,"Aumentar ganho extra");
++    private void authorize(Activity screen) throws Exception {authorize(screen,false);}
++    private void authorize(Activity screen,boolean equalizer) throws Exception {
++        if(equalizer){
++            onUi(()->{
++                View v=control(screen.getWindow().getDecorView(),"Ativar equalização experimental");
++                require(v instanceof android.widget.Switch&&v.isEnabled(),"idle EQ switch unavailable");
++                require(!((android.widget.Switch)v).isChecked(),"EQ activated before consent");
++                v.performClick();
++                require(!((android.widget.Switch)v).isChecked(),"EQ activated before consent dialog");
++                return null;
++            });
++            waitForIdleSync();
++        }else click(screen,"Aumentar ganho extra");
+         onUi(()->{
+             for(View root : WindowInspector.getGlobalWindowViews()){
+                 Button accept=root.findViewById(android.R.id.button1);
+@@ -171,7 +182,21 @@ public final class RecorderBoosterProbe extends Instrumentation {
+                 screen.sessionSource=(activity,uids,listener)->last[0]=new KnownTrack(listener);
+                 return null;
+             });
+-            authorize(screen);
++            authorize(screen,true);
++            SystemClock.sleep(950);
++            require(onUi(()->screen.extraGain.active()&&screen.extraGain.valid(audio)
++                &&screen.extraGain.confirmedLeft()==0&&screen.extraGain.confirmedRight()==0),
++                "EQ authorization must start at zero Booster gain on verified session");
++            final boolean dsp=onUi(()->screen.hasSessionMixer());
++            require(onUi(()->screen.sessionEqualizerApplied()==dsp),"false EQ active status");
++            if(dsp){
++                click(screen,"Vocal");
++                require(onUi(()->screen.sessionEqualizerApplied()&&screen.extraGain.valid(audio)
++                    &&java.util.Arrays.equals(screen.sessionCurve(),GuardianAudioMix.curve(AutoCarEqPolicy.profileCurve(2),0))),
++                    "Vocal DSP curve was not accepted");
++            }
++            report.putString("equalizer_activation",dsp?"PASS_EQ_DIRECT_ACTIVATION_AND_DSP":"PASS_EQ_DIRECT_ACTIVATION_DSP_UNAVAILABLE");
++            click(screen,"Aumentar ganho extra");
+             SystemClock.sleep(950);
+             report.putString("loudness_stage",onUi(()->screen.extraGain.reinforcementActive())
+                 ?"REINFORCEMENT_PARAMETERS_ACCEPTED":"BASE_DSP_FALLBACK");
+@@ -233,6 +258,15 @@ public final class RecorderBoosterProbe extends Instrumentation {
+                 }
+                 SystemClock.sleep(225);
+             }
++            if(dsp){
++                onUi(()->{
++                    View v=control(screen.getWindow().getDecorView(),"Ativar equalização experimental");
++                    require(v instanceof android.widget.Switch&&v.isEnabled(),"EQ unavailable on active session");
++                    v.performClick();
++                    require(screen.sessionEqualizerApplied()&&screen.extraGain.valid(audio),"could not enable EQ on active session");
++                    return null;
++                });
++            }
+             // Switch to the launcher without destroying the panel. The active
+             // session must survive on the visible, stoppable foreground service.
+             getUiAutomation().executeShellCommand("input keyevent KEYCODE_HOME").close();
+@@ -257,6 +291,7 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             }
+             require(onUi(()->last[0]!=beforePause&&!screen.extraGain.globalMix()
+                 &&screen.extraGain.valid(audio)),"session not revalidated");
++            if(dsp)require(onUi(()->screen.sessionEqualizerApplied()&&screen.extraGain.valid(audio)),"EQ not restored after music gap");
+             report.putString("continuity","PASS_AUTOMATIC_BOOSTER_REATTACH");
+             // Simulate a seek that invalidates the old DSP while media keeps playing.
+             KnownTrack beforeEffectLoss=last[0];
+@@ -272,6 +307,7 @@ public final class RecorderBoosterProbe extends Instrumentation {
+             }
+             require(beforeEffectLoss.closed,"retired source leaked");
+             require(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==normal,"recovery changed system volume");
++            if(dsp)require(onUi(()->screen.sessionEqualizerApplied()&&screen.extraGain.valid(audio)),"EQ not restored after seek");
+             report.putString("seek_recovery","PASS_EFFECT_RECOVERY_WHILE_PLAYING");
+             onUi(()->{
+                 last[0].callback.accept(new int[0]);
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+index 98bcab0..0d90b17 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+@@ -37,11 +37,17 @@ public class AutoCarEqualizerActivity extends Activity {
+     private TextView[] values;
+     private Switch eqSwitch;
+     private boolean changingSwitch;
+-    private boolean sessionEq, sessionBass;
++    private boolean sessionEq, sessionBass, sessionEqApplied;
+     private int sessionBassPercent;
+     protected boolean usesSessionMixer(){return false;}
+     protected boolean hasSessionMixer(){return false;}
+     protected boolean applySessionMix(int[] levels){return false;}
++    protected boolean sessionAuthorizationActive(){return false;}
++    protected boolean sessionEffectActive(){return false;}
++    protected void requestSessionEqualizer(){}
++    protected final void markSessionEqualizerRequested(){sessionEq=true;sessionEqApplied=false;}
++    protected final boolean sessionEqualizerApplied(){return sessionEqApplied&&hasSessionMixer();}
++    protected final void restoreSessionEqualizer(){if(sessionEq)updateSessionCurve();}
+     protected final int[] sessionCurve(){
+         return GuardianAudioMix.curve(sessionEq ? curve : new int[AutoCarEqPolicy.anchorCount()],
+             sessionEq && sessionBass ? sessionBassPercent : 0);
+@@ -49,22 +55,25 @@ public class AutoCarEqualizerActivity extends Activity {
+     protected final void syncSessionMixer(){
+         if(!usesSessionMixer() || eqSwitch==null || bassToggle==null)return;
+         boolean available=hasSessionMixer();
+-        if(!available){sessionEq=false;sessionBass=false;sessionBassPercent=0;}
++        if(!available)sessionEqApplied=false;
++        if(!available&&!sessionAuthorizationActive()){sessionEq=false;sessionBass=false;sessionBassPercent=0;}
++        boolean applied=available&&sessionEq&&sessionEqApplied;
+         changingSwitch=true;eqSwitch.setChecked(sessionEq);changingSwitch=false;
+-        eqSwitch.setEnabled(available);
+-        bassToggle.setEnabled(available&&sessionEq);
+-        bassSlider.setEnabled(available&&sessionEq&&sessionBass);
++        eqSwitch.setEnabled(true);
++        bassToggle.setEnabled(applied);
++        bassSlider.setEnabled(applied&&sessionBass);
+         if(!sessionBass)bassSlider.setProgress(0);
+         bassToggle.setText(sessionBass?"Desligar reforço de graves":"Ativar reforço de graves");
+-        status.setText(sessionEq?"ATIVO · DSP da sessão de música":
+-            available?"Desligado · sessão de música disponível":"Ative o Booster com uma sessão de música compatível.");
+-        status.setTextColor(sessionEq?GREEN:WHITE);
++        status.setText(applied?"ATIVO · DSP da sessão de música":
++            sessionEq?(sessionEffectActive()?"Equalizador indisponível nesta sessão DSP.":"Autorizado · aguardando sessão DSP compatível."):
++            available?"Desligado · sessão de música disponível":"Toque para ativar o equalizador · Booster em 0%.");
++        status.setTextColor(applied?GREEN:WHITE);
+         bandInfo.setText("10 bandas DSP · limitador compartilhado com o Volume Booster");
+-        bassStatus.setText(sessionBass?"Reforço de graves · "+sessionBassPercent+"%":
++        bassStatus.setText(sessionBass?(applied?"Reforço de graves · ":"Graves aguardando DSP · ")+sessionBassPercent+"%":
+             "Reforço de graves desligado.");
+     }
+     private void updateSessionCurve(){
+-        if(hasSessionMixer())applySessionMix(sessionCurve());
++        sessionEqApplied=hasSessionMixer()&&applySessionMix(sessionCurve())&&sessionEq;
+         syncSessionMixer();
+     }
+     private int selectedProfile=0;
+@@ -146,7 +155,10 @@ public class AutoCarEqualizerActivity extends Activity {
+         eqSwitch.setOnCheckedChangeListener((b,checked)->{
+             if(changingSwitch)return;
+             if(usesSessionMixer()){
+-                sessionEq=checked&&hasSessionMixer();
++                if(checked&&!hasSessionMixer()&&!sessionAuthorizationActive()){
++                    syncSessionMixer();requestSessionEqualizer();return;
++                }
++                sessionEq=checked;
+                 if(!sessionEq){sessionBass=false;sessionBassPercent=0;}
+                 updateSessionCurve();return;
+             }
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index e301fbf..8eb42ea 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -49,9 +49,17 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private static final int SESSION_BASE_VOLUME=GuardianAudioMix.MAX_VOLUME;
+     @Override protected boolean usesSessionMixer(){return true;}
+     @Override protected boolean hasSessionMixer(){return extraGain.supportsMix();}
++    @Override protected boolean sessionAuthorizationActive(){return continuity.armed();}
++    @Override protected boolean sessionEffectActive(){return extraGain.active();}
++    @Override protected void requestSessionEqualizer(){confirmExtraGain(0,false,true);}
+     @Override protected boolean applySessionMix(int[] levels){
+         if(!extraGain.supportsMix())return false;
+-        try{extraGain.configureMix(getSystemService(AudioManager.class),SESSION_BASE_VOLUME,levels);return true;}
++        try{
++            AudioManager audio=getSystemService(AudioManager.class);
++            extraGain.configureMix(audio,SESSION_BASE_VOLUME,levels);
++            if(!extraGain.valid(audio))throw new IllegalStateException("DSP readback failed");
++            return true;
++        }
+         catch(RuntimeException unavailable){recoverEffect("O Android recusou o ajuste DSP da sessão.");return false;}
+     }
+     private boolean draggingExtra;
+@@ -419,11 +427,11 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             .setTitle("Identificar a música com o Shizuku")
+             .setMessage("Com o gravador ligado, o Booster precisa identificar a sessão do player. "
+                 +"Para usar o equalizador e os canais estéreo juntos, recomendamos identificar a sessão real da música. O Shizuku concede acesso avançado ao Guardian; esta consulta é local e não grava áudio. "
+-                +"Depois de autorizar, toque de novo em Ativar Booster ou em +.")
++                +"Depois de autorizar, toque de novo no equalizador, em Ativar Booster ou em +.")
+             .setNegativeButton("Cancelar",null)
+             .setPositiveButton("Autorizar Shizuku",(d,w)->{
+                 if(!resumed||isFinishing()||isDestroyed())return;
+-                extraStatus.setText("Confira a autorização e toque novamente em Ativar Booster ou em +.");
++                extraStatus.setText("Confira a autorização e toque novamente no equalizador, em Ativar Booster ou em +.");
+                 try{
+                     if(ShizukuUsage.state(this)==ShizukuUsage.State.NEEDS_PERMISSION)
+                         Shizuku.requestPermission(REQUEST_BOOSTER_ACCESS);
+@@ -439,20 +447,25 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         return true;
+     }
+     private void confirmExtraGain(int step){confirmExtraGain(step,false);}
+-    private void confirmExtraGain(int step,boolean skipAccess){
++    private void confirmExtraGain(int step,boolean skipAccess){confirmExtraGain(step,skipAccess,false);}
++    private void confirmExtraGain(int step,boolean skipAccess,boolean equalizer){
+         if(boostConfirmation!=null||!resumed||isFinishing()||isDestroyed()
+                 ||continuity.armed())return;
+         // A drag is only a proposal until the user has accepted the displayed level.
+         extraSlider.setProgress(0);
+         refreshExtraGainControls();
+-        if(!extraToggle.isEnabled()||(!skipAccess&&offerBoosterAccess(step)))return;
++        if(!extraToggle.isEnabled()){
++            if(equalizer)android.widget.Toast.makeText(this,extraEligibility.getText(),android.widget.Toast.LENGTH_LONG).show();
++            return;
++        }
++        if(!skipAccess&&offerBoosterAccess(step))return;
+         CheckBox accept=new CheckBox(this);
+-        accept.setText("Entendo os riscos para a audição e os alto-falantes e quero ativar o Booster.");
++        accept.setText(equalizer?"Entendo os riscos para a audição e os alto-falantes e quero ativar o equalizador e a sessão compartilhada com o Booster.":"Entendo os riscos para a audição e os alto-falantes e quero ativar o Booster.");
+         accept.setPadding(dp(20),dp(8),dp(20),dp(8));
+-        String selection=step>0?"Ganho escolhido de "+step+"%. O aumento será gradual."
++        String selection=equalizer?"O equalizador inicia com o Booster em 0%, sem alterar o volume do telefone. Os ajustes DSP podem afetar o nível sonoro.":step>0?"Ganho escolhido de "+step+"%. O aumento será gradual."
+             :"Comece em 0% e ajuste com o botão + ou a barra.";
+         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+-            .setTitle("Volume Booster")
++            .setTitle(equalizer?"GuardianEQ":"Volume Booster")
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+@@ -460,7 +473,12 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                 +"Não há ganho global. Mudança de saída exige nova autorização. Se a sessão de áudio falhar, o ganho é removido e só retorna após nova validação da sessão. O Android pode interromper o serviço.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+-            .setPositiveButton("Ativar",(d,w)->{if(accept.isChecked())startExtraGain(step);}).create();
++            .setPositiveButton("Ativar",(d,w)->{
++                if(accept.isChecked()){
++                    if(equalizer)markSessionEqualizerRequested();
++                    startExtraGain(step);syncSessionMixer();
++                }
++            }).create();
+         boostConfirmation=dialog;
+         dialog.setOnDismissListener(d->{if(boostConfirmation==dialog)boostConfirmation=null;});
+         dialog.setOnShowListener(d->{
+@@ -852,6 +870,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+                 gainPlan.requestAll(Math.min(gainPlan.requested(0),gainPlan.requested(1)));
+             }
+             extraSlider.setProgress(gainPlan.maxRequested());
++            restoreSessionEqualizer();
+             refreshMixerControls();
+             if(!extraGain.active())return;
+             if(gainPlan.pending()){
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+index 5141e4e..eb3b353 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -69,7 +69,7 @@ public class AutoCarR4Test {
+             absent(main,"Graves extras");absent(main,"Ajustes do aparelho");
+             // Integrated EQ must not create an output-mix effect before a verified session.
+             android.widget.Switch eq=(android.widget.Switch)byDesc(equalizer,"Ativar equalização experimental");
+-            assertFalse(eq.isEnabled());
++            assertTrue(eq.isEnabled());
+             assertFalse(eq.isChecked());
+             assertFalse(find(equalizer,"Ativar reforço de graves").isEnabled());
+             int w=activity.getResources().getDisplayMetrics().widthPixels;
