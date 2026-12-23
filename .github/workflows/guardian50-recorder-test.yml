@@ -1,7 +1,7 @@
-name: Guardian 0.22.59 - Crystal glass and accessibility catalog validation
+name: Guardian 0.22.60 - Booster continuity and original signature validation
 on:
   push:
-    branches: [guardian130-sync-build]
+    branches: [guardian132-continuity]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -75,7 +75,10 @@ jobs:
           echo '67c5af9e20f022fd7a4b775065bb9f4a1d0400f3bfa487c55edb4b712d3ccc29  patches/guardian129-player-brand-label.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-brand-label.patch
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian130-audio-lock-draft.patch
-      - name: Advance only the version metadata to Build 131
+          echo 'fb6d005eaa4931fde37681a89eff38be277d37a7c5208e7de68276434cdfe45a  patches/guardian132-continuity.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian132-continuity.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian132-continuity.patch
+      - name: Advance only the version metadata to Build 132
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -87,7 +90,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 131; versionName '0.22.59'"))
+          p.write_text(s.replace(old, "versionCode 132; versionName '0.22.60'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -128,6 +131,7 @@ jobs:
             adb shell am instrument -w -r org.androidguardian.app.test50recorder.test/org.androidguardian.app.RecorderBoosterProbe | tee audio-probe.txt
             grep -F 'PASS_RECORDER_AND_BOOSTER' audio-probe.txt
             grep -F 'PASS_LEAVE_PANEL_AND_RELEASE' audio-probe.txt
+            grep -F 'PASS_AUTOMATIC_BOOSTER_REATTACH' audio-probe.txt
       - name: Verify package and sign with the authorized permanent key
         id: verify
         shell: bash
@@ -142,8 +146,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='131' versionName='0.22.59'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.59'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='132' versionName='0.22.60'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.60'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -160,15 +164,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='131' versionName='0.22.59'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='132' versionName='0.22.60'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.59-Build131.apk
-          sha256sum release/Guardian-0.22.59-Build131.apk
+          cp "$signed" release/Guardian-0.22.60-Build132.apk
+          sha256sum release/Guardian-0.22.60-Build132.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.59-build131-signed
-          path: release/Guardian-0.22.59-Build131.apk
+          name: guardian-0.22.60-build132-signed
+          path: release/Guardian-0.22.60-Build132.apk
           if-no-files-found: error
           retention-days: 7
