@@ -1,7 +1,7 @@
-name: Guardian 0.22.69 - Matching metallic square Booster thumb
+name: Guardian 0.22.70 - Warmer GuardianEQ live profile and protected DSP headroom
 on:
   push:
-    branches: [guardian141-square-thumb]
+    branches: [guardian142-clear-eq]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -105,7 +105,10 @@ jobs:
           echo '8314d20e24774f5c95a4c410f8882bdb713e9b4c982702338606a1f450002df8  patches/guardian141-square-thumb.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian141-square-thumb.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian141-square-thumb.patch
-      - name: Advance only the version metadata to Build 141
+          echo '9cb2d34bc9de492680ccc85484f030a1e160d9ce8d35c430d955a71813dc40d0  patches/guardian142-clear-eq.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian142-clear-eq.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian142-clear-eq.patch
+      - name: Advance only the version metadata to Build 142
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -117,7 +120,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 141; versionName '0.22.69'"))
+          p.write_text(s.replace(old, "versionCode 142; versionName '0.22.70'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -156,7 +159,8 @@ jobs:
             adb install -r Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/debug/app-debug.apk
             adb install -r Guardian48-Fonte-116-r11-revisada/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r org.androidguardian.app.test50recorder.test/org.androidguardian.app.RecorderBoosterProbe | tee audio-probe.txt
-            grep -F 'PASS_EQ_DIRECT_ACTIVATION' audio-probe.txt
+            grep -F 'PASS_EQ_DIRECT_ACTIVATION_AND_DSP' audio-probe.txt
+            grep -F 'PASS_LIVE_PROFILE_PROTECTED_DSP' audio-probe.txt
             grep -F 'PASS_RECORDER_AND_BOOSTER' audio-probe.txt
             grep -F 'PASS_LEAVE_PANEL_AND_RELEASE' audio-probe.txt
             grep -F 'PASS_AUTOMATIC_BOOSTER_REATTACH' audio-probe.txt
@@ -176,8 +180,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='141' versionName='0.22.69'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.69'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='142' versionName='0.22.70'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.70'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -194,15 +198,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='141' versionName='0.22.69'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='142' versionName='0.22.70'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.69-Build141.apk
-          sha256sum release/Guardian-0.22.69-Build141.apk
+          cp "$signed" release/Guardian-0.22.70-Build142.apk
+          sha256sum release/Guardian-0.22.70-Build142.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.69-build141-signed
-          path: release/Guardian-0.22.69-Build141.apk
+          name: guardian-0.22.70-build142-signed
+          path: release/Guardian-0.22.70-Build142.apk
           if-no-files-found: error
           retention-days: 7
