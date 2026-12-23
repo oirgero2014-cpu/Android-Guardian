@@ -1,7 +1,7 @@
-name: Guardian 0.22.68 - Direct GuardianEQ activation and session recovery
+name: Guardian 0.22.69 - Matching metallic square Booster thumb
 on:
   push:
-    branches: [guardian140-equalizer]
+    branches: [guardian141-square-thumb]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -102,7 +102,10 @@ jobs:
           echo 'c6cb6e9f2faa91e319b792aa3f5cfda2ce1b5094e5248194d391f26796cc8cf7  patches/guardian140-equalizer.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian140-equalizer.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian140-equalizer.patch
-      - name: Advance only the version metadata to Build 140
+          echo '8314d20e24774f5c95a4c410f8882bdb713e9b4c982702338606a1f450002df8  patches/guardian141-square-thumb.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian141-square-thumb.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian141-square-thumb.patch
+      - name: Advance only the version metadata to Build 141
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -114,7 +117,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 140; versionName '0.22.68'"))
+          p.write_text(s.replace(old, "versionCode 141; versionName '0.22.69'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -173,8 +176,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='140' versionName='0.22.68'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.68'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='141' versionName='0.22.69'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.69'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -191,15 +194,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='140' versionName='0.22.68'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='141' versionName='0.22.69'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.68-Build140.apk
-          sha256sum release/Guardian-0.22.68-Build140.apk
+          cp "$signed" release/Guardian-0.22.69-Build141.apk
+          sha256sum release/Guardian-0.22.69-Build141.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.68-build140-signed
-          path: release/Guardian-0.22.68-Build140.apk
+          name: guardian-0.22.69-build141-signed
+          path: release/Guardian-0.22.69-Build141.apk
           if-no-files-found: error
           retention-days: 7
