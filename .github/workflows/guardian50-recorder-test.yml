@@ -1,4 +1,4 @@
-name: Guardian 0.22.58 - Crystal glass and accessibility catalog validation
+name: Guardian 0.22.59 - Crystal glass and accessibility catalog validation
 on:
   push:
     branches: [guardian130-sync-build]
@@ -75,7 +75,7 @@ jobs:
           echo '67c5af9e20f022fd7a4b775065bb9f4a1d0400f3bfa487c55edb4b712d3ccc29  patches/guardian129-player-brand-label.patch' | sha256sum -c -
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian129-player-brand-label.patch
           patch --batch --forward -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian130-audio-lock-draft.patch
-      - name: Advance only the version metadata to Build 130
+      - name: Advance only the version metadata to Build 131
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -87,7 +87,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 130; versionName '0.22.58'"))
+          p.write_text(s.replace(old, "versionCode 131; versionName '0.22.59'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -142,8 +142,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='130' versionName='0.22.58'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.58'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='131' versionName='0.22.59'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.59'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -160,15 +160,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='130' versionName='0.22.58'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='131' versionName='0.22.59'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.58-Build130.apk
-          sha256sum release/Guardian-0.22.58-Build130.apk
+          cp "$signed" release/Guardian-0.22.59-Build131.apk
+          sha256sum release/Guardian-0.22.59-Build131.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.58-build130-signed
-          path: release/Guardian-0.22.58-Build130.apk
+          name: guardian-0.22.59-build131-signed
+          path: release/Guardian-0.22.59-Build131.apk
           if-no-files-found: error
           retention-days: 7
