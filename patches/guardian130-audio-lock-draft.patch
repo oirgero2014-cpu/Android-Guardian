@@ -8,20 +8,11 @@
      private boolean gainAllowed(boolean global){
 -        return AutoCarExtraGainPolicy.canApply(needsPlayerSession(),global);
 +        return !global && AutoCarExtraGainPolicy.canApply(phoneRecorder!=null&&phoneRecorder.mayBeRecording(),global);
-@@ -293,1 +293,7 @@
-         panel.addView(systemMedia,-1,-2);
-+        Button sharedLock=new Button(this);
-+        sharedLock.setAllCaps(false);
-+        sharedLock.setText("Ativar Booster");
-+        sharedLock.setOnClickListener(v->extraToggle.performClick());
-+        playerAudioLock=sharedLock;
-+        panel.addView(sharedLock,-1,-2);
-@@ -313,1 +319,16 @@
-+    private Button playerAudioLock;
+@@ -313,1 +313,15 @@
 +    private void refreshSharedAudioLock(){
 +        boolean connected=extraGain.active()&&!extraGain.globalMix();
 +        int color=connected?0xff32ef9a:0xffff5555;
-+        for(Button button:new Button[]{extraToggle,playerAudioLock}){
++        for(Button button:new Button[]{extraToggle}){
 +            if(button==null)continue;
 +            GuardianGlyph glyph=new GuardianGlyph(connected?GuardianGlyph.Kind.LOCK:GuardianGlyph.Kind.UNLOCK,color);
 +            glyph.setBounds(0,0,dp(30),dp(30));
@@ -33,6 +24,6 @@
 +        }
 +    }
      private void addVolumeControls(LinearLayout parent){
-@@ -613,1 +634,2 @@
+@@ -613,1 +627,2 @@
          if(!action.contentEquals(extraToggle.getText()))extraToggle.setText(action);
 +        refreshSharedAudioLock();
