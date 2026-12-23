@@ -1,0 +1,540 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 1a61892..003d7bb 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -52,7 +52,8 @@
+   <receiver android:name=".GuardianBootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
+   <service android:name=".CarAudioTileService" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:label="Guardian Áudio Car" android:icon="@drawable/guardian_audio_tile"><intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter></service>
+   <service android:name=".GuardianAudioForegroundService" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Explicit user-controlled media audio effects with visible stop action while switching between audio player and Guardian"/></service>
+-  <service android:name=".GuardianMonitorService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-authorized, visible accessibility monitoring with alerts; stoppable at any time"/></service>
++  <receiver android:name=".GuardianWatchdog" android:exported="false"/>
++  <service android:name=".GuardianMonitorService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-authorized, visible accessibility monitoring with alerts; stoppable at any time"/></service>
+   </application>
+ </manifest>
+ 
+diff --git a/app/src/main/java/org/androidguardian/app/GuardianMonitorService.java b/app/src/main/java/org/androidguardian/app/GuardianMonitorService.java
+index 4e2b3ad..dc6f25b 100644
+--- a/app/src/main/java/org/androidguardian/app/GuardianMonitorService.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianMonitorService.java
+@@ -23,6 +23,7 @@ import rikka.shizuku.Shizuku;
+ public final class GuardianMonitorService extends Service {
+     private static final String ONGOING = "guardian_watch", ALERTS = "guardian_alerts";
+     static final String START = "org.androidguardian.app.START_WATCH", BOOT = "org.androidguardian.app.BOOT_WATCH";
++    static final String RECOVER = "org.androidguardian.app.RECOVER_WATCH";
+     static final String STOP = "org.androidguardian.app.STOP_WATCH";
+     private static final int ONGOING_ID = 301, ALERT_ID = 302, PERMISSION_ALERT_ID = 304, PRESENCE_ALERT_ID = 305;
+     private static final long TIMEOUT = 15_000L, PERMISSION_INTERVAL = 15_000L;
+@@ -123,6 +124,7 @@ public final class GuardianMonitorService extends Service {
+         if (STOP.equals(action)) {
+             MonitorPreferences.setEnabled(this, false);
+             MonitorPreferences.setSessionRequested(this, false);
++            GuardianWatchdog.cancel(this);
+             notifications.cancel(PERMISSION_ALERT_ID);
+             notifications.cancel(PRESENCE_ALERT_ID);
+             notifications.cancel(ALERT_ID);
+@@ -132,7 +134,13 @@ public final class GuardianMonitorService extends Service {
+         }
+         boolean boot = BOOT.equals(action);
+         boolean restarted = intent == null && MonitorPreferences.sessionRequested(this);
+-        if ((!boot && !START.equals(action) && !restarted) || (boot && !MonitorPreferences.enabled(this))) {
++        boolean recovery = RECOVER.equals(action) && GuardianWatchdog.optedIn(this);
++        if ((restarted || recovery) && !active && !GuardianWatchdog.mayRecover(this)) {
++            MonitorPreferences.setEnabled(this, false);
++            GuardianWatchdog.endSession(this, "Retomada não autorizada: encerramento manual ou não identificado.");
++            stopSelf(); return START_NOT_STICKY;
++        }
++        if ((!boot && !START.equals(action) && !restarted && !recovery) || (boot && !MonitorPreferences.enabled(this))) {
+             if (!active) stopSelf();
+             return START_NOT_STICKY;
+         }
+@@ -142,6 +150,7 @@ public final class GuardianMonitorService extends Service {
+         }
+         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED || !notifications.areNotificationsEnabled()) {
+             MonitorPreferences.setSessionRequested(this, false);
++            GuardianWatchdog.cancel(this);
+             summary = "Monitoramento não iniciado: permita notificações.";
+             MonitorPreferences.recordStart(this, summary);
+             if (boot) GuardianBootReceiver.reportFailure(this, summary);
+@@ -153,6 +162,7 @@ public final class GuardianMonitorService extends Service {
+             else startForeground(ONGOING_ID, ongoing("Iniciando consulta…"));
+         } catch (RuntimeException e) {
+             MonitorPreferences.setSessionRequested(this, false);
++            GuardianWatchdog.cancel(this);
+             summary = "Android não permitiu iniciar o monitoramento.";
+             MonitorPreferences.recordStart(this, summary);
+             if (boot) GuardianBootReceiver.reportFailure(this, summary);
+@@ -169,7 +179,8 @@ public final class GuardianMonitorService extends Service {
+         basicReadings = 0;
+         runningInstance = this;
+         MonitorPreferences.recordStart(this, boot ? "Serviço iniciado após reinicialização."
+-            : restarted ? "O Android retomou a sessão de monitoramento interrompida." : "Serviço iniciado pelo usuário.");
++            : recovery ? "Cão de guarda retomou o monitor." : restarted ? "O Android retomou a sessão de monitoramento interrompida." : "Serviço iniciado pelo usuário.");
++        GuardianWatchdog.schedule(this);
+         if (boot) MonitorPreferences.recordBoot(this, "Monitor retomado após inicialização; aguardando consulta.");
+         notifications.cancel(GuardianBootReceiver.STATUS_ID);
+         try {
+@@ -195,9 +206,14 @@ public final class GuardianMonitorService extends Service {
+     private Notification ongoing(String message) {
+         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, GuardianMonitorService.class)
+             .setAction(STOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
++        boolean guard = GuardianWatchdog.optedIn(this);
++        String description = guard
++            ? "Vigilância em execução · " + (GuardianWatchdog.exempt(this) ? "retomada autorizada" : "retomada limitada pela bateria") + "\n" + message
++            : message;
+         return new Notification.Builder(this, ONGOING)
+-            .setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("Android Guardian · Watch")
+-            .setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message))
++            .setSmallIcon(android.R.drawable.ic_menu_info_details)
++            .setContentTitle(guard ? "Guardian Watch · Cão de guarda" : "Android Guardian · Watch")
++            .setContentText(description).setStyle(new Notification.BigTextStyle().bigText(description))
+             .setContentIntent(openApp()).setOngoing(true).setOnlyAlertOnce(true)
+             .addAction(new Notification.Action.Builder(null, "Parar", stop).build()).build();
+     }
+@@ -216,7 +232,20 @@ public final class GuardianMonitorService extends Service {
+     }
+     static void onActivityResumed() {
+         GuardianMonitorService service = runningInstance;
+-        if (service != null) service.catchUpIfDue(false);
++        if (service != null) {
++            service.catchUpIfDue(false);
++            onWatchdogChanged();
++        }
++    }
++    static void onWatchdogChanged() {
++        GuardianMonitorService service = runningInstance;
++        if (service != null && active && !service.disposed) service.publish(summary);
++    }
++    static void onWatchdogCheck() {
++        GuardianMonitorService service = runningInstance;
++        if (service == null || !active || service.disposed) return;
++        service.catchUpIfDue(false);
++        onWatchdogChanged();
+     }
+     private void catchUpIfDue(boolean screen) {
+         if (!active || disposed || wakeTrace == null) return;
+@@ -243,6 +272,7 @@ public final class GuardianMonitorService extends Service {
+             || !notifications.areNotificationsEnabled()) {
+             stopReason = "notificações desativadas";
+             MonitorPreferences.setSessionRequested(this, false);
++            GuardianWatchdog.cancel(this);
+             summary = "Monitoramento interrompido: notificações desativadas.";
+             handler.removeCallbacks(permissionPulse);
+             stopSelf();
+@@ -337,6 +367,7 @@ public final class GuardianMonitorService extends Service {
+             || !notifications.areNotificationsEnabled()) {
+             stopReason = "notificações desativadas";
+             MonitorPreferences.setSessionRequested(this, false);
++            GuardianWatchdog.cancel(this);
+             summary = "Monitoramento interrompido: notificações desativadas."; stopSelf(); return;
+         }
+         checkWatchedPermissions();
+@@ -502,6 +533,15 @@ public final class GuardianMonitorService extends Service {
+         ServiceConnection old = connection; connection = null;
+         if (old != null) try { Shizuku.unbindUserService(args, old, true); } catch (RuntimeException ignored) {}
+     }
++    @Override public void onTaskRemoved(Intent rootIntent) {
++        // Removing the Activity's task must not stop an explicitly running Watch.
++        if (active && !disposed) {
++            DiagnosticHistory.event(this, "Tela retirada dos recentes; serviço Watch continua ativo.");
++            persistReport(false);
++            GuardianWatchdog.schedule(this);
++        }
++        super.onTaskRemoved(rootIntent);
++    }
+     @Override public void onDestroy() {
+         if (active) persistReport(true);
+         if (wakeReceiverRegistered) { unregisterReceiver(wakeReceiver); wakeReceiverRegistered = false; }
+diff --git a/app/src/main/java/org/androidguardian/app/GuardianWatchdog.java b/app/src/main/java/org/androidguardian/app/GuardianWatchdog.java
+new file mode 100644
+index 0000000..f2ea537
+--- /dev/null
++++ b/app/src/main/java/org/androidguardian/app/GuardianWatchdog.java
+@@ -0,0 +1,105 @@
++package org.androidguardian.app;
++
++import android.Manifest;
++import android.app.ActivityManager;
++import android.app.AlarmManager;
++import android.app.ApplicationExitInfo;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.os.PowerManager;
++import android.os.SystemClock;
++
++/** Opt-in, inexact recovery check; never overrides a stop requested by the user. */
++public final class GuardianWatchdog extends BroadcastReceiver {
++    private static final String CHECK = "org.androidguardian.app.CHECK_WATCH";
++    private static final long INTERVAL = 15 * 60_000L;
++    private static PendingIntent pending(Context c, int flags) {
++        return PendingIntent.getBroadcast(c, 306, new Intent(c, GuardianWatchdog.class).setAction(CHECK),
++            PendingIntent.FLAG_IMMUTABLE | flags);
++    }
++    static boolean exempt(Context c) {
++        PowerManager power = c.getSystemService(PowerManager.class);
++        return power != null && power.isIgnoringBatteryOptimizations(c.getPackageName());
++    }
++    static boolean allowed(Context c) {
++        NotificationManager n = c.getSystemService(NotificationManager.class);
++        return c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
++            && n != null && n.areNotificationsEnabled();
++    }
++    static boolean optedIn(Context c) {
++        return MonitorPreferences.watchdogEnabled(c) && MonitorPreferences.sessionRequested(c);
++    }
++    static void schedule(Context c) {
++        if (!optedIn(c)) { cancel(c); return; }
++        AlarmManager alarms = c.getSystemService(AlarmManager.class);
++        if (alarms == null) return;
++        try {
++            // A best-effort check, never requests exact alarms or a permanent wake lock.
++            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
++                SystemClock.elapsedRealtime() + INTERVAL, pending(c, PendingIntent.FLAG_UPDATE_CURRENT));
++        } catch (RuntimeException e) {
++            MonitorPreferences.recordStart(c, "Cão de guarda: Android não agendou a verificação.");
++        }
++    }
++    static void cancel(Context c) {
++        PendingIntent alarm = pending(c, PendingIntent.FLAG_NO_CREATE);
++        if (alarm == null) return;
++        AlarmManager manager = c.getSystemService(AlarmManager.class);
++        if (manager != null) manager.cancel(alarm);
++        alarm.cancel();
++    }
++    static boolean recoverableExit(int reason) {
++        return reason == ApplicationExitInfo.REASON_LOW_MEMORY || reason == ApplicationExitInfo.REASON_CRASH
++            || reason == ApplicationExitInfo.REASON_CRASH_NATIVE || reason == ApplicationExitInfo.REASON_ANR;
++    }
++    static boolean mayRecover(Context c) {
++        int pid = MonitorPreferences.sessionPid(c);
++        long since = MonitorPreferences.sessionStartedAt(c);
++        if (pid <= 0 || since <= 0) return false;
++        if (pid == android.os.Process.myPid()) return true;
++        ActivityManager mgr = c.getSystemService(ActivityManager.class);
++        if (mgr == null) return false;
++        try {
++            for (ApplicationExitInfo exit : mgr.getHistoricalProcessExitReasons(c.getPackageName(), pid, 5)) {
++                if (exit.getPid() == pid && exit.getTimestamp() >= since) return recoverableExit(exit.getReason());
++            }
++        } catch (RuntimeException ignored) {}
++        // Android can classify dismissing Recents and an explicit Stop identically.
++        // In ambiguous cases require a new explicit start rather than overriding Stop.
++        return false;
++    }
++    static void endSession(Context c, String reason) {
++        MonitorPreferences.setSessionRequested(c, false);
++        cancel(c);
++        MonitorPreferences.recordStart(c, reason);
++    }
++    @Override public void onReceive(Context context, Intent intent) {
++        if (intent == null || !CHECK.equals(intent.getAction())) return;
++        if (!optedIn(context)) { cancel(context); return; }
++        if (!allowed(context)) {
++            endSession(context, "Cão de guarda pausado: notificações desativadas.");
++            return;
++        }
++        if (!GuardianMonitorService.active && !mayRecover(context)) {
++            MonitorPreferences.setEnabled(context, false);
++            endSession(context, "Cão de guarda: encerramento manual ou não identificado. Inicie o monitor novamente.");
++            return;
++        }
++        schedule(context);
++        if (GuardianMonitorService.active) {
++            GuardianMonitorService.onWatchdogCheck();
++            return;
++        }
++        if (!exempt(context)) return;
++        try {
++            context.startForegroundService(new Intent(context, GuardianMonitorService.class)
++                .setAction(GuardianMonitorService.RECOVER));
++        } catch (RuntimeException e) {
++            MonitorPreferences.recordStart(context, "Cão de guarda: retomada adiada pelo Android.");
++        }
++    }
++}
+diff --git a/app/src/main/java/org/androidguardian/app/MainActivity.java b/app/src/main/java/org/androidguardian/app/MainActivity.java
+index 73555e9..2100ab0 100644
+--- a/app/src/main/java/org/androidguardian/app/MainActivity.java
++++ b/app/src/main/java/org/androidguardian/app/MainActivity.java
+@@ -112,9 +112,9 @@ public class MainActivity extends Activity {
+  private String message="Modo básico — sem acesso privilegiado.";
+  private ScrollView scroll;
+  private int filter=0;
+- private TextView monitorLabel,watchTitle,watchStatus;
++ private TextView monitorLabel,watchTitle,watchStatus,watchdogStatus;
++ private Button watchdogButton;
+  private WatchRadar radar;
+- private Switch watchSwitch;
+  private View serviceHeading;
+  private final Map<String,Button> watchLocks=new LinkedHashMap<>();
+  private Boolean displayedWatchRunning;
+@@ -490,7 +490,7 @@ public class MainActivity extends Activity {
+    }
+    if(radar!=null){
+      boolean active=GuardianMonitorService.active;
+-     radar.state(active);watchSwitch.setChecked(active);
++     radar.state(active);
+      watchTitle.setText(active?"Vigilância ativa":"Vigilância parada");
+      watchStatus.setText(active?"Monitoramento ativo":"Monitoramento parado");
+    }
+@@ -512,9 +512,19 @@ public class MainActivity extends Activity {
+      }else monitorLabel.setTextColor(SUB);
+      monitorLabel.setText(status);
+    }
++   if(watchdogButton!=null&&watchdogStatus!=null){
++     boolean authorized=MonitorPreferences.watchdogEnabled(this);
++     boolean armed=authorized&&GuardianMonitorService.active&&MonitorPreferences.sessionRequested(this);
++     boolean unrestricted=armed&&GuardianWatchdog.exempt(this);
++     String guard=!authorized?"Desativado":!armed?"Autorizado · inicie o monitor"
++         :unrestricted?"Ativo · recuperação automática":"Autorizado · bateria ainda restrita";
++     watchdogStatus.setText(guard);
++     paintControlLock(watchdogButton,unrestricted,authorized?"Desativar cão de guarda":"Ativar cão de guarda",guard);
++   }
+    if(bootButton!=null)bootButton.setText(MonitorPreferences.enabled(this)?"Desativar retomada automática":"Ativar retomada automática");
+    if(reviewButton!=null)reviewButton.setEnabled(!pending && (ShizukuUsage.enabled(this)||LocalDiagnosticAccess.usable(this)));
+-   if(monitorButton!=null)monitorButton.setText(GuardianMonitorService.active?"Parar monitoramento":"Iniciar monitoramento");
++   if(monitorButton!=null)paintControlLock(monitorButton,watchRunning,
++       watchRunning?"Parar monitoramento":"Iniciar monitoramento",watchRunning?"Em execução":"Parado");
+  }
+  private void toggleMonitor(){
+    if(GuardianMonitorService.active){
+@@ -548,6 +558,27 @@ public class MainActivity extends Activity {
+    if(!saved)Toast.makeText(this,"Não foi possível confirmar a gravação. Tente novamente.",Toast.LENGTH_LONG).show();
+    return saved;
+  }
++ private void toggleWatchdog(){
++   if(MonitorPreferences.watchdogEnabled(this)){
++     if(MonitorPreferences.setWatchdogEnabled(this,false)){
++       GuardianWatchdog.cancel(this);
++       GuardianMonitorService.onWatchdogChanged();
++     }
++     updateMonitorUi();return;
++   }
++   new AlertDialog.Builder(this).setTitle("Ativar cão de guarda?")
++      .setMessage("O Watch continua após sair da tela. O cão de guarda tenta recuperar interrupções inesperadas em verificações não exatas, cerca de 15 minutos ou mais. Permita funcionamento sem restrição de bateria nas configurações do Android. Pode aumentar o consumo. Parar o monitor ou encerrá-lo explicitamente continua sendo respeitado.")
++      .setNegativeButton("Cancelar",null).setPositiveButton("Autorizar",(dialog,which)->{
++        if(!MonitorPreferences.setWatchdogEnabled(this,true))return;
++        GuardianWatchdog.schedule(this);GuardianMonitorService.onWatchdogChanged();updateMonitorUi();
++        if(!GuardianWatchdog.exempt(this))openWatchBatterySettings();
++      }).show();
++ }
++ private void openWatchBatterySettings(){
++   try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
++   catch(RuntimeException e){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
++      catch(RuntimeException ignored){Toast.makeText(this,"Abra as configurações de bateria do Guardian no Android.",Toast.LENGTH_LONG).show();}}
++ }
+  private void toggleBootResume(){
+    if(MonitorPreferences.enabled(this)){
+      if(saveResumeChoice(false))Toast.makeText(this,"Retomada desativada.",Toast.LENGTH_SHORT).show();
+@@ -604,9 +635,9 @@ public class MainActivity extends Activity {
+    stopGuardianPulse();
+    loadAppearance();
+    int previous=scroll==null?0:scroll.getScrollY();
+-   radar=null;watchTitle=null;watchSwitch=null;watchStatus=null;
++   radar=null;watchTitle=null;watchStatus=null;
+    watchLocks.clear();displayedWatchRunning=null;
+-   monitorLabel=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
++   monitorLabel=null; watchdogStatus=null; watchdogButton=null; monitorButton=null; bootButton=null; reviewButton=null; homeStatus=null; offlineStatus=null; offlineToggle=null; shizukuStatus=null;shizukuToggle=null;shizukuBadge=null;shizukuCard=null;displayedShizukuState=null;
+    if(GuardianNavigation.handlesBack(page) && !backRegistered){
+      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+      backRegistered=true;
+@@ -692,11 +723,16 @@ public class MainActivity extends Activity {
+    LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);strip.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+    label(words,"Monitoramento em segundo plano",14,FG,true,Gravity.START);
+    watchStatus=label(words,"",13,SUB,false,Gravity.START);
+-   watchSwitch=new Switch(this);watchSwitch.setMinHeight(dp(48));watchSwitch.setContentDescription("Monitoramento em segundo plano");
+-   watchSwitch.setOnClickListener(v->{watchSwitch.setChecked(GuardianMonitorService.active);toggleMonitor();});strip.addView(watchSwitch);
+-   monitorButton=action(hero,"Iniciar monitoramento",true,this::toggleMonitor);
+-   monitorButton.setBackground(nxTheme==GuardianPanel.CLEAR?NxGlass.button(this,nxTheme,15):new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33000000),panel(GREEN,cyan,0,15),null));
+-   monitorButton.setTextColor(nxTheme==GuardianPanel.CLEAR||lightUi?Color.WHITE:0xff092126);
++   monitorButton=controlLock(strip,this::toggleMonitor);
++   LinearLayout guardStrip=new LinearLayout(this);
++   guardStrip.setGravity(Gravity.CENTER_VERTICAL);guardStrip.setPadding(dp(10),dp(7),dp(10),dp(7));
++   guardStrip.setBackground(glassTheme?NxWatchStyle.surface(this,nxTheme,false,14):glassBackground(false));
++   LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=dp(8);hero.addView(guardStrip,gp);
++   LinearLayout guardWords=new LinearLayout(this);guardWords.setOrientation(LinearLayout.VERTICAL);
++   guardStrip.addView(guardWords,new LinearLayout.LayoutParams(0,-2,1));
++   label(guardWords,"Cão de guarda",14,FG,true,Gravity.START);
++   watchdogStatus=label(guardWords,"",13,SUB,false,Gravity.START);
++   watchdogButton=controlLock(guardStrip,this::toggleWatchdog);
+    label(l,"Acesso rápido",20,FG,true,Gravity.START);
+    LinearLayout first=watchTileRow(l,narrow);
+    Button diagnostic=watchTile(first,"Diagnóstico Shizuku",ShizukuUsage.state(this)==ShizukuUsage.State.AUTHORIZED?"Autorizado":"Verificar conexão",GuardianGlyph.Kind.TERMINAL,this::requestDiagnostic,narrow);
+@@ -711,6 +747,7 @@ public class MainActivity extends Activity {
+    label(monitor,"A ligação não comprova o funcionamento. A ausência na API não confirma falha.",13,SUB,false,Gravity.START);
+    monitorLabel=label(monitor,"",13,SUB,false,Gravity.START);
+    bootButton=button(monitor,"Ativar retomada automática",this::toggleBootResume);
++   button(monitor,"Configurações de bateria",this::openWatchBatterySettings);
+    LinearLayout third=watchTileRow(l,narrow);
+    watchTile(third,"Atualizar","Consulta básica",GuardianGlyph.Kind.REFRESH,()->{advanced=null;message="Modo básico — consulta atualizada.";render();},narrow);
+    reviewButton=watchTile(third,"Revisar falhas","Diagnóstico avançado",GuardianGlyph.Kind.TOOLS,()->{filter=2;requestDiagnostic();},narrow);
+@@ -810,6 +847,18 @@ public class MainActivity extends Activity {
+    boolean jump=jumpToServices;jumpToServices=false;
+    scroll.post(()->{if(!destroyed&&page==GuardianNavigation.Screen.WATCH)scroll.scrollTo(0,jump?serviceHeading.getTop():previous);});
+  }
++ private Button controlLock(LinearLayout row,Runnable action){
++   Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
++   b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(48));b.setPadding(0,0,0,0);
++   b.setGravity(Gravity.CENTER);b.setOnClickListener(v->action.run());
++   row.addView(b,new LinearLayout.LayoutParams(dp(56),dp(48)));
++   return b;
++ }
++ private void paintControlLock(Button b,boolean closed,String action,String state){
++   int color=closed?(lightUi?0xff08783f:0xff32ef9a):(lightUi?0xffb42332:0xffff5555);
++   b.setCompoundDrawables(null,glyph(closed?GuardianGlyph.Kind.LOCK:GuardianGlyph.Kind.UNLOCK,color,28),null,null);
++   b.setContentDescription(action);b.setStateDescription(state);b.setSelected(closed);
++ }
+  private void paintWatchLock(Button button,boolean selected,boolean running){
+    WatchLockState state=WatchLockState.of(selected,running);
+    boolean closed=state==WatchLockState.ACTIVE;
+diff --git a/app/src/main/java/org/androidguardian/app/MonitorPreferences.java b/app/src/main/java/org/androidguardian/app/MonitorPreferences.java
+index 6e7f23e..cb80618 100644
+--- a/app/src/main/java/org/androidguardian/app/MonitorPreferences.java
++++ b/app/src/main/java/org/androidguardian/app/MonitorPreferences.java
+@@ -26,7 +26,16 @@ final class MonitorPreferences {
+         return prefs(context).getBoolean("sessionRequested", false);
+     }
+     static boolean setSessionRequested(Context context, boolean requested) {
+-        return prefs(context).edit().putBoolean("sessionRequested", requested).commit();
++        SharedPreferences.Editor edit = prefs(context).edit().putBoolean("sessionRequested", requested);
++        if (requested) edit.putInt("sessionPid", android.os.Process.myPid()).putLong("sessionStartedAt", System.currentTimeMillis());
++        else edit.remove("sessionPid").remove("sessionStartedAt");
++        return edit.commit();
++    }
++    static int sessionPid(Context context) { return prefs(context).getInt("sessionPid", -1); }
++    static long sessionStartedAt(Context context) { return prefs(context).getLong("sessionStartedAt", 0L); }
++    static boolean watchdogEnabled(Context context) { return prefs(context).getBoolean("watchdog", false); }
++    static boolean setWatchdogEnabled(Context context, boolean enabled) {
++        return prefs(context).edit().putBoolean("watchdog", enabled).commit();
+     }
+     private static void record(Context context, String key, String tag, String status) {
+         android.util.Log.i(tag, status);
+diff --git a/app/src/screenTest/java/org/androidguardian/app/GuardianWatchdogTest.java b/app/src/screenTest/java/org/androidguardian/app/GuardianWatchdogTest.java
+new file mode 100644
+index 0000000..b11d991
+--- /dev/null
++++ b/app/src/screenTest/java/org/androidguardian/app/GuardianWatchdogTest.java
+@@ -0,0 +1,75 @@
++package org.androidguardian.app;
++
++import android.app.Application;
++import android.app.ApplicationExitInfo;
++import android.app.NotificationManager;
++import android.app.Service;
++import android.content.Intent;
++import android.os.Looper;
++import java.time.Duration;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.RuntimeEnvironment;
++import org.robolectric.android.controller.ServiceController;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++import static org.junit.Assert.*;
++import static org.robolectric.Shadows.shadowOf;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk=36)
++@LooperMode(LooperMode.Mode.PAUSED)
++public class GuardianWatchdogTest {
++    @Test public void explicitExitIsNeverRecovered() {
++        assertFalse(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_USER_REQUESTED));
++        assertFalse(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_USER_STOPPED));
++        assertFalse(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_PERMISSION_CHANGE));
++        assertFalse(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_UNKNOWN));
++        assertTrue(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_LOW_MEMORY));
++        assertTrue(GuardianWatchdog.recoverableExit(ApplicationExitInfo.REASON_CRASH));
++    }
++    @Test public void removingTaskDoesNotStopWatchAndExplicitStopCancelsRecovery() {
++        Application app=RuntimeEnvironment.getApplication();
++        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
++        shadowOf(app.getSystemService(NotificationManager.class)).setNotificationsEnabled(true);
++        ShizukuUsage.setEnabled(app,false);
++        assertFalse(GuardianWatchdog.optedIn(app));
++        assertTrue(MonitorPreferences.setWatchdogEnabled(app,true));
++        assertFalse(GuardianWatchdog.optedIn(app)); // consent alone cannot start a session
++        ServiceController<GuardianMonitorService> c=Robolectric.buildService(GuardianMonitorService.class);
++        try{
++            GuardianMonitorService service=c.create().get();
++            Intent start=new Intent(app,GuardianMonitorService.class).setAction(GuardianMonitorService.START);
++            assertEquals(Service.START_STICKY,service.onStartCommand(start,0,1));
++            assertTrue(GuardianMonitorService.active);
++            assertTrue(GuardianWatchdog.optedIn(app));
++            android.service.notification.StatusBarNotification[] activeNotices =
++                app.getSystemService(NotificationManager.class).getActiveNotifications();
++            boolean watchNotice=false;
++            for(android.service.notification.StatusBarNotification notice:activeNotices){
++                if(notice.getId()==301){
++                    assertEquals("Guardian Watch · Cão de guarda",
++                        notice.getNotification().extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString());
++                    watchNotice=true;
++                }
++            }
++            assertTrue(watchNotice);
++            service.onTaskRemoved(new Intent(app,MainActivity.class));
++            assertTrue(GuardianMonitorService.active);
++            assertTrue(MonitorPreferences.sessionRequested(app));
++            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16));
++            assertTrue(GuardianMonitorService.active);
++            Intent stop=new Intent(app,GuardianMonitorService.class).setAction(GuardianMonitorService.STOP);
++            assertEquals(Service.START_NOT_STICKY,service.onStartCommand(stop,0,2));
++            assertFalse(GuardianWatchdog.optedIn(app));
++            assertFalse(MonitorPreferences.sessionRequested(app));
++        }finally{
++            c.destroy();
++            MonitorPreferences.setWatchdogEnabled(app,false);
++            GuardianWatchdog.cancel(app);
++        }
++        assertFalse(GuardianMonitorService.active);
++    }
++}
+diff --git a/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java b/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
+index 15390a2..c66cc3f 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/WatchLockScreenTest.java
+@@ -25,6 +25,17 @@ import static org.androidguardian.app.GuardianScreenCheckTest.*;
+ public class WatchLockScreenTest {
+     static final String FIRST="test.watch/test.watch.SampleService";
+     static final String SECOND="test.other/test.other.SampleService";
++    private static View control(View v,String desc){
++        if(desc.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;
++        if(v instanceof android.view.ViewGroup){
++            android.view.ViewGroup g=(android.view.ViewGroup)v;
++            for(int i=0;i<g.getChildCount();i++){
++                View found=control(g.getChildAt(i),desc);
++                if(found!=null)return found;
++            }
++        }
++        return null;
++    }
+     @Test public void locksAreIndependentAndOnlyGreenWhenMonitorRuns(){
+         Context app=RuntimeEnvironment.getApplication();
+         app.getSharedPreferences("guardian_ui",Context.MODE_PRIVATE).edit()
+@@ -34,16 +45,22 @@ public class WatchLockScreenTest {
+         PermissionSelection.set(app,FIRST,true);
+         PermissionSelection.set(app,SECOND,false);
+         GuardianMonitorService.active=false;
++        MonitorPreferences.setWatchdogEnabled(app,false);
+         Intent watch=new Intent(app,MainActivity.class).setAction(MainActivity.OPEN_WATCH);
+         try(ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class,watch).setup()){
+             Shadows.shadowOf(Looper.getMainLooper()).idle();
+             Button first=(Button)find((View)find(root(c.get()),FIRST).getParent(),"Vigia selecionado · monitor parado");
+             Button second=(Button)find((View)find(root(c.get()),SECOND).getParent(),"Vigia desativado");
++            View monitorLock=control(root(c.get()),"Iniciar monitoramento");
++            View guardLock=control(root(c.get()),"Ativar cão de guarda");
++            assertNotNull(monitorLock);assertNotNull(guardLock);assertNotSame(monitorLock,guardLock);
++            assertFalse(monitorLock.isSelected());assertFalse(guardLock.isSelected());
+             assertEquals(0xffff5555,first.getCurrentTextColor());
+             assertEquals(0xffff5555,second.getCurrentTextColor());
+             GuardianMonitorService.active=true;
+             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
+             assertEquals("Vigia ativo",first.getText().toString());
++            assertTrue(monitorLock.isSelected());assertFalse(guardLock.isSelected());
+             assertEquals(0xff32ef9a,first.getCurrentTextColor());
+             assertEquals("Vigia desativado",second.getText().toString());
+             assertTrue(first.performClick());
