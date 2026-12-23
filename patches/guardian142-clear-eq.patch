@@ -1,0 +1,172 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index 1c57d1b..5816a54 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -194,6 +194,13 @@ public final class RecorderBoosterProbe extends Instrumentation {
+                 require(onUi(()->screen.sessionEqualizerApplied()&&screen.extraGain.valid(audio)
+                     &&java.util.Arrays.equals(screen.sessionCurve(),GuardianAudioMix.curve(AutoCarEqPolicy.profileCurve(2),0))),
+                     "Vocal DSP curve was not accepted");
++                // Verify the new warm profile and its strongest bass setting
++                // on the actual DSP, including compensated-band readback.
++                require(onUi(()->screen.applySessionMix(GuardianAudioMix.curve(AutoCarEqPolicy.profileCurve(14),25))
++                    &&screen.extraGain.valid(audio)), "Ao vivo protected DSP curve was not accepted");
++                require(onUi(()->screen.applySessionMix(screen.sessionCurve())&&screen.extraGain.valid(audio)),
++                    "Could not restore selected equalizer curve");
++                report.putString("clean_eq","PASS_LIVE_PROFILE_PROTECTED_DSP");
+             }
+             report.putString("equalizer_activation",dsp?"PASS_EQ_DIRECT_ACTIVATION_AND_DSP":"PASS_EQ_DIRECT_ACTIVATION_DSP_UNAVAILABLE");
+             click(screen,"Aumentar ganho extra");
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarEqPolicy.java b/app/src/main/java/org/androidguardian/app/AutoCarEqPolicy.java
+index d94b7c2..0967a9a 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarEqPolicy.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarEqPolicy.java
+@@ -2,23 +2,24 @@ package org.androidguardian.app;
+ 
+ /** Small, conservative gain curves sampled at the real engine's band centres. */
+ final class AutoCarEqPolicy {
+-    static final String[] PROFILES={"Neutro","Graves","Voz clara","Agudos","Rock","Pop","Jazz","Acústico","Clássica","Dance","Hip hop","Metal","Deep house","R&B"};
++    static final String[] PROFILES={"Neutro","Graves","Voz clara","Agudos","Rock","Pop","Jazz","Acústico","Clássica","Dance","Hip hop","Metal","Deep house","R&B","Ao vivo"};
+     private static final int[] HZ={31,63,125,250,500,1000,2000,4000,8000,16000};
+     private static final int[][] CURVES={
+-        {0,0,0,0,0,0,0,0,0,0},
+-        {200,200,150,50,0,-100,-150,-150,-100,-50},
+-        {-250,-200,-150,-100,0,100,200,150,0,-50},
+-        {-100,-100,-50,0,0,0,50,100,200,200},
+-        {150,150,100,-100,-150,-50,100,150,150,100},
+-        {-50,0,100,150,100,100,50,0,-50,-50},
+-        {100,100,50,0,-50,0,50,100,100,50},
+-        {-100,-50,0,50,0,50,100,150,100,0},
+-        {50,50,0,0,-50,0,50,100,100,50},
+-        {150,150,100,0,-100,0,50,100,150,100},
+-        {200,200,150,50,-50,0,50,0,50,0},
+-        {100,150,100,-50,-100,0,100,150,150,100},
+-        {200,150,100,-50,-100,0,50,50,100,50},
+-        {100,150,100,50,0,0,50,50,100,50}
++        {0,0,0,0,0,0,0,0,0,0}, // Neutro: true flat reference.
++        {25,200,150,0,-50,0,25,-25,-75,-100},
++        {-200,-150,-100,-50,0,75,150,100,-25,-75},
++        {-75,-50,-25,0,0,0,50,100,125,50},
++        {25,150,100,-75,-100,-25,75,100,75,0},
++        {-50,25,100,100,75,75,50,0,-25,-50},
++        {25,100,75,0,-25,0,50,75,50,-25},
++        {-75,-25,0,25,0,25,75,100,50,-25},
++        {0,50,25,0,-25,0,50,75,50,-25},
++        {25,175,100,-25,-75,0,50,75,75,0},
++        {50,200,150,0,-50,0,25,0,25,-50},
++        {25,125,100,-50,-75,0,75,100,75,0},
++        {50,175,100,-50,-75,0,50,50,50,-25},
++        {25,150,100,25,0,0,50,50,50,-25},
++        {25,175,100,-50,-75,0,75,50,25,-50} // Ao vivo: punch, presence, softer highs.
+     };
+     private AutoCarEqPolicy(){}
+     static int anchorCount(){return HZ.length;}
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+index 330e876..60e26ba 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+@@ -113,7 +113,7 @@ final class AutoCarExtraGainTrial {
+         @Override public void configureMix(int volume, int[] levels) {
+             if (!mixer) throw new IllegalStateException("Session mixer unavailable");
+             normalVolume = GuardianAudioMix.volume(volume);
+-            curve = levels.clone();
++            curve = GuardianAudioMix.protectedCurve(levels);
+             effect.setPreEqAllChannelsTo(equalizer(curve));
+         }
+         @Override public void check(int left, int right, boolean enabled) {
+diff --git a/app/src/main/java/org/androidguardian/app/GuardianAudioMix.java b/app/src/main/java/org/androidguardian/app/GuardianAudioMix.java
+index b62907c..9379544 100644
+--- a/app/src/main/java/org/androidguardian/app/GuardianAudioMix.java
++++ b/app/src/main/java/org/androidguardian/app/GuardianAudioMix.java
+@@ -20,11 +20,26 @@ final class GuardianAudioMix {
+         int[] result = requested.clone();
+         int bass = Math.max(0, Math.min(25, bassPercent));
+         for (int i = 0; i < result.length; i++) {
+-            int extra = i == 0 ? bass * 12 : i == 1 ? bass * 8 : i == 2 ? bass * 4 : 0;
++            // Prefer audible bass punch to excessive sub-bass excursion.
++            int extra = i == 0 ? bass * 3 : i == 1 ? bass * 8 : i == 2 ? bass * 5 : 0;
+             result[i] = AutoCarEqPolicy.clamp(AutoCarEqPolicy.clamp(result[i], -600, 300) + extra, -600, 300);
+         }
+         return result;
+     }
++    // Preserve relative balances while reserving 0.5 dB beyond the
++    // largest positive EQ adjustment. Flat and cut-only curves stay exact.
++    // This compensation is local to the DSP EQ, not Android stream volume
++    // or the Booster gain controls. It does not guarantee unclipped hardware.
++    static int[] protectedCurve(int[] requested) {
++        if (requested == null || requested.length != AutoCarEqPolicy.anchorCount())
++            throw new IllegalArgumentException("Invalid EQ curve");
++        int peak = 0;
++        for (int level : requested) peak = Math.max(peak, level);
++        int compensation = peak > 0 ? peak + 50 : 0;
++        int[] result = requested.clone();
++        for (int i = 0; i < result.length; i++) result[i] -= compensation;
++        return result;
++    }
+     static boolean required(int volume, int[] curve) {
+         if (volume != 100) return true;
+         for (int gain : curve) if (gain != 0) return true;
+diff --git a/app/src/test/java/org/androidguardian/app/AutoCarEqPolicyTest.java b/app/src/test/java/org/androidguardian/app/AutoCarEqPolicyTest.java
+index 78733eb..2ffbcdb 100644
+--- a/app/src/test/java/org/androidguardian/app/AutoCarEqPolicyTest.java
++++ b/app/src/test/java/org/androidguardian/app/AutoCarEqPolicyTest.java
+@@ -11,8 +11,13 @@ public class AutoCarEqPolicyTest {
+     @Test public void curvesMatchRealBands(){
+         assertEquals(0,AutoCarEqPolicy.gain(0,700000,-600,300));
+         assertEquals(200,AutoCarEqPolicy.gain(1,63000,-600,300));
+-        assertEquals(-150,AutoCarEqPolicy.gain(1,4000000,-600,300));
++        assertEquals(-25,AutoCarEqPolicy.gain(1,4000000,-600,300));
+         assertTrue(AutoCarEqPolicy.gain(2,1500000,-600,300)>0);
+-        assertEquals(200,AutoCarEqPolicy.gain(3,16000000,-600,300));
++        assertEquals(50,AutoCarEqPolicy.gain(3,16000000,-600,300));
++        assertEquals("Ao vivo",AutoCarEqPolicy.PROFILES[14]);
++        int[] live=AutoCarEqPolicy.profileCurve(14);
++        assertTrue(live[1]>live[0]&&live[1]>live[3]);
++        assertTrue(live[6]>0&&live[9]<live[7]);
++        assertArrayEquals(new int[10],AutoCarEqPolicy.profileCurve(0));
+     }
+ }
+diff --git a/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java b/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java
+index 01425cb..1444e21 100644
+--- a/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java
++++ b/app/src/test/java/org/androidguardian/app/GuardianAudioMixTest.java
+@@ -15,14 +15,38 @@ public class GuardianAudioMixTest {
+         int[] copy=c.clone();
+         int[] result=GuardianAudioMix.curve(c,25);
+         assertArrayEquals(copy,c);
+-        assertEquals(300,result[0]);
++        assertEquals(100,result[0]);
+         assertEquals(300,result[1]);
+-        assertEquals(250,result[2]);
++        assertEquals(275,result[2]);
+         assertEquals(c[9],result[9]);
+         assertFalse(GuardianAudioMix.required(100,new int[10]));
+         assertTrue(GuardianAudioMix.required(40,new int[10]));
+         assertTrue(GuardianAudioMix.required(100,result));
+     }
++    @Test public void eqHeadroomKeepsRelativeShapeAndDoesNotAlterFlatOrCuts() {
++        int[] flat=new int[10];
++        assertArrayEquals(flat,GuardianAudioMix.protectedCurve(flat));
++        int[] cuts={0,-100,-200,0,0,0,0,0,0,-600};
++        assertArrayEquals(cuts,GuardianAudioMix.protectedCurve(cuts));
++        for(int profile=0;profile<AutoCarEqPolicy.PROFILES.length;profile++){
++            for(int bass=0;bass<=25;bass++){
++                int[] requested=GuardianAudioMix.curve(AutoCarEqPolicy.profileCurve(profile),bass);
++                int[] original=requested.clone();
++                int[] applied=GuardianAudioMix.protectedCurve(requested);
++                int max=0;
++                for(int gain:requested)max=Math.max(gain,max);
++                for(int i=0;i<requested.length;i++){
++                    assertEquals(requested[i]-requested[0],applied[i]-applied[0]);
++                    assertTrue(applied[i]<=0);
++                    if(max>0)assertTrue(applied[i]<=-50);
++                }
++                assertArrayEquals(original,requested);
++            }
++        }
++        int[] extreme={300,-600,300,-600,300,-600,300,-600,300,-600};
++        int[] compensated=GuardianAudioMix.protectedCurve(extreme);
++        assertEquals(-50,compensated[0]);assertEquals(-950,compensated[1]);
++    }
+     @Test public void zeroBoosterKeepsDspOnForVolumeOrEqOnly() {
+         final class MixOutput implements BoosterStage.Output {
+             int left,right,volume=100;
