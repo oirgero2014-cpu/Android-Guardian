@@ -1,7 +1,7 @@
-name: Guardian 0.22.65 - Watchdog battery consent and lock state
+name: Guardian 0.22.66 - Session loudness reinforcement and continuity
 on:
   push:
-    branches: [guardian137-battery]
+    branches: [guardian138-loudness]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -93,7 +93,10 @@ jobs:
           echo 'def1757608409b9b3a0148b9fad124b19eab99d718b093c3e57321234234ab4e  patches/guardian137-battery.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian137-battery.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian137-battery.patch
-      - name: Advance only the version metadata to Build 137
+          echo 'ab48766b9455e5905a4413a3dc13978aa42e91ac13fbe32c014522c2d5fcfe97  patches/guardian138-loudness.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian138-loudness.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian138-loudness.patch
+      - name: Advance only the version metadata to Build 138
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -105,7 +108,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 137; versionName '0.22.65'"))
+          p.write_text(s.replace(old, "versionCode 138; versionName '0.22.66'"))
           PY
       - name: Compile original package without a disposable signing key
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -163,8 +166,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='137' versionName='0.22.65'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.65'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='138' versionName='0.22.66'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.66'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -181,15 +184,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='137' versionName='0.22.65'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='138' versionName='0.22.66'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.65-Build137.apk
-          sha256sum release/Guardian-0.22.65-Build137.apk
+          cp "$signed" release/Guardian-0.22.66-Build138.apk
+          sha256sum release/Guardian-0.22.66-Build138.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.65-build137-signed
-          path: release/Guardian-0.22.65-Build137.apk
+          name: guardian-0.22.66-build138-signed
+          path: release/Guardian-0.22.66-Build138.apk
           if-no-files-found: error
           retention-days: 7
