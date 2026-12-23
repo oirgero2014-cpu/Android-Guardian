@@ -1,0 +1,141 @@
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java
+index e89df47..f93c2f3 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainPolicy.java
+@@ -3,7 +3,10 @@ package org.androidguardian.app;
+ /** Bounded foreground gain, independent of the Android media volume setting. */
+ final class AutoCarExtraGainPolicy {
+     static final int MAX_STEP=100; // A continuous 0..100% selection, no coarse ten-percent steps.
+-    static final int MAX_GAIN_MB=602; // 20 log10(2), rounded to millibels.
++    static final int LIMITER_BASE_MB=602; // Keep original limiter-only fallback.
++    // Enhanced mode: +7.54 dB direct + up to +2 dB makeup, before the limiter.
++    // Total requested small-signal gain <= +9.54 dB (approximately 3x amplitude).
++    static final int MAX_GAIN_MB=754;
+     static final int BASIC_MB=300;
+     static final int INTERVAL_MS=100;
+     // One tick per timer callback. Drag events must never advance this clock.
+@@ -28,8 +31,9 @@ final class AutoCarExtraGainPolicy {
+         int cap=Math.max(0,Math.min(MAX_GAIN_MB,maxBandGain));
+         double fraction=AutoCarEqPolicy.clamp(step,0,MAX_STEP)/(double)MAX_STEP;
+         if(cap<=BASIC_MB)return (int)Math.round(cap*fraction);
+-        // Linear amplitude: 0%, 50%, 100% extra correspond to 1x, 1.5x and 2x.
+-        return Math.min(cap,(int)Math.round(2000*Math.log10(1+fraction)));
++        // Preserve a linear-amplitude scale within each negotiated direct-gain cap.
++        double scale=Math.pow(10,cap/2000.0);
++        return Math.min(cap,(int)Math.round(2000*Math.log10(1+(scale-1)*fraction)));
+     }
+ }
+ 
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+index 2f0455c..330e876 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarExtraGainTrial.java
+@@ -199,7 +199,10 @@ final class AutoCarExtraGainTrial {
+     boolean globalMix() { return active() && global; }
+     boolean stereo() { return active() && stereo; }
+     boolean reinforcementActive() { return active() && reinforced; }
+-    int ceiling() { return limited ? AutoCarExtraGainPolicy.MAX_GAIN_MB : AutoCarExtraGainPolicy.BASIC_MB; }
++    int ceiling() {
++        return reinforced ? AutoCarExtraGainPolicy.MAX_GAIN_MB
++            : limited ? AutoCarExtraGainPolicy.LIMITER_BASE_MB : AutoCarExtraGainPolicy.BASIC_MB;
++    }
+     String modeLabel() {
+         if (limited) return stereo ? "Estéreo E/D · limitador" : "Ganho conjunto · limitador";
+         return global ? "Global experimental · até +3 dB" : "Por sessão · até +3 dB";
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index 9e1f23b..e301fbf 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -370,7 +370,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         extraDown=volumeButton(row,"−","Diminuir ganho extra",accent,()->stepExtraGain(-1));
+         extraSlider=new ExtraGainSeekBar(this);extraSlider.setMax(AutoCarExtraGainPolicy.MAX_STEP);
+         extraSlider.setSaveEnabled(false);
+-        extraSlider.setContentDescription("Ganho adicional de áudio, de zero a cem por cento do limite experimental de até seis vírgula zero dois decibéis");
++        extraSlider.setContentDescription("Ganho adicional de áudio, de zero a cem por cento do limite compatível com a sessão e o limitador");
+         boosterSlider(extraSlider);
+         row.addView(extraSlider,new LinearLayout.LayoutParams(0,dp(48),1));
+         extraUp=volumeButton(row,"+","Aumentar ganho extra",accent,()->stepExtraGain(1));
+@@ -456,7 +456,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+                 +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
+                 +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+-                +"O ganho direto é de até +6,02 dB com limitador ou +3 dB no modo básico. Em sessões compatíveis, o compressor acrescenta até +2 dB nos trechos menos intensos antes do limitador. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
++                +"Em sessões compatíveis, o reforço ampliado soma até +7,54 dB de ganho direto e até +2 dB nos trechos menos intensos antes do limitador (máximo nominal +9,54 dB). O limitador reduz picos. Se o reforço não for aceito, permanecem os limites anteriores de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+                 +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+                 +"Não há ganho global. Mudança de saída exige nova autorização. Se a sessão de áudio falhar, o ganho é removido e só retorna após nova validação da sessão. O Android pode interromper o serviço.")
+             .setView(accept).setNegativeButton("Cancelar",null)
+@@ -595,7 +595,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         int percent=gainPlan.maxRequested();
+         int confirmed=active?Math.max(extraGain.confirmedLeft(),extraGain.confirmedRight()):0;
+         extraDial.updateExtra(percent,confirmed,active,waitingForMusic());
+-        boolean limited=active&&extraGain.ceiling()==AutoCarExtraGainPolicy.MAX_GAIN_MB;
++        boolean limited=active&&extraGain.ceiling()>=AutoCarExtraGainPolicy.LIMITER_BASE_MB;
+         String protection=!active?(waitingForMusic()?"Aguardando ativação · sem amplificação":"Booster desativado · sem amplificação")
+             :limited?(confirmed>0||GuardianAudioMix.required(SESSION_BASE_VOLUME,sessionCurve())?"Limitador de picos ativo":"Limitador disponível · ganho 0%")
+             :"Modo básico · limitador de picos indisponível";
+diff --git a/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java b/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java
+index 6380ecc..b987aab 100644
+--- a/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java
++++ b/app/src/test/java/org/androidguardian/app/AutoCarExtraGainPolicyTest.java
+@@ -20,7 +20,7 @@ public class AutoCarExtraGainPolicyTest {
+             assertTrue(actual>=previous);
+             previous=actual;
+         }
+-        assertEquals(602,AutoCarExtraGainPolicy.gain(120,900));
++        assertEquals(754,AutoCarExtraGainPolicy.gain(120,900));
+         assertEquals(352,AutoCarExtraGainPolicy.gain(50,602));
+         assertEquals(80,AutoCarExtraGainPolicy.gain(100,80));
+         assertEquals(40,AutoCarExtraGainPolicy.gain(50,80));
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java b/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java
+index 626b9b3..f5cc151 100644
+--- a/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java
++++ b/app/src/test/java/org/androidguardian/app/BoosterLoudnessPolicyTest.java
+@@ -6,13 +6,19 @@ public class BoosterLoudnessPolicyTest {
+         assertEquals(0f,BoosterLoudnessPolicy.makeupDb(0),0f);
+         assertEquals(1f,BoosterLoudnessPolicy.ratio(0),0f);
+         assertFalse(BoosterLoudnessPolicy.enabled(0));
+-        assertEquals(2f,BoosterLoudnessPolicy.makeupDb(602),.001f);
+-        assertEquals(1.25f,BoosterLoudnessPolicy.ratio(602),.001f);
++        assertEquals(2f,BoosterLoudnessPolicy.makeupDb(AutoCarExtraGainPolicy.MAX_GAIN_MB),.001f);
++        assertEquals(1.25f,BoosterLoudnessPolicy.ratio(AutoCarExtraGainPolicy.MAX_GAIN_MB),.001f);
+         assertEquals(2f,BoosterLoudnessPolicy.makeupDb(9999),.001f);
+         assertEquals(0f,BoosterLoudnessPolicy.makeupDb(-1),0f);
++        int enhanced=AutoCarExtraGainPolicy.gain(100,AutoCarExtraGainPolicy.MAX_GAIN_MB);
++        assertEquals(754,enhanced);
++        assertEquals(9.54,enhanced/100.0+BoosterLoudnessPolicy.makeupDb(enhanced),.001);
++        assertEquals(3.0,Math.pow(10,(enhanced/100.0+BoosterLoudnessPolicy.makeupDb(enhanced))/20.0),.002);
++        assertEquals(602,AutoCarExtraGainPolicy.gain(100,AutoCarExtraGainPolicy.LIMITER_BASE_MB));
++        assertEquals(300,AutoCarExtraGainPolicy.gain(100,AutoCarExtraGainPolicy.BASIC_MB));
+         float previous=0f;
+         for(int step=0;step<=100;step++){
+-            float makeup=BoosterLoudnessPolicy.makeupDb(AutoCarExtraGainPolicy.gain(step,602));
++            float makeup=BoosterLoudnessPolicy.makeupDb(AutoCarExtraGainPolicy.gain(step,AutoCarExtraGainPolicy.MAX_GAIN_MB));
+             assertTrue(makeup>=previous&&makeup<=2f);
+             previous=makeup;
+         }
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterStageTest.java b/app/src/test/java/org/androidguardian/app/BoosterStageTest.java
+index af89599..ae807a6 100644
+--- a/app/src/test/java/org/androidguardian/app/BoosterStageTest.java
++++ b/app/src/test/java/org/androidguardian/app/BoosterStageTest.java
+@@ -107,7 +107,7 @@ public class BoosterStageTest {
+     }
+ 
+     @Test public void excessiveOrNegativeGainNeverReachesEffect() {
+-        for (int invalid : new int[]{-1,603,Integer.MAX_VALUE}) {
++        for (int invalid : new int[]{-1,AutoCarExtraGainPolicy.MAX_GAIN_MB+1,Integer.MAX_VALUE}) {
+             FakeOutput out = new FakeOutput();
+             BoosterStage stage = stage(out);
+             assertThrows(IllegalArgumentException.class, () -> stage.set(0, invalid));
+diff --git a/app/src/test/java/org/androidguardian/app/LiteGainTest.java b/app/src/test/java/org/androidguardian/app/LiteGainTest.java
+index 3ea1100..e25591e 100644
+--- a/app/src/test/java/org/androidguardian/app/LiteGainTest.java
++++ b/app/src/test/java/org/androidguardian/app/LiteGainTest.java
+@@ -29,7 +29,7 @@ public class LiteGainTest {
+         }
+     }
+     @Test public void gainIsBoundedAndMonotonic(){
+-        for(int cap : new int[]{300,602}){
++        for(int cap : new int[]{300,602,754}){
+             int previous=0;
+             for(int step=0;step<=100;step++){
+                 int gain=AutoCarExtraGainPolicy.gain(step,cap);
