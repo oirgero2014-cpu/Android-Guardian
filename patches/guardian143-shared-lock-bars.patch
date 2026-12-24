@@ -107,7 +107,7 @@ index 0d90b17..3df92a3 100644
      }
      private void updateProfile(){
 diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
-index 80aa3bc..f059b7e 100644
+index 80aa3bc..e234587 100644
 --- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
 +++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
 @@ -52,6 +52,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
@@ -145,7 +145,7 @@ index 80aa3bc..f059b7e 100644
              :"Comece em 0% e ajuste com o botão + ou a barra.";
          android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
 -            .setTitle(equalizer?"GuardianEQ":"Volume Booster")
-+            .setTitle(equalizer?"GuardianEQ + Volume Booster":"Volume Booster")
++            .setTitle("Volume Booster")
              .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
                  +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
                  +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
