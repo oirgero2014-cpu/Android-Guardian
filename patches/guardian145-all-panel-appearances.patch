@@ -1,0 +1,827 @@
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarCabin.java b/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
+index d4c7be8..695b4e9 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
+@@ -18,13 +18,13 @@ final class AutoCarCabin extends LinearLayout {
+     private final boolean[] linked=new boolean[3];
+     private final SharedPreferences prefs;
+     private final LinearLayout content;
+-    private final Button[] tabs=new Button[3];
+-    private final String[] styles={"Grafite","Vidro","Escala"};
++    private final Button[] tabs=new Button[6];
++    private final String[] styles={"Grafite","Vidro","Escala","Cristal","Branco","Neon"};
+     private Diagram diagram;
+     private Button mute;
+     private int mode;
+     private boolean narrow;
+-    private TextView description, gainInfo;
++    private TextView heading, description, gainInfo;
+     private Button booster;
+     private boolean boosting;
+     private boolean stereo;
+@@ -63,11 +63,12 @@ final class AutoCarCabin extends LinearLayout {
+         for(int p=0;p<3;p++)linked[p]=prefs.getBoolean("pair"+p,false);
+         levels.muted=prefs.getBoolean("muted",false);
+         setPadding(dp(5),dp(8),dp(5),dp(8));
+-        label(this,"AutoCar 3D",22,0xff64f9b0).setGravity(Gravity.START);
++        heading=label(this,"AutoCar 3D",22,0xff64f9b0);heading.setGravity(Gravity.START);
+         description=label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade);
+         description.setGravity(Gravity.START);
+         LinearLayout selector=row(this);
+-        for(int i=0;i<3;i++){
++        for(int i=0;i<tabs.length;i++){
++            if(i==3)selector=row(this);
+             final int index=i;
+             tabs[i]=button(selector,(i+1)+" · "+styles[i],v->{
+                 if(index==mode)return;
+@@ -84,6 +85,12 @@ final class AutoCarCabin extends LinearLayout {
+         addView(content,-1,-2);
+         build(prefs.getInt("layout",0));
+     }
++    private boolean crystal(){return mode>=3;}
++    private boolean white(){return mode==4;}
++    private boolean compact(){return mode==0||crystal();}
++    private int ink(){return white()?0xff17333c:Color.WHITE;}
++    private int mutedInk(){return white()?0xff365e64:0xffc7dade;}
++    private int accent(){return white()?0xff187e72:mode==5?0xff58ffc9:0xff64f9b0;}
+     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+     private LinearLayout column(){
+         LinearLayout l=new LinearLayout(getContext());l.setOrientation(VERTICAL);return l;
+@@ -98,7 +105,7 @@ final class AutoCarCabin extends LinearLayout {
+         t.setPadding(0,dp(3),0,dp(3));parent.addView(t,-1,-2);return t;
+     }
+     private GradientDrawable glass(int top,int bottom,int line,int radius){
+-        if(GuardianPanel.crystal(getContext()))return NxGlass.surface(getContext(),GuardianPanel.CLEAR,false,radius);
++        if(!crystal()&&GuardianPanel.crystal(getContext()))return NxGlass.surface(getContext(),GuardianPanel.CLEAR,false,radius);
+         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{top,bottom});
+         bg.setCornerRadius(dp(radius));bg.setStroke(dp(1),line);return bg;
+     }
+@@ -107,7 +114,12 @@ final class AutoCarCabin extends LinearLayout {
+         GradientDrawable bg=bright?glass(0xff27866f,0xff09483c,0xff70edcc,10):
+             glass(0xff3d505d,0xff101821,0xff59727e,10);
+         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x555effc9),bg,null));
+-        b.setTextColor(Color.WHITE);
++        if(crystal()){
++            bg=bright?(white()?glass(0xffc0f6eb,0xff91d7d1,0xff62b6ab,12):glass(0xff33665f,0xff153237,mode==5?0xff5efbc9:0xff78bcb7,12)):
++                (white()?glass(0xfff4fbfc,0xffd5e4e9,0xffe4f5f5,12):glass(0xff334851,0xff16212b,0xff64828a,12));
++            b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x335effc9),bg,null));
++        }
++        b.setTextColor(ink());
+     }
+     private Button button(LinearLayout parent,String text,OnClickListener action){
+         Button b=new Button(getContext());b.setText(text);b.setAllCaps(false);b.setTextSize(12);
+@@ -121,14 +133,19 @@ final class AutoCarCabin extends LinearLayout {
+         narrow=getResources().getConfiguration().screenWidthDp<350 ||
+                 getResources().getConfiguration().fontScale>1.14f;
+         content.removeAllViews();
+-        for(int i=0;i<3;i++){tabs[i].setSelected(mode==i);style(tabs[i],mode==i);}
++        for(int i=0;i<tabs.length;i++){tabs[i].setSelected(mode==i);style(tabs[i],mode==i);}
+         setBackground(glass(mode==0?0xff030405:mode==1?0xff0a3235:0xff101d29,
+             mode==1?0xff0d202c:0xff060b12,0xff233d46,18));
++        if(crystal())setBackground(white()?glass(0xffeaf5f7,0xffcddfe5,0xfff4ffff,18):
++            glass(mode==5?0xff102d30:0xff223943,0xff09151d,mode==5?0xff367b72:0xff44656d,18));
++        heading.setTextColor(accent());description.setTextColor(mutedInk());
++        gainInfo.setTextColor(white()?0xff744f17:0xffffd18a);
++        style(booster,false);
+         diagram=new Diagram(getContext());content.addView(diagram,-1,-2);
+         LinearLayout host=content;
+-        if(mode==0){
++        if(compact()){
+             LinearLayout header=row(content);
+-            label(header,boosting?(stereo?"Ganho E/D":"Ganho conjunto"):"Controle de volume",14,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
++            label(header,boosting?(stereo?"Ganho E/D":"Ganho conjunto"):"Controle de volume",14,ink()).setLayoutParams(new LayoutParams(0,-2,1));
+             sync(header,-1);
+             if(narrow){
+                 HorizontalScrollView scroller=new HorizontalScrollView(getContext());
+@@ -141,17 +158,19 @@ final class AutoCarCabin extends LinearLayout {
+             LinearLayout box=column();
+             box.setBackground(mode==0?glass(0xff2b3239,0xff101418,0xff424d56,10):
+                 mode==1?glass(0xff23444c,0xff1c2b3a,0xff557782,14):glass(0xff354552,0xff1d2a39,0xff567385,14));
+-            LayoutParams lp=mode==0?(narrow?new LayoutParams(dp(148),-2):new LayoutParams(0,-2,1)):new LayoutParams(-1,-2);
++            if(crystal())box.setBackground(white()?glass(0xfff8fdfd,0xffd7e8eb,0xfff7ffff,13):
++                glass(0xff334b53,0xff17252e,mode==5?0xff4f9c91:0xff63848b,13));
++            LayoutParams lp=compact()?(narrow?new LayoutParams(dp(148),-2):new LayoutParams(0,-2,1)):new LayoutParams(-1,-2);
+             lp.setMargins(dp(2),dp(5),dp(2),dp(4));host.addView(box,lp);
+             LinearLayout header=row(box);
+             if(mode==1)header.setBackground(glass(0xff486573,0xff364854,0xff5a7884,12));
+-            TextView title=label(header,PAIRS[pair],mode==0?12:15,Color.WHITE);
++            TextView title=label(header,PAIRS[pair],compact()?12:15,ink());
+             title.setLayoutParams(new LayoutParams(0,-2,1));
+-            if(mode==0)title.setMinLines(2);else sync(header,pair);
++            if(compact())title.setMinLines(2);else sync(header,pair);
+             LinearLayout line=row(box);
+             channel(line,pair*2);
+             View divider=new View(getContext());divider.setBackgroundColor(0x355dbbdc);
+-            line.addView(divider,dp(1),dp(mode==0?115:80));
++            line.addView(divider,dp(1),dp(compact()?115:80));
+             channel(line,pair*2+1);
+         }
+         LinearLayout actions=row(content);
+@@ -170,8 +189,8 @@ final class AutoCarCabin extends LinearLayout {
+     private void sync(LinearLayout header,int pair){
+         if(boosting)return;
+         CheckBox b=new CheckBox(getContext());
+-        b.setText("Sincronizar");b.setTextSize(12);b.setTextColor(0xffdcf6ff);
+-        b.setButtonTintList(ColorStateList.valueOf(0xff7eeaff));b.setMinHeight(dp(48));
++        b.setText("Sincronizar");b.setTextSize(12);b.setTextColor(white()?0xff244b55:0xffdcf6ff);
++        b.setButtonTintList(ColorStateList.valueOf(white()?0xff258f86:0xff7eeaff));b.setMinHeight(dp(48));
+         b.setContentDescription(pair<0?"Sincronizar os dois lados de cada par":"Sincronizar "+PAIRS[pair]);
+         b.setChecked(pair<0?linked[0]&&linked[1]&&linked[2]:linked[pair]);
+         if(pair<0&&!b.isChecked()&&(linked[0]||linked[1]||linked[2]))b.setText("Sincronizar\n(parcial)");
+@@ -188,12 +207,12 @@ final class AutoCarCabin extends LinearLayout {
+         LinearLayout cell=column();parent.addView(cell,new LayoutParams(0,-2,1));
+         boolean side=mode==2&&!narrow;
+         if(!side){
+-            TextView title=label(cell,NAMES[index],mode==0?10:13,0xffeffaff);
+-            if(mode==0)title.setMinLines(2);
++            TextView title=label(cell,NAMES[index],compact()?10:13,white()?0xff24454f:0xffeffaff);
++            if(compact())title.setMinLines(2);
+         }
+         LinearLayout line=row(cell);
+         if(side)label(line,NAMES[index],12,Color.WHITE).setLayoutParams(new LayoutParams(0,-2,1));
+-        int length=dp(mode==0?146:mode==1?86:108);
++        int length=dp(compact()?146:mode==1?86:108);
+         FrameLayout frame=new FrameLayout(getContext()){
+             private final Paint ticks=new Paint(Paint.ANTI_ALIAS_FLAG);
+             @Override protected void dispatchDraw(Canvas c){
+@@ -222,11 +241,11 @@ final class AutoCarCabin extends LinearLayout {
+         SeekBar bar=sliders[index]=new SeekBar(getContext());
+         bar.setRotation(-90);bar.setMax(100);bar.setKeyProgressIncrement(5);
+         bar.setContentDescription(boosting?(stereo?"Ganho do canal "+(index%2==0?"esquerdo":"direito")+" • ":"Ganho conjunto • ")+NAMES[index]:PAIRS[index/2]+" • "+NAMES[index]);
+-        bar.setProgressTintList(ColorStateList.valueOf(0xff49cbff));
+-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff06131d));
++        bar.setProgressTintList(ColorStateList.valueOf(crystal()?white()?0xff4db5ba:0xff56e4d6:0xff49cbff));
++        bar.setProgressBackgroundTintList(ColorStateList.valueOf(white()?0xffa1b6c0:0xff06131d));
+         GradientDrawable metal=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+             new int[]{0xff76818e,0xffe1eaf4,0xff909aa6,0xffffffff,0xff606c7c});
+-        metal.setSize(dp(mode==0?18:14),dp(mode==0?23:28));metal.setCornerRadius(dp(6));
++        metal.setSize(dp(compact()?18:14),dp(compact()?23:28));metal.setCornerRadius(dp(6));
+         metal.setStroke(dp(1),0xffd7e4e9);bar.setThumb(metal);bar.setThumbTintList(null);
+         frame.addView(bar,new FrameLayout.LayoutParams(length,dp(44),Gravity.CENTER));
+         if(mode==2){
+@@ -237,7 +256,7 @@ final class AutoCarCabin extends LinearLayout {
+                 b.setContentDescription((delta>0?"Aumentar ":"Diminuir ")+NAMES[index]+" em cinco pontos");
+             }
+         }
+-        numbers[index]=label(cell,"",14,mode==0?Color.WHITE:0xff83e9ff);
++        numbers[index]=label(cell,"",14,crystal()?ink():mode==0?Color.WHITE:0xff83e9ff);
+         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+             public void onProgressChanged(SeekBar s,int value,boolean user){
+                 if(user)set(index,value);
+@@ -274,7 +293,7 @@ final class AutoCarCabin extends LinearLayout {
+         private final int[] x={204,456,204,456,296,364},y={82,82,190,190,284,284};
+         Diagram(Context c){
+             super(c);
+-            car=BitmapFactory.decodeResource(getResources(),mode==0?R.drawable.cabin_graphite:mode==1?R.drawable.cabin_glass:R.drawable.cabin_scale);
++            car=BitmapFactory.decodeResource(getResources(),mode==0?R.drawable.cabin_graphite:mode==2?R.drawable.cabin_scale:R.drawable.cabin_glass);
+             setContentDescription("Vista superior do carro com seis alto-falantes");
+         }
+         @Override protected void onMeasure(int w,int h){
+@@ -291,7 +310,14 @@ final class AutoCarCabin extends LinearLayout {
+             c.scale(getWidth()/660f,getWidth()/660f);
+             paint.setStyle(Paint.Style.FILL);
+             paint.setAlpha(255);
+-            c.drawBitmap(car,null,frame,paint);
++            if(crystal()){
++                paint.setColor(white()?0xffa9c7ce:0xff28454c);
++                c.drawRoundRect(1,1,659,342,22,22,paint);
++                // Keep the existing approved car artwork and frame it as a glass inset.
++                c.save();android.graphics.Path rounded=new android.graphics.Path();
++                rounded.addRoundRect(frame,20,20,android.graphics.Path.Direction.CW);
++                c.clipPath(rounded);c.drawBitmap(car,null,frame,paint);c.restore();
++            }else c.drawBitmap(car,null,frame,paint);
+             paint.setTextAlign(Paint.Align.CENTER);
+             paint.setTypeface(Typeface.DEFAULT_BOLD);
+             boolean animate=ValueAnimator.areAnimatorsEnabled()&&isShown()&&getWindowVisibility()==VISIBLE;
+@@ -302,15 +328,15 @@ final class AutoCarCabin extends LinearLayout {
+                 int center=left?74:586,n=displayed(i);
+                 float power=n/100f;
+                 paint.setStyle(Paint.Style.FILL);
+-                paint.setColor(mode==0?0xff192228:mode==1?0xff284650:0xff2b414e);
++                paint.setColor(white()?0xffeaf5f7:crystal()?0xff243b43:mode==0?0xff192228:mode==1?0xff284650:0xff2b414e);
+                 c.drawRoundRect(center-73,y[i]-40,center+73,y[i]+40,18,18,paint);
+                 paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.8f);paint.setColor(0x778ad8e0);
+                 c.drawRoundRect(center-73,y[i]-40,center+73,y[i]+40,18,18,paint);
+-                paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
++                paint.setStyle(Paint.Style.FILL);paint.setColor(ink());
+                 paint.setTextSize(24);
+                 c.drawText(NAMES[i],center,y[i]-7,paint);
+                 paint.setTextSize(34);
+-                paint.setColor(n==0?0xff91a9b1:0xff60f8b1);
++                paint.setColor(n==0?(white()?0xff6b8588:0xff91a9b1):crystal()?accent():0xff60f8b1);
+                 c.drawText(n+"%",center,y[i]+30,paint);
+                 if(n==0){
+                     paint.setColor(0xd0001017);
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+index 3df92a3..07d8be6 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+@@ -68,7 +68,7 @@ public class AutoCarEqualizerActivity extends Activity {
+         status.setText(applied?"ATIVO · DSP da sessão de música":
+             sessionEq?(sessionEffectActive()?"Equalizador indisponível nesta sessão DSP.":"Autorizado · aguardando sessão DSP compatível."):
+             available?"Desligado · sessão de música disponível":"Toque para ativar o equalizador · Booster em 0%.");
+-        status.setTextColor(applied?GREEN:WHITE);
++        status.setTextColor(applied?activeInk():look.ink);
+         bandInfo.setText("10 bandas DSP · limitador compartilhado com o Volume Booster"
+             +(applied?" · animação visual":""));
+         if(graph!=null)graph.invalidate();
+@@ -79,6 +79,22 @@ public class AutoCarEqualizerActivity extends Activity {
+         sessionEqApplied=hasSessionMixer()&&applySessionMix(sessionCurve())&&sessionEq;
+         syncSessionMixer();
+     }
++    private enum EqLook {
++        ORIGINAL("Guardian Original",0xff111e2c,0xff060c13,0xff0c1620,0xff22384a,WHITE,LIGHT,0xff39baff,0xff174770,72),
++        BLUE("Crystal Blue",0xff263843,0xff0a131c,0xff111e27,0xff6598b0,0xffeffaff,0xffb9d3df,0xff71d5f8,0xff2c7396,132),
++        WHITE_GLASS("Crystal White",0xfff5fbfc,0xffdae8eb,0xffedf7f8,0xffb5d5d4,0xff183d42,0xff385d61,0xff247d76,0xff81cec2,158),
++        NEON("Crystal Neon",0xff1d2c3b,0xff080e19,0xff161427,0xff685f99,0xfff3f6ff,0xffb8c7df,0xff5ce9ff,0xff9378f7,170);
++        final String label; final int top,bottom,end,edge,ink,muted,accent,secondary,height;
++        EqLook(String label,int top,int bottom,int end,int edge,int ink,int muted,int accent,int secondary,int height){
++            this.label=label;this.top=top;this.bottom=bottom;this.end=end;this.edge=edge;this.ink=ink;this.muted=muted;this.accent=accent;this.secondary=secondary;this.height=height;
++        }
++        static EqLook parse(String value){try{return valueOf(value);}catch(RuntimeException e){return ORIGINAL;}}
++    }
++    private EqLook look=EqLook.ORIGINAL;
++    private LinearLayout equalizerPanel;
++    private Button appearance;
++    private final java.util.IdentityHashMap<TextView,ColorStateList> originalTextColors=new java.util.IdentityHashMap<>();
++    private final java.util.IdentityHashMap<View,android.graphics.drawable.Drawable> originalBackgrounds=new java.util.IdentityHashMap<>();
+     private int selectedProfile=0;
+     private TextView status,bassStatus,bandInfo;
+     private Button profile,bassToggle;
+@@ -142,7 +158,8 @@ public class AutoCarEqualizerActivity extends Activity {
+             selectedProfile=saved.getInt("profile",0);
+             if(selectedProfile<0||selectedProfile>=AutoCarEqPolicy.PROFILES.length)selectedProfile=-1;
+         }
+-        LinearLayout tuning=panel(body);
++        EqLook savedLook=EqLook.parse(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("guardian_eq_appearance","ORIGINAL"));
++        LinearLayout tuning=panel(body);equalizerPanel=tuning;
+         tuning.setPadding(dp(8),dp(10),dp(8),dp(8));
+         android.graphics.drawable.GradientDrawable surface=new android.graphics.drawable.GradientDrawable(
+             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff111e2c,0xff060c13,0xff0c1620});
+@@ -154,6 +171,7 @@ public class AutoCarEqualizerActivity extends Activity {
+         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+         eqSwitch=new Switch(this);eqSwitch.setContentDescription("Ativar equalização experimental");
+         eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff55caff,0xff9daaa5}));header.addView(eqSwitch,-2,dp(48));
++        originalSwitchTrack=eqSwitch.getTrackTintList();
+         graph=new CurveBars();tuning.addView(graph,-1,dp(72));
+         eqSwitch.setOnCheckedChangeListener((b,checked)->{
+             if(changingSwitch)return;
+@@ -193,6 +211,10 @@ public class AutoCarEqualizerActivity extends Activity {
+         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+         bandInfo=text(tuning,"10 pontos de ajuste em dB • frequências em Hz",12,false);
+         addBassControls(tuning);
++        appearance=button(controls,"Aparência: Guardian Original  ▾",this::chooseEqAppearance);
++        appearance.setContentDescription("Escolher aparência do GuardianEQ");
++        captureAppearance(tuning);
++        look=savedLook;restyleEqualizer();
+         syncSessionMixer();
+     }
+     protected final void addSoundOptions(LinearLayout body){
+@@ -245,7 +267,7 @@ public class AutoCarEqualizerActivity extends Activity {
+             if(eq.setEnabled(true)!=AudioEffect.SUCCESS||!eq.getEnabled()||!eq.hasControl())throw new IllegalStateException();
+             syncSwitch();
+             status.setText("ATIVO NO MOTOR ANDROID · saída não verificada");
+-            status.setTextColor(GREEN);
++            status.setTextColor(activeInk());
+             bandInfo.setText("10 pontos de ajuste → "+bandCount+" bandas reais do aparelho.");
+             bassToggle.setEnabled(true);bassStatus.setText("Reforço adicional opcional, se suportado.");
+             handler.post(watch);
+@@ -287,14 +309,7 @@ public class AutoCarEqualizerActivity extends Activity {
+                 };
+                 column.addView(track,new LinearLayout.LayoutParams(-1,dp(178)));
+                 SeekBar slider=new SeekBar(this);slider.setMax(900);slider.setProgress(curve[i]+600);
+-                slider.setProgressTintList(ColorStateList.valueOf(0xff39baff));
+-                android.graphics.drawable.GradientDrawable metal=new android.graphics.drawable.GradientDrawable(
+-                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+-                    new int[]{0xff697682,0xffe1e7ef,0xff8998a6,0xffffffff,0xff96a3b0});
+-                metal.setCornerRadius(dp(5));metal.setStroke(dp(1),0xffa9dcff);
+-                metal.setSize(dp(21),dp(19));
+-                slider.setThumb(metal);slider.setThumbTintList(null);
+-                slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff243646));
++                styleBand(slider,i);
+                 slider.setKeyProgressIncrement(50);slider.setRotation(-90f);slider.setContentDescription("Ganho desejado em "+hz+" hertz");
+                 track.addView(slider,new FrameLayout.LayoutParams(dp(178),dp(30),Gravity.CENTER));bands[i]=slider;
+                 text(column,name,10,true).setGravity(Gravity.CENTER);
+@@ -314,6 +329,77 @@ public class AutoCarEqualizerActivity extends Activity {
+             }
+         }
+     }
++    private int activeInk(){return look==EqLook.WHITE_GLASS?0xff136458:GREEN;}
++    private android.graphics.drawable.GradientDrawable glass(int top,int bottom,int edge,int radius){
++        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(
++            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
++        d.setCornerRadius(dp(radius));d.setStroke(dp(1),edge);return d;
++    }
++    private void captureAppearance(View root){
++        if(root instanceof TextView){TextView t=(TextView)root;originalTextColors.put(t,t.getTextColors());}
++        if(root==equalizerPanel||root==profile||root==bassToggle||root==appearance)
++            originalBackgrounds.put(root,root.getBackground());
++        if(root instanceof android.view.ViewGroup){
++            android.view.ViewGroup group=(android.view.ViewGroup)root;
++            for(int i=0;i<group.getChildCount();i++)captureAppearance(group.getChildAt(i));
++        }
++    }
++    private void chooseEqAppearance(){
++        String[] labels=new String[EqLook.values().length];
++        for(int i=0;i<labels.length;i++)labels[i]=EqLook.values()[i].label;
++        new AlertDialog.Builder(this).setTitle("Aparência do GuardianEQ")
++            .setSingleChoiceItems(labels,look.ordinal(),(d,w)->{
++                look=EqLook.values()[w];
++                getSharedPreferences("guardian_ui",MODE_PRIVATE).edit().putString("guardian_eq_appearance",look.name()).apply();
++                restyleEqualizer();d.dismiss();
++            }).setNegativeButton("Cancelar",null).show();
++    }
++    // Change drawables and colors on the existing controls. No effect, curve,
++    // session, gain, volume or listener is recreated by an appearance change.
++    private void restyleEqualizer(){
++        boolean original=look==EqLook.ORIGINAL;
++        for(java.util.Map.Entry<TextView,ColorStateList> e:originalTextColors.entrySet()){
++            TextView t=e.getKey();
++            if(original)t.setTextColor(e.getValue());
++            else t.setTextColor(t instanceof Button?look.accent:look.ink);
++        }
++        for(java.util.Map.Entry<View,android.graphics.drawable.Drawable> e:originalBackgrounds.entrySet()){
++            View v=e.getKey();
++            if(original)v.setBackground(e.getValue());
++            else if(v==equalizerPanel)v.setBackground(glass(look.top,look.bottom,look.edge,21));
++            else v.setBackground(glass(look.top,look.end,look.edge,23));
++        }
++        eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
++            new int[]{original?0xff55caff:look.accent,0xff9daaa5}));
++        eqSwitch.setTrackTintList(original?originalSwitchTrack:ColorStateList.valueOf(look.edge));
++        for(int i=0;i<bands.length;i++)styleBand(bands[i],i);
++        android.view.ViewGroup.LayoutParams lp=graph.getLayoutParams();lp.height=dp(look.height);graph.setLayoutParams(lp);
++        graph.invalidate();
++        appearance.setText("Aparência: "+look.label+"  ▾");
++        graph.setContentDescription(look==EqLook.WHITE_GLASS||look==EqLook.NEON?"Curva de ajuste do equalizador e barras decorativas":"Barras decorativas do equalizador");
++        status.setTextColor(sessionEqualizerApplied()||eq!=null?activeInk():look.ink);
++        updateProfile();
++    }
++    private ColorStateList originalSwitchTrack;
++    private void styleBand(SeekBar slider,int i){
++        if(look==EqLook.ORIGINAL){
++            slider.setProgressTintList(ColorStateList.valueOf(0xff39baff));
++            android.graphics.drawable.GradientDrawable metal=new android.graphics.drawable.GradientDrawable(
++                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
++                new int[]{0xff697682,0xffe1e7ef,0xff8998a6,0xffffffff,0xff96a3b0});
++            metal.setCornerRadius(dp(5));metal.setStroke(dp(1),0xffa9dcff);metal.setSize(dp(21),dp(19));
++            slider.setThumb(metal);slider.setThumbTintList(null);
++            slider.setProgressBackgroundTintList(ColorStateList.valueOf(0xff243646));return;
++        }
++        int glow=look==EqLook.NEON&&i>=5?look.secondary:look.accent;
++        int light=look==EqLook.WHITE_GLASS?0xffffffff:0xffc8f4ff;
++        android.graphics.drawable.GradientDrawable thumb=glass(light,look.secondary,glow,
++            look==EqLook.BLUE?14:look==EqLook.NEON?9:5);
++        thumb.setSize(dp(look==EqLook.NEON?24:22),dp(look==EqLook.NEON?17:22));
++        slider.setThumb(thumb);slider.setThumbTintList(null);
++        slider.setProgressTintList(ColorStateList.valueOf(glow));
++        slider.setProgressBackgroundTintList(ColorStateList.valueOf(look.edge));
++    }
+     private String frequency(int hz){
+         return hz>=1000?(hz/1000)+"k":String.valueOf(hz);
+     }
+@@ -331,13 +417,16 @@ public class AutoCarEqualizerActivity extends Activity {
+     private CurveBars graph;
+     private final class CurveBars extends View {
+         private final android.graphics.Paint ink=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++        private android.graphics.Shader originalGradient;
+         private final float[] silhouette={.79f,.92f,.84f,.66f,.55f,.57f,.62f,.55f,.58f,.55f,.53f,.5f,.56f,.46f,.51f,.4f,.44f,.37f,.34f,.3f};
+         CurveBars(){super(AutoCarEqualizerActivity.this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+-            if(h>0)ink.setShader(new android.graphics.LinearGradient(0,0,0,h,
+-                new int[]{0xfff0f7ff,0xff79bff4,0xff174770},null,android.graphics.Shader.TileMode.CLAMP));
++            if(h>0)originalGradient=new android.graphics.LinearGradient(0,0,0,h,
++                new int[]{0xfff0f7ff,0xff79bff4,0xff174770},null,android.graphics.Shader.TileMode.CLAMP);
+         }
+         @Override protected void onDraw(android.graphics.Canvas c){
++            if(look!=EqLook.ORIGINAL){drawCrystal(c);return;}
++            ink.setShader(originalGradient);
+             float step=getWidth()/(float)silhouette.length;
+             float floor=getHeight()-dp(4);
+             boolean animate=sessionEqualizerApplied()&&sessionEffectActive()
+@@ -352,6 +441,51 @@ public class AutoCarEqualizerActivity extends Activity {
+             }
+             if(animate&&getLocalVisibleRect(new android.graphics.Rect()))postInvalidateDelayed(50);
+         }
++        private void drawCrystal(android.graphics.Canvas c){
++            float w=getWidth(),h=getHeight();
++            if(w<=0||h<=0)return;
++            ink.setShader(null);ink.setColor(look.end);
++            c.drawRoundRect(dp(1),dp(2),w-dp(1),h-dp(2),dp(15),dp(15),ink);
++            float left=dp(11),right=w-dp(11),top=dp(12),floor=h-dp(14);
++            int n=look==EqLook.BLUE?40:10;
++            float step=(right-left)/n;
++            boolean animate=sessionEqualizerApplied()&&sessionEffectActive()&&isShown()&&getWindowVisibility()==VISIBLE&&isAttachedToWindow();
++            double phase=(android.os.SystemClock.uptimeMillis()%12000)/1000.0;
++            ink.setColor(look.edge);ink.setStrokeWidth(dp(1));
++            for(int j=0;j<4;j++)c.drawLine(left,top+(floor-top)*j/3f,right,top+(floor-top)*j/3f,ink);
++            for(int i=0;i<n;i++){
++                int band=Math.min(9,i*10/n);
++                float motion=animate?(float)(.14*Math.sin(phase*5.236+i*1.27)+.08*Math.sin(phase*9.425-i*.61)):0;
++                float fraction=Math.max(.09f,Math.min(.95f,silhouette[i*20/n]+curve[band]/1400f+motion));
++                float x=left+i*step+dp(look==EqLook.BLUE?1:3),x2=left+(i+1)*step-dp(look==EqLook.BLUE?1:3);
++                if(x2<=x)continue;
++                int glow=look==EqLook.NEON&&band>=5?look.secondary:look.accent;
++                float y=floor-(floor-top)*fraction;
++                if(look==EqLook.NEON){
++                    ink.setShader(null);ink.setColor(0x304d5b80);
++                    c.drawRoundRect(x,top,x2,floor,dp(4),dp(4),ink);
++                }
++                ink.setShader(new android.graphics.LinearGradient(0,y,0,floor,
++                    new int[]{look==EqLook.WHITE_GLASS?0xffeffbfa:0xffc5f6ff,glow,look.secondary},null,android.graphics.Shader.TileMode.CLAMP));
++                c.drawRoundRect(x,y,x2,floor,dp(look==EqLook.BLUE?2:4),dp(4),ink);ink.setShader(null);
++                if(look==EqLook.NEON){ink.setColor(0x55333658);for(float v=floor-dp(7);v>y+dp(4);v-=dp(9))c.drawLine(x,v,x2,v,ink);}
++            }
++            // This line is the requested EQ curve, not a recorded spectrum.
++            if(look!=EqLook.BLUE){
++                android.graphics.Path line=new android.graphics.Path();
++                float previousX=0,previousY=0;
++                for(int i=0;i<10;i++){
++                    float x=left+(i+.5f)*(right-left)/10;
++                    float y=top+(floor-top)*(300-curve[i])/900f;
++                    if(i==0)line.moveTo(x,y);else{float mid=(x+previousX)/2;line.cubicTo(mid,previousY,mid,y,x,y);}
++                    previousX=x;previousY=y;
++                }
++                ink.setStyle(android.graphics.Paint.Style.STROKE);ink.setStrokeWidth(dp(3));ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
++                ink.setShader(new android.graphics.LinearGradient(left,0,right,0,look.accent,look.secondary,android.graphics.Shader.TileMode.CLAMP));
++                c.drawPath(line,ink);ink.setStyle(android.graphics.Paint.Style.FILL);ink.setShader(null);
++            }
++            if(animate&&getLocalVisibleRect(new android.graphics.Rect()))postInvalidateDelayed(50);
++        }
+     }
+     private void updateProfile(){
+         graph.invalidate();
+@@ -359,8 +493,9 @@ public class AutoCarEqualizerActivity extends Activity {
+         for(int i=0;i<quick.length;i++){
+             boolean selected=selectedProfile==order[i];
+             quick[i].setSelected(selected);
+-            quick[i].setTextColor(selected?WHITE:0xffaac2db);
+-            quick[i].setBackgroundTintList(ColorStateList.valueOf(selected?0xff285073:0xff101d2b));
++            quick[i].setTextColor(look==EqLook.ORIGINAL?(selected?WHITE:0xffaac2db):(selected?look.accent:look.muted));
++            quick[i].setBackgroundTintList(ColorStateList.valueOf(look==EqLook.ORIGINAL?
++                (selected?0xff285073:0xff101d2b):(selected?look.top:look.end)));
+         }
+         profile.setText("Perfil: "+(selectedProfile<0?"Personalizado":AutoCarEqPolicy.PROFILES[selectedProfile])+"  ▾");
+     }
+@@ -420,7 +555,7 @@ public class AutoCarEqualizerActivity extends Activity {
+         eqChanged=false;originalEq=null;syncSwitch();
+         bandInfo.setText("10 pontos de ajuste · ainda não aplicados ao áudio");
+         bassToggle.setEnabled(false);bassStatus.setText("Reforço de graves desligado.");
+-        status.setText(message);status.setTextColor(WHITE);
++        status.setText(message);status.setTextColor(look.ink);
+     }
+     @Override protected void onSaveInstanceState(Bundle out){
+         out.putIntArray("curve",curve.clone());out.putInt("profile",selectedProfile);
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterInstrument.java b/app/src/main/java/org/androidguardian/app/BoosterInstrument.java
+index 162e11b..6cb11b2 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterInstrument.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterInstrument.java
+@@ -23,7 +23,7 @@ final class BoosterInstrument extends View {
+         if(extra)updateExtra(0,0);else updateNormal(0,false,false);
+     }
+     void setTheme(int theme){
+-        this.theme=theme;base=GuardianPanel.base(theme);
++        this.theme=theme;base=BoosterPanelStyle.base(theme);
+         accent=BoosterSkin.primary(theme);secondary=BoosterSkin.secondary(theme);invalidate();
+     }
+     void updateExtra(int requested,int mb){updateExtra(requested,mb,false,false);}
+@@ -85,6 +85,19 @@ final class BoosterInstrument extends View {
+         super.onDraw(c);
+         float w=getWidth(),h=getHeight(),cx=w/2,cy=h*.437f,r=Math.min(w*.465f,h*.412f);
+         if(r<2)return;
++        if(theme==BoosterPanelStyle.PRECISION){
++            r*=.91f;
++            p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setShader(null);
++            for(int n=0;n<120;n++){
++                double angle=Math.PI*2*n/120-Math.PI/2;
++                boolean major=n%10==0;
++                float inner=r*(major?1.075f:1.098f),outer=r*1.15f;
++                p.setColor(BoosterSkin.tint(major?secondary:0xff8bafc4,major?180:75));
++                p.setStrokeWidth(r*(major?.013f:.006f));
++                c.drawLine(cx+(float)Math.cos(angle)*inner,cy+(float)Math.sin(angle)*inner,
++                    cx+(float)Math.cos(angle)*outer,cy+(float)Math.sin(angle)*outer,p);
++            }
++        }
+         // Soft ambient glow and layered, translucent metallic rim.
+         circle(c,cx,cy,r*1.065f,new RadialGradient(cx,cy,r*1.065f,
+             new int[]{0,0,BoosterSkin.tint(accent,theme==0?100:65),BoosterSkin.tint(accent,0)},new float[]{0,.68f,.91f,1},Shader.TileMode.CLAMP));
+@@ -98,12 +111,24 @@ final class BoosterInstrument extends View {
+         outline(c,cx,cy,r*.90f,r*.027f,BoosterSkin.tint(0xffe6f9ff,113));
+         circle(c,cx,cy,r*.87f,new RadialGradient(cx,cy,r*.87f,
+             theme==0?new int[]{0xff3b5960,0xff20383e,0xff29494e}:new int[]{0xff21333e,0xff0b1923,NxGlass.blend(base,0xff324a53,.48f)},null,Shader.TileMode.CLAMP));
++        if(BoosterPanelStyle.aurora(theme)){
++            float edge=r*.965f;
++            arc.set(cx-edge,cy-edge,cx+edge,cy+edge);
++            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(r*(theme==BoosterPanelStyle.CRYSTAL?.027f:.014f));
++            p.setShader(new SweepGradient(cx,cy,new int[]{secondary,accent,secondary},null));
++            c.drawArc(arc,0,360,false,p);p.setShader(null);
++            if(theme==BoosterPanelStyle.CRYSTAL)outline(c,cx,cy,r*.915f,r*.012f,0xaaddfaff);
++        }
+         float track=r*.77f;arc.set(cx-track,cy-track,cx+track,cy+track);
+         p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.BUTT);
+-        int count=28;float segment=360f/count,amount=count*level/100f;
++        int count=theme==BoosterPanelStyle.CRYSTAL?32:28;float segment=360f/count,amount=count*level/100f;
+         for(int n=0;n<count;n++){
+             float start=-90+n*segment,sweep=segment-2.4f;
+             p.setStrokeWidth(r*.125f);p.setColor(theme==0?0xff2c5550:NxGlass.blend(base,secondary,.24f));c.drawArc(arc,start,sweep,false,p);
++            if(BoosterPanelStyle.aurora(theme)){
++                p.setStrokeWidth(r*.014f);p.setColor(BoosterSkin.tint(secondary,theme==BoosterPanelStyle.CRYSTAL?145:65));
++                c.drawArc(arc,start,sweep,false,p);
++            }
+             float part=Math.max(0,Math.min(1,amount-n));
+             if(part>0){
+                 int light=theme==0?NxGlass.blend(0xff68e8b3,0xffa4f5d2,n/(float)(count-1)):NxGlass.blend(accent,secondary,n/(float)(count-1));
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java b/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java
+index aa7ff77..2536884 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterPanelStyle.java
+@@ -1,12 +1,33 @@
+ package org.androidguardian.app;
+ 
+-/** The Booster appearance is independent from all other Guardian panels. */
++/** Booster-only appearances; the original six preference IDs remain unchanged. */
+ final class BoosterPanelStyle {
+     static final String KEY="booster_panel_appearance";
+-    static final int[] ORDER={2,0,1,3,4,5}; // Aurora, Esmeralda, Titanium (approved reference).
++    static final int CRYSTAL=6,PRECISION=7,ECLIPSE=8;
++    static final int[] ORDER={2,0,1,3,4,5,CRYSTAL,PRECISION,ECLIPSE};
++    static boolean aurora(int style){return style>=CRYSTAL&&style<=ECLIPSE;}
++    static boolean valid(int style){return style>=0&&style<=ECLIPSE;}
++    static String name(int style){
++        switch(style){
++            case CRYSTAL:return "Aurora Crystal";
++            case PRECISION:return "Aurora Precision";
++            case ECLIPSE:return "Aurora Eclipse";
++            default:return GuardianPanel.NAMES[style];
++        }
++    }
++    static int preference(int style){return aurora(style)?100+style:GuardianPanel.preference(style);}
+     static int resolve(int saved,int global){
++        if(aurora(saved-100))return saved-100;
+         int local=GuardianPanel.index(saved);
+         return local>=0?local:GuardianPanel.index(GuardianPanel.upgrade(global));
+     }
++    static int base(int style){
++        switch(style){
++            case CRYSTAL:return 0xff192838;
++            case PRECISION:return 0xff172b38;
++            case ECLIPSE:return 0xff0a151e;
++            default:return GuardianPanel.base(style);
++        }
++    }
+     private BoosterPanelStyle(){}
+ }
+diff --git a/app/src/main/java/org/androidguardian/app/BoosterSkin.java b/app/src/main/java/org/androidguardian/app/BoosterSkin.java
+index 5a757af..83b3fbb 100644
+--- a/app/src/main/java/org/androidguardian/app/BoosterSkin.java
++++ b/app/src/main/java/org/androidguardian/app/BoosterSkin.java
+@@ -19,8 +19,16 @@ final class BoosterSkin extends Drawable {
+         density=view.getResources().getDisplayMetrics().density;
+         this.theme=theme;this.bright=bright;this.radius=radius;this.power=power;
+     }
+-    static int primary(int theme){return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
+-    static int secondary(int theme){return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xff46eaff:theme==1?0xff70dcff:0xff69ffbe;}
++    static int primary(int theme){
++        if(theme==BoosterPanelStyle.CRYSTAL)return 0xffc099e7;
++        if(theme==BoosterPanelStyle.PRECISION)return 0xff789aaf;
++        if(theme==BoosterPanelStyle.ECLIPSE)return 0xffa181d5;
++        return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xffdc5dff:theme==1?0xff39baff:0xff54f7a0;}
++    static int secondary(int theme){
++        if(theme==BoosterPanelStyle.CRYSTAL)return 0xff63e7f4;
++        if(theme==BoosterPanelStyle.PRECISION)return 0xff80d5e9;
++        if(theme==BoosterPanelStyle.ECLIPSE)return 0xff56dcd8;
++        return GuardianPanel.neutral(theme)?GuardianPanel.accent(theme):theme==2?0xff46eaff:theme==1?0xff70dcff:0xff69ffbe;}
+     static int tint(int rgb,int opacity){return (rgb&0xffffff)|(opacity<<24);}
+     @Override protected void onBoundsChange(Rect b){
+         if(b.isEmpty())return;
+@@ -37,6 +45,7 @@ final class BoosterSkin extends Drawable {
+             return;
+         }
+         if(theme==0){emeraldGlass(b,a,z);return;}
++        if(BoosterPanelStyle.aurora(theme)){auroraGlass(b,a,z);return;}
+         int slate=NxGlass.blend(0xff26343e,GuardianPanel.base(theme),.22f);
+         face=new LinearGradient(b.left,b.top,b.right,b.bottom,
+             new int[]{NxGlass.blend(slate,a,bright?.22f:.045f),0xff172630,NxGlass.blend(slate,z,bright?.20f:.04f)},
+@@ -50,6 +59,20 @@ final class BoosterSkin extends Drawable {
+         glow=new RadialGradient(b.left+b.width()*.22f,b.bottom,Math.max(density,b.width()*.68f),
+             tint(a,bright?96:35),tint(a,0),Shader.TileMode.CLAMP);
+     }
++    private void auroraGlass(Rect b,int a,int z){
++        int l=b.left,t=b.top,r=b.right,y=b.bottom;
++        boolean crystal=theme==BoosterPanelStyle.CRYSTAL, eclipse=theme==BoosterPanelStyle.ECLIPSE;
++        int slate=BoosterPanelStyle.base(theme);
++        face=new LinearGradient(l,t,r,y,
++            new int[]{NxGlass.blend(slate,0xffa1c6d7,crystal?.32f:.20f),slate,
++                NxGlass.blend(slate,z,bright?.25f:.12f)},null,Shader.TileMode.CLAMP);
++        rim=new LinearGradient(l,t,r,y,new int[]{0xffb8d3de,tint(a,bright?215:120),
++            0xff405664,tint(z,bright?240:140),0xffb5d2dc},null,Shader.TileMode.CLAMP);
++        sheen=new LinearGradient(l,t,l,y,new int[]{crystal?0x8febffff:eclipse?0x30ebffff:0x60ebffff,
++            0x00ffffff,0x00ffffff,0x30d8faff},null,Shader.TileMode.CLAMP);
++        glow=new RadialGradient(l+b.width()*.75f,y,Math.max(density,b.width()*.8f),
++            tint(z,bright?(crystal?135:70):26),tint(z,0),Shader.TileMode.CLAMP);
++    }
+     // Approved 7295: a silver-edged, softly lit teal glass, not a neon button outline.
+     private void emeraldGlass(Rect b,int a,int z){
+         int l=b.left,t=b.top,r=b.right,y=b.bottom;
+diff --git a/app/src/main/java/org/androidguardian/app/CabinLevels.java b/app/src/main/java/org/androidguardian/app/CabinLevels.java
+index 9b8e419..8f3b057 100644
+--- a/app/src/main/java/org/androidguardian/app/CabinLevels.java
++++ b/app/src/main/java/org/androidguardian/app/CabinLevels.java
+@@ -7,7 +7,7 @@ final class CabinLevels {
+     boolean muted;
+     private int layout;
+     int layout(){return layout;}
+-    void selectLayout(int choice){layout=(choice>=0&&choice<3)?choice:0;}
++    void selectLayout(int choice){layout=(choice>=0&&choice<6)?choice:0;}
+     int stored(int i){return level[i];}
+     int shown(int i){return muted?0:level[i];}
+     void set(int i,int value,boolean sync){
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index abbe208..2b87ad7 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -347,6 +347,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         boosterPicker=new Button(this);boosterPicker.setAllCaps(false);
+         boosterPicker.setMinHeight(dp(44));boosterPicker.setTextSize(13);
+         boosterPicker.setPadding(dp(16),0,dp(16),0);
++        boosterPicker.setContentDescription("Escolher aparência do Volume Booster");
+         boosterPicker.setOnClickListener(v->showBoosterAppearances());
+         LinearLayout.LayoutParams pickerParams=new LinearLayout.LayoutParams(-2,-2);
+         pickerParams.gravity=Gravity.CENTER_HORIZONTAL;box.addView(boosterPicker,pickerParams);
+@@ -522,28 +523,28 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         if(GuardianPanel.crystal(this)){android.widget.Toast.makeText(this,"Vidro Cristal global ativo. Altere o tema no Início.",android.widget.Toast.LENGTH_SHORT).show();return;}
+         PopupMenu menu=new PopupMenu(this,boosterPicker);
+         for(int style:BoosterPanelStyle.ORDER){
+-            menu.getMenu().add(1,style+1,style==2?0:style+1,GuardianPanel.NAMES[style])
++            menu.getMenu().add(1,style+1,style==2?0:style+1,BoosterPanelStyle.name(style))
+                 .setCheckable(true).setChecked(style==boosterTheme);
+         }
+         menu.getMenu().setGroupCheckable(1,true,true);
+         menu.setOnMenuItemClickListener(item->{
+             int selected=item.getItemId()-1;
+-            if(selected<0||selected>=GuardianPanel.NAMES.length)return false;
++            if(!BoosterPanelStyle.valid(selected))return false;
+             getSharedPreferences("guardian_ui",MODE_PRIVATE).edit()
+-                .putInt(BoosterPanelStyle.KEY,GuardianPanel.preference(selected)).apply();
++                .putInt(BoosterPanelStyle.KEY,BoosterPanelStyle.preference(selected)).apply();
+             boosterTheme=selected;applyBoosterAppearance();return true;
+         });
+         menu.show();
+     }
+     private void applyBoosterAppearance(){
+         GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+-            new int[]{NxGlass.blend(0xff0b151e,GuardianPanel.base(boosterTheme),.52f),
+-                0xff0b1720,NxGlass.blend(0xff10212b,GuardianPanel.base(boosterTheme),.46f)});
++            new int[]{NxGlass.blend(0xff0b151e,BoosterPanelStyle.base(boosterTheme),.52f),
++                0xff0b1720,NxGlass.blend(0xff10212b,BoosterPanelStyle.base(boosterTheme),.46f)});
+         backdrop.setCornerRadius(dp(20));backdrop.setStroke(dp(1),0xff2f4852);
+         boosterShell.setBackground(boosterTheme==GuardianPanel.CLEAR?NxGlass.surface(this,boosterTheme,false,20):GuardianPanel.neutral(boosterTheme)?NxGlass.backdrop(boosterTheme):boosterTheme==0?BoosterSkin.backdrop(boosterShell):backdrop);
+         boosterExtraPanel.setBackground(boosterSurface(boosterExtraPanel,false,16));
+         boosterProtectionPanel.setBackground(boosterSurface(boosterProtectionPanel,false,16));
+-        boosterPicker.setText("Aparência: "+GuardianPanel.NAMES[boosterTheme]+"  ▾");
++        boosterPicker.setText("Aparência: "+BoosterPanelStyle.name(boosterTheme)+"  ▾");
+         boosterKey(boosterPicker,32);
+         if(boosterTheme==0)boosterPicker.setTypeface(Typeface.DEFAULT);
+         extraDial.setTheme(boosterTheme);
+@@ -558,7 +559,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         boosterSlider(extraSlider);
+         boosterKey(extraDown,24);boosterKey(extraUp,24);
+         boosterKey(extraToggle,30);
+-        extraToggle.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(boosterSecondary()));
++        // Restore the true red/green lock state, never a decorative theme tint.
++        refreshSharedAudioLock();
+     }
+     private void recolorBoosterLabels(View view){
+         if(view instanceof TextView && !(view instanceof Button)){
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+index 1a66a65..4b032db 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -77,6 +77,79 @@ public class AutoCarR4Test {
+             measure(main,w,h);png(equalizer,"Guardian116-GUARDIANEQ-r4");
+         }
+     }
++    @Test public void fourEqAppearancesPreserveControlsCurveAndPreference() throws Exception {
++        Context app=RuntimeEnvironment.getApplication();
++        android.content.SharedPreferences prefs=app.getSharedPreferences("guardian_ui",Context.MODE_PRIVATE);
++        prefs.edit().remove("guardian_eq_appearance").commit();
++        String[] names={"Guardian Original","Crystal Blue","Crystal White","Crystal Neon"};
++        String[] keys={"ORIGINAL","BLUE","WHITE_GLASS","NEON"};
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity activity=c.get();ViewGroup main=root(activity);
++            ViewGroup eq=topSection((ViewGroup)main.getChildAt(0),find(main,"GUARDIANEQ"));
++            android.widget.Switch on=(android.widget.Switch)byDesc(eq,"Ativar equalização experimental");
++            SeekBar[] bands=new SeekBar[10];int[] initial=new int[10];
++            find(eq,"Graves").performClick();
++            for(int i=0;i<10;i++){
++                bands[i]=(SeekBar)byDesc(eq,"Ganho desejado em "+AutoCarEqPolicy.anchorHz(i)+" hertz");
++                initial[i]=bands[i].getProgress();
++            }
++            SeekBar bass=(SeekBar)byDesc(eq,"Intensidade do reforço de graves");
++            View picker=byDesc(eq,"Escolher aparência do GuardianEQ");
++            for(int i:new int[]{1,2,3,0,3}){
++                assertTrue(picker.performClick());
++                AlertDialog menu=(AlertDialog)ShadowDialog.getLatestDialog();
++                android.widget.ListView choices=menu.getListView();
++                assertEquals(4,choices.getCount());
++                assertTrue(choices.performItemClick(choices.getAdapter().getView(i,null,choices),i,choices.getAdapter().getItemId(i)));
++                shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
++                assertNotNull(find(eq,"Aparência: "+names[i]+"  ▾"));
++                assertEquals(keys[i],prefs.getString("guardian_eq_appearance",""));
++                assertSame(on,byDesc(eq,"Ativar equalização experimental"));assertFalse(on.isChecked());
++                assertSame(bass,byDesc(eq,"Intensidade do reforço de graves"));assertEquals(25,bass.getMax());
++                assertNotNull(find(eq,"Perfil: Graves  ▾"));
++                for(int j=0;j<10;j++){
++                    assertSame(bands[j],byDesc(eq,"Ganho desejado em "+AutoCarEqPolicy.anchorHz(j)+" hertz"));
++                    assertEquals(initial[j],bands[j].getProgress());assertEquals(900,bands[j].getMax());
++                }
++                measure(main,activity.getResources().getDisplayMetrics().widthPixels,activity.getResources().getDisplayMetrics().heightPixels);
++                png(eq,"GuardianEQ-"+keys[i]);
++            }
++        }
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            assertNotNull(find(root(c.get()),"Aparência: Crystal Neon  ▾"));
++        }finally{prefs.edit().remove("guardian_eq_appearance").commit();}
++    }
++    @Test public void sixAutoCarAppearancesKeepSpeakerValuesAndSelection() throws Exception {
++        Context app=RuntimeEnvironment.getApplication();
++        android.content.SharedPreferences prefs=app.getSharedPreferences("autocar_cabin_visual",Context.MODE_PRIVATE);
++        prefs.edit().clear().putInt("speaker0",40).putInt("speaker1",40).putInt("speaker2",65)
++            .putInt("speaker3",65).putInt("speaker4",80).putInt("speaker5",80).commit();
++        String[] names={"Grafite","Vidro","Escala","Cristal","Branco","Neon"};
++        String[] controls={"Portas dianteiras • Motorista","Portas dianteiras • Carona",
++            "Portas traseiras • Traseiro E","Portas traseiras • Traseiro D",
++            "Porta-malas • Malas E","Porta-malas • Malas D"};
++        int[] expected={40,40,65,65,80,80};
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            CarMicActivity activity=c.get();ViewGroup main=root(activity);
++            for(int i=0;i<names.length;i++){
++                View tab=byDesc(main,"Painel "+(i+1)+" • "+names[i]);
++                assertNotNull(tab);tab.performClick();
++                assertTrue(tab.isSelected());
++                for(int j=0;j<controls.length;j++){
++                    SeekBar bar=(SeekBar)byDesc(main,controls[j]);
++                    assertNotNull(bar);assertEquals(expected[j],bar.getProgress());
++                }
++                if(i>0)assertEquals(i,prefs.getInt("layout",-1));
++                assertNotNull(find(main,"Simulação visual • Os ajustes não alteram o som da central."));
++                measure(main,activity.getResources().getDisplayMetrics().widthPixels,activity.getResources().getDisplayMetrics().heightPixels);
++                ViewGroup body=(ViewGroup)main.getChildAt(0);
++                png(topSection(body,find(main,"AutoCar 3D")),"Guardian-AutoCar-"+i);
++            }
++        }
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            assertTrue(byDesc(root(c.get()),"Painel 6 • Neon").isSelected());
++        }finally{prefs.edit().clear().commit();}
++    }
+     @Test public void deviceSoundSettingsMovedAndActionWorks() throws Exception {
+         try(ActivityController<AutoCarSettingsActivity> c=Robolectric.buildActivity(AutoCarSettingsActivity.class).setup()){
+             AutoCarSettingsActivity activity=c.get();ViewGroup main=root(activity);
+diff --git a/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java b/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java
+index e563436..9959b87 100644
+--- a/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java
++++ b/app/src/test/java/org/androidguardian/app/BoosterPanelStyleTest.java
+@@ -4,13 +4,18 @@ import org.junit.Test;
+ import static org.junit.Assert.*;
+ 
+ public class BoosterPanelStyleTest {
+-    @Test public void allThreeChoicesCanBeSavedIndependently(){
+-        assertArrayEquals(new int[]{2,0,1,3,4,5},BoosterPanelStyle.ORDER);
++    @Test public void allNineChoicesCanBeSavedIndependently(){
++        assertArrayEquals(new int[]{2,0,1,3,4,5,6,7,8},BoosterPanelStyle.ORDER);
+         for(int style:BoosterPanelStyle.ORDER)for(int global=-1;global<=8;global++)
+-            assertEquals(style,BoosterPanelStyle.resolve(GuardianPanel.preference(style),global));
++            assertEquals(style,BoosterPanelStyle.resolve(BoosterPanelStyle.preference(style),global));
+         for(int global=-1;global<=8;global++)
+             assertEquals(GuardianPanel.index(GuardianPanel.upgrade(global)),BoosterPanelStyle.resolve(-1,global));
+         assertNotEquals(BluetoothPanelStyle.KEY,BoosterPanelStyle.KEY);
++        assertEquals("Aurora Crystal",BoosterPanelStyle.name(6));
++        assertEquals("Aurora Precision",BoosterPanelStyle.name(7));
++        assertEquals("Aurora Eclipse",BoosterPanelStyle.name(8));
++        for(int i=0;i<6;i++)assertEquals(GuardianPanel.preference(i),BoosterPanelStyle.preference(i));
++        for(int i=6;i<9;i++)assertEquals(-1,GuardianPanel.index(BoosterPanelStyle.preference(i)));
+     }
+     @Test public void bothControlsReachOneHundredButPreserveTheActualRouteAndGainLimits(){
+         for(int[] range:new int[][]{{0,15},{2,15},{0,100},{0,150}}){
+diff --git a/app/src/test/java/org/androidguardian/app/CabinPanelTest.java b/app/src/test/java/org/androidguardian/app/CabinPanelTest.java
+index 1b80759..6598b8d 100644
+--- a/app/src/test/java/org/androidguardian/app/CabinPanelTest.java
++++ b/app/src/test/java/org/androidguardian/app/CabinPanelTest.java
+@@ -8,7 +8,7 @@ public class CabinPanelTest {
+         c.set(0,73,false);
+         c.set(2,41,true);
+         c.muted=true;
+-        for(int panel:new int[]{1,2,0,2,1}){
++        for(int panel:new int[]{1,2,3,4,5,0,2,1}){
+             c.selectLayout(panel);
+             assertEquals(panel,c.layout());
+             assertEquals(0,c.shown(0));
+@@ -24,7 +24,7 @@ public class CabinPanelTest {
+     }
+     @Test public void invalidSelectionFallsBackToFirst(){
+         CabinLevels c=new CabinLevels();
+-        for(int invalid:new int[]{3,-1,99}){
++        for(int invalid:new int[]{6,-1,99}){
+             c.selectLayout(2);
+             c.selectLayout(invalid);
+             assertEquals(0,c.layout());
