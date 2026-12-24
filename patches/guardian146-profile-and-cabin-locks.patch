@@ -1,0 +1,359 @@
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarCabin.java b/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
+index 695b4e9..a3cc532 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarCabin.java
+@@ -21,7 +21,9 @@ final class AutoCarCabin extends LinearLayout {
+     private final Button[] tabs=new Button[6];
+     private final String[] styles={"Grafite","Vidro","Escala","Cristal","Branco","Neon"};
+     private Diagram diagram;
+-    private Button mute;
++    private Button mute,adjustmentLock;
++    private boolean adjustmentsLocked;
++    private final java.util.ArrayList<View> adjustable=new java.util.ArrayList<>();
+     private int mode;
+     private boolean narrow;
+     private TextView heading, description, gainInfo;
+@@ -62,6 +64,7 @@ final class AutoCarCabin extends LinearLayout {
+         for(int i=0;i<6;i++)levels.set(i,prefs.getInt("speaker"+i,levels.stored(i)),false);
+         for(int p=0;p<3;p++)linked[p]=prefs.getBoolean("pair"+p,false);
+         levels.muted=prefs.getBoolean("muted",false);
++        adjustmentsLocked=prefs.getBoolean("adjustments_locked",false);
+         setPadding(dp(5),dp(8),dp(5),dp(8));
+         heading=label(this,"AutoCar 3D",22,0xff64f9b0);heading.setGravity(Gravity.START);
+         description=label(this,"Simulação visual • Os ajustes não alteram o som da central.",13,0xffc7dade);
+@@ -132,7 +135,7 @@ final class AutoCarCabin extends LinearLayout {
+         levels.selectLayout(choice);mode=levels.layout();
+         narrow=getResources().getConfiguration().screenWidthDp<350 ||
+                 getResources().getConfiguration().fontScale>1.14f;
+-        content.removeAllViews();
++        content.removeAllViews();adjustable.clear();
+         for(int i=0;i<tabs.length;i++){tabs[i].setSelected(mode==i);style(tabs[i],mode==i);}
+         setBackground(glass(mode==0?0xff030405:mode==1?0xff0a3235:0xff101d29,
+             mode==1?0xff0d202c:0xff060b12,0xff233d46,18));
+@@ -142,6 +145,11 @@ final class AutoCarCabin extends LinearLayout {
+         gainInfo.setTextColor(white()?0xff744f17:0xffffd18a);
+         style(booster,false);
+         diagram=new Diagram(getContext());content.addView(diagram,-1,-2);
++        adjustmentLock=button(row(content),"Fixar ajustes do AutoCar",v->{
++            adjustmentsLocked=!adjustmentsLocked;
++            save();refreshAdjustmentLock();
++        });
++        adjustmentLock.setContentDescription("Fixar ajustes de volume do AutoCar");
+         LinearLayout host=content;
+         if(compact()){
+             LinearLayout header=row(content);
+@@ -177,14 +185,17 @@ final class AutoCarCabin extends LinearLayout {
+         if(boosting){
+             mute=null;
+             style(button(actions,"Zerar ganho extra",v->changeGain.accept(-1,0)),true);
+-            render();return;
++            refreshAdjustmentLock();render();return;
+         }
+-        mute=button(actions,"Silenciar",v->{levels.muted=!levels.muted;update();});
+-        style(button(actions,"Equilibrar",v->{levels.balance();update();}),true);
+-        button(actions,"Restaurar",v->{
++        mute=button(actions,"Silenciar",v->{if(adjustmentsLocked)return;levels.muted=!levels.muted;update();});
++        adjustable.add(mute);
++        Button balance=button(actions,"Equilibrar",v->{if(adjustmentsLocked)return;levels.balance();update();});
++        style(balance,true);adjustable.add(balance);
++        adjustable.add(button(actions,"Restaurar",v->{
++            if(adjustmentsLocked)return;
+             levels.reset();java.util.Arrays.fill(linked,false);build(mode);save();
+-        });
+-        render();
++        }));
++        refreshAdjustmentLock();render();
+     }
+     private void sync(LinearLayout header,int pair){
+         if(boosting)return;
+@@ -195,7 +206,12 @@ final class AutoCarCabin extends LinearLayout {
+         b.setChecked(pair<0?linked[0]&&linked[1]&&linked[2]:linked[pair]);
+         if(pair<0&&!b.isChecked()&&(linked[0]||linked[1]||linked[2]))b.setText("Sincronizar\n(parcial)");
+         header.addView(b,-2,-2);
++        adjustable.add(b);
+         b.setOnCheckedChangeListener((v,on)->{
++            if(adjustmentsLocked){
++                boolean saved=pair<0?linked[0]&&linked[1]&&linked[2]:linked[pair];
++                if(saved!=on)b.setChecked(saved);return;
++            }
+             b.setText("Sincronizar");
+             for(int i=0;i<3;i++)if(pair<0||pair==i){
+                 linked[i]=on;if(on)levels.link(i);
+@@ -238,7 +254,7 @@ final class AutoCarCabin extends LinearLayout {
+             }
+         };
+         line.addView(frame,side?new LayoutParams(dp(50),length):new LayoutParams(0,length,1));
+-        SeekBar bar=sliders[index]=new SeekBar(getContext());
++        SeekBar bar=sliders[index]=new SeekBar(getContext());adjustable.add(bar);
+         bar.setRotation(-90);bar.setMax(100);bar.setKeyProgressIncrement(5);
+         bar.setContentDescription(boosting?(stereo?"Ganho do canal "+(index%2==0?"esquerdo":"direito")+" • ":"Ganho conjunto • ")+NAMES[index]:PAIRS[index/2]+" • "+NAMES[index]);
+         bar.setProgressTintList(ColorStateList.valueOf(crystal()?white()?0xff4db5ba:0xff56e4d6:0xff49cbff));
+@@ -253,7 +269,7 @@ final class AutoCarCabin extends LinearLayout {
+             for(int delta:new int[]{5,-5}){
+                 Button b=button(steps,delta>0?"+":"−",v->set(index,displayed(index)+delta));
+                 b.setLayoutParams(new LayoutParams(-1,0,1));b.setTextSize(18);
+-                b.setContentDescription((delta>0?"Aumentar ":"Diminuir ")+NAMES[index]+" em cinco pontos");
++                b.setContentDescription((delta>0?"Aumentar ":"Diminuir ")+NAMES[index]+" em cinco pontos");adjustable.add(b);
+             }
+         }
+         numbers[index]=label(cell,"",14,crystal()?ink():mode==0?Color.WHITE:0xff83e9ff);
+@@ -265,7 +281,21 @@ final class AutoCarCabin extends LinearLayout {
+             public void onStopTrackingTouch(SeekBar s){save();}
+         });
+     }
++    private void refreshAdjustmentLock(){
++        if(adjustmentLock==null)return;
++        for(View view:adjustable)view.setEnabled(!adjustmentsLocked);
++        GuardianGlyph glyph=new GuardianGlyph(adjustmentsLocked?GuardianGlyph.Kind.LOCK:GuardianGlyph.Kind.UNLOCK,
++            adjustmentsLocked?0xff32ef9a:0xffff5555);
++        glyph.setBounds(0,0,dp(28),dp(28));
++        adjustmentLock.setCompoundDrawableTintList(null);
++        adjustmentLock.setCompoundDrawablesRelative(glyph,null,null,null);
++        adjustmentLock.setCompoundDrawablePadding(dp(8));
++        adjustmentLock.setSelected(adjustmentsLocked);
++        adjustmentLock.setText(adjustmentsLocked?"Ajustes fixados · desbloquear":"Fixar ajustes do AutoCar");
++        adjustmentLock.setStateDescription(adjustmentsLocked?"Controles de ajuste protegidos":"Controles de ajuste editáveis");
++    }
+     private void set(int index,int value){
++        if(adjustmentsLocked){render();return;}
+         if(boosting){changeGain.accept(index,Math.max(0,Math.min(100,value)));return;}
+         levels.set(index,value,linked[index/2]);render();
+         if(!sliders[index].isPressed())save();
+@@ -280,7 +310,7 @@ final class AutoCarCabin extends LinearLayout {
+     }
+     private void update(){render();save();}
+     void save(){
+-        SharedPreferences.Editor e=prefs.edit().putInt("layout",mode).putBoolean("muted",levels.muted);
++        SharedPreferences.Editor e=prefs.edit().putInt("layout",mode).putBoolean("muted",levels.muted).putBoolean("adjustments_locked",adjustmentsLocked);
+         for(int i=0;i<6;i++)e.putInt("speaker"+i,levels.stored(i));
+         for(int i=0;i<3;i++)e.putBoolean("pair"+i,linked[i]);
+         e.apply();
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+index 07d8be6..532deca 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarEqualizerActivity.java
+@@ -60,6 +60,8 @@ public class AutoCarEqualizerActivity extends Activity {
+         if(!available&&!sessionAuthorizationActive()){sessionEq=false;sessionBass=false;sessionBassPercent=0;}
+         boolean applied=available&&sessionEq&&sessionEqApplied;
+         changingSwitch=true;eqSwitch.setChecked(sessionEq);changingSwitch=false;
++        eqSwitch.setStateDescription(applied?"Cadeado fechado · equalizador ativo":
++            sessionEq?"Cadeado fechado · autorizado, aguardando DSP":"Cadeado aberto · equalizador desligado");
+         eqSwitch.setEnabled(true);
+         bassToggle.setEnabled(applied);
+         bassSlider.setEnabled(applied&&sessionBass);
+@@ -97,7 +99,11 @@ public class AutoCarEqualizerActivity extends Activity {
+     private final java.util.IdentityHashMap<View,android.graphics.drawable.Drawable> originalBackgrounds=new java.util.IdentityHashMap<>();
+     private int selectedProfile=0;
+     private TextView status,bassStatus,bandInfo;
+-    private Button profile,bassToggle;
++    private Button profile,bassToggle,profileLock;
++    private boolean profileLocked;
++    private static final String PROFILE_LOCK="guardian_eq_profile_locked";
++    private static final String PROFILE_ID="guardian_eq_locked_profile";
++    private static final String PROFILE_BAND="guardian_eq_locked_band_";
+     private LinearLayout bandRow,controls;
+     private SeekBar bassSlider;
+     private final Runnable watch=new Runnable(){
+@@ -158,6 +164,7 @@ public class AutoCarEqualizerActivity extends Activity {
+             selectedProfile=saved.getInt("profile",0);
+             if(selectedProfile<0||selectedProfile>=AutoCarEqPolicy.PROFILES.length)selectedProfile=-1;
+         }
++        restoreLockedProfile();
+         EqLook savedLook=EqLook.parse(getSharedPreferences("guardian_ui",MODE_PRIVATE).getString("guardian_eq_appearance","ORIGINAL"));
+         LinearLayout tuning=panel(body);equalizerPanel=tuning;
+         tuning.setPadding(dp(8),dp(10),dp(8),dp(8));
+@@ -169,9 +176,9 @@ public class AutoCarEqualizerActivity extends Activity {
+         TextView heading=new TextView(this);heading.setText("GUARDIANEQ");heading.setLetterSpacing(.18f);heading.setTextColor(WHITE);
+         heading.setTextSize(20);heading.setTypeface(Typeface.DEFAULT_BOLD);
+         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+-        eqSwitch=new Switch(this);eqSwitch.setContentDescription("Ativar equalização experimental");
+-        eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff55caff,0xff9daaa5}));header.addView(eqSwitch,-2,dp(48));
+-        originalSwitchTrack=eqSwitch.getTrackTintList();
++        eqSwitch=new AudioLockSwitch();eqSwitch.setContentDescription("Ativar equalização experimental");
++        eqSwitch.setStateDescription("Cadeado aberto · equalizador desligado");
++        header.addView(eqSwitch,dp(48),dp(48));
+         graph=new CurveBars();tuning.addView(graph,-1,dp(72));
+         eqSwitch.setOnCheckedChangeListener((b,checked)->{
+             if(changingSwitch)return;
+@@ -206,6 +213,8 @@ public class AutoCarEqualizerActivity extends Activity {
+         profile=button(controls,"Perfis",()->new AlertDialog.Builder(this).setTitle("Perfil musical")
+             .setItems(AutoCarEqPolicy.PROFILES,(d,w)->applyPreset(w)).setNegativeButton("Cancelar",null).show());
+         profile.setTextColor(0xff91d7ff);
++        profileLock=button(controls,"Fixar perfil",()->setProfileLocked(!profileLocked));
++        profileLock.setContentDescription("Fixar perfil do equalizador");
+         updateProfile();
+         status=text(tuning,"Desligado • edição da curva",12,true);
+         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+@@ -277,7 +286,10 @@ public class AutoCarEqualizerActivity extends Activity {
+     }
+     private void syncSwitch(){
+         changingSwitch=true;
+-        if(eqSwitch!=null)eqSwitch.setChecked(eq!=null);
++        if(eqSwitch!=null){
++            eqSwitch.setChecked(eq!=null);
++            eqSwitch.setStateDescription(eq!=null?"Cadeado fechado · equalizador ativo":"Cadeado aberto · equalizador desligado");
++        }
+         changingSwitch=false;
+     }
+     private void buildBands(){
+@@ -318,6 +330,7 @@ public class AutoCarEqualizerActivity extends Activity {
+                     public void onStopTrackingTouch(SeekBar b){b.getParent().requestDisallowInterceptTouchEvent(false);b.setProgress(curve[point]+600);}
+                     public void onProgressChanged(SeekBar bar,int p,boolean fromUser){
+                         if(!fromUser||updating)return;
++                        if(profileLocked){bar.setProgress(curve[point]+600);return;}
+                         // Snap to half-decibel steps, while allowing keyboard/accessibility editing.
+                         int level=AutoCarEqPolicy.clamp(Math.round((p-600)/50f)*50,-600,300);
+                         if(level==curve[point])return;
+@@ -337,7 +350,7 @@ public class AutoCarEqualizerActivity extends Activity {
+     }
+     private void captureAppearance(View root){
+         if(root instanceof TextView){TextView t=(TextView)root;originalTextColors.put(t,t.getTextColors());}
+-        if(root==equalizerPanel||root==profile||root==bassToggle||root==appearance)
++        if(root==equalizerPanel||root==profile||root==profileLock||root==bassToggle||root==appearance)
+             originalBackgrounds.put(root,root.getBackground());
+         if(root instanceof android.view.ViewGroup){
+             android.view.ViewGroup group=(android.view.ViewGroup)root;
+@@ -369,9 +382,7 @@ public class AutoCarEqualizerActivity extends Activity {
+             else if(v==equalizerPanel)v.setBackground(glass(look.top,look.bottom,look.edge,21));
+             else v.setBackground(glass(look.top,look.end,look.edge,23));
+         }
+-        eqSwitch.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+-            new int[]{original?0xff55caff:look.accent,0xff9daaa5}));
+-        eqSwitch.setTrackTintList(original?originalSwitchTrack:ColorStateList.valueOf(look.edge));
++        eqSwitch.invalidate();
+         for(int i=0;i<bands.length;i++)styleBand(bands[i],i);
+         android.view.ViewGroup.LayoutParams lp=graph.getLayoutParams();lp.height=dp(look.height);graph.setLayoutParams(lp);
+         graph.invalidate();
+@@ -380,7 +391,58 @@ public class AutoCarEqualizerActivity extends Activity {
+         status.setTextColor(sessionEqualizerApplied()||eq!=null?activeInk():look.ink);
+         updateProfile();
+     }
+-    private ColorStateList originalSwitchTrack;
++    // Keep Switch semantics, accessibility, listeners and all DSP authorization.
++    // Only its visible representation becomes the requested open/closed padlock.
++    private final class AudioLockSwitch extends Switch {
++        private final GuardianGlyph open=new GuardianGlyph(GuardianGlyph.Kind.UNLOCK,0xffff5555);
++        private final GuardianGlyph closed=new GuardianGlyph(GuardianGlyph.Kind.LOCK,0xff32ef9a);
++        AudioLockSwitch(){super(AutoCarEqualizerActivity.this);setShowText(false);}
++        @Override protected void onDraw(android.graphics.Canvas canvas){
++            GuardianGlyph glyph=isChecked()?closed:open;
++            int size=Math.min(dp(30),Math.min(getWidth(),getHeight()));
++            int x=(getWidth()-size)/2,y=(getHeight()-size)/2;
++            glyph.setBounds(x,y,x+size,y+size);glyph.draw(canvas);
++        }
++    }
++    private void restoreLockedProfile(){
++        android.content.SharedPreferences store=getSharedPreferences("guardian_ui",MODE_PRIVATE);
++        profileLocked=store.getBoolean(PROFILE_LOCK,false);
++        if(!profileLocked)return;
++        for(int i=0;i<curve.length;i++){
++            if(!store.contains(PROFILE_BAND+i)){profileLocked=false;return;}
++        }
++        for(int i=0;i<curve.length;i++)
++            curve[i]=AutoCarEqPolicy.clamp(store.getInt(PROFILE_BAND+i,0),-600,300);
++        selectedProfile=store.getInt(PROFILE_ID,-1);
++        if(selectedProfile<0||selectedProfile>=AutoCarEqPolicy.PROFILES.length)selectedProfile=-1;
++    }
++    private void setProfileLocked(boolean locked){
++        profileLocked=locked;
++        android.content.SharedPreferences.Editor store=getSharedPreferences("guardian_ui",MODE_PRIVATE).edit()
++            .putBoolean(PROFILE_LOCK,locked);
++        if(locked){
++            store.putInt(PROFILE_ID,selectedProfile);
++            for(int i=0;i<curve.length;i++)store.putInt(PROFILE_BAND+i,curve[i]);
++        }else{
++            store.remove(PROFILE_ID);
++            for(int i=0;i<curve.length;i++)store.remove(PROFILE_BAND+i);
++        }
++        store.apply();updateProfile();
++    }
++    private void refreshProfileLock(){
++        if(profileLock==null)return;
++        int color=profileLocked?0xff32ef9a:0xffff5555;
++        GuardianGlyph glyph=new GuardianGlyph(profileLocked?GuardianGlyph.Kind.LOCK:GuardianGlyph.Kind.UNLOCK,color);
++        glyph.setBounds(0,0,dp(27),dp(27));profileLock.setCompoundDrawableTintList(null);
++        profileLock.setCompoundDrawablesRelative(glyph,null,null,null);
++        profileLock.setCompoundDrawablePadding(dp(8));
++        profileLock.setText(profileLocked?"Perfil fixado · desbloquear":"Fixar perfil atual");
++        profileLock.setStateDescription(profileLocked?"Perfil e dez bandas protegidos":"Perfil e dez bandas editáveis");
++        profileLock.setSelected(profileLocked);
++        profile.setEnabled(!profileLocked);
++        for(Button preset:quick)preset.setEnabled(!profileLocked);
++        for(SeekBar band:bands)band.setEnabled(!profileLocked);
++    }
+     private void styleBand(SeekBar slider,int i){
+         if(look==EqLook.ORIGINAL){
+             slider.setProgressTintList(ColorStateList.valueOf(0xff39baff));
+@@ -498,6 +560,7 @@ public class AutoCarEqualizerActivity extends Activity {
+                 (selected?0xff285073:0xff101d2b):(selected?look.top:look.end)));
+         }
+         profile.setText("Perfil: "+(selectedProfile<0?"Personalizado":AutoCarEqPolicy.PROFILES[selectedProfile])+"  ▾");
++        refreshProfileLock();
+     }
+     private void applyCurveToEngine(){
+         if(eq==null||!eq.hasControl())throw new IllegalStateException();
+@@ -507,6 +570,7 @@ public class AutoCarEqualizerActivity extends Activity {
+         }
+     }
+     private void applyPreset(int chosen){
++        if(profileLocked)return;
+         int[] next=AutoCarEqPolicy.profileCurve(chosen);
+         System.arraycopy(next,0,curve,0,curve.length);
+         selectedProfile=chosen;refreshBands();updateProfile();
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+index 4b032db..e807cb2 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -150,6 +150,52 @@ public class AutoCarR4Test {
+             assertTrue(byDesc(root(c.get()),"Painel 6 • Neon").isSelected());
+         }finally{prefs.edit().clear().commit();}
+     }
++    @Test public void separateEqProfileAndAutoCarLocksPreventEditsAndSurviveReopening() throws Exception {
++        Context app=RuntimeEnvironment.getApplication();
++        android.content.SharedPreferences ui=app.getSharedPreferences("guardian_ui",Context.MODE_PRIVATE);
++        android.content.SharedPreferences cabinPrefs=app.getSharedPreferences("autocar_cabin_visual",Context.MODE_PRIVATE);
++        ui.edit().remove("guardian_eq_profile_locked").commit();
++        cabinPrefs.edit().clear().putInt("speaker0",40).putInt("speaker1",65).commit();
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            ViewGroup main=root(c.get());
++            View profileLock=byDesc(main,"Fixar perfil do equalizador");
++            View cabinLock=byDesc(main,"Fixar ajustes de volume do AutoCar");
++            android.widget.Switch power=(android.widget.Switch)byDesc(main,"Ativar equalização experimental");
++            SeekBar eqBand=(SeekBar)byDesc(main,"Ganho desejado em 63 hertz");
++            SeekBar carBand=(SeekBar)byDesc(main,"Portas dianteiras • Motorista");
++            find(main,"Graves").performClick();
++            int curveProgress=eqBand.getProgress();
++            assertTrue(profileLock.performClick());assertTrue(profileLock.isSelected());
++            assertFalse(eqBand.isEnabled());assertFalse(find(main,"Rock").isEnabled());
++            find(main,"Rock").performClick();
++            assertEquals(curveProgress,eqBand.getProgress());
++            assertNotNull(find(main,"Perfil: Graves  ▾"));
++            assertFalse(power.isChecked());assertTrue(power.isEnabled());
++            assertTrue(byDesc(main,"Escolher aparência do GuardianEQ").isEnabled());
++            assertTrue(cabinLock.performClick());assertTrue(cabinLock.isSelected());
++            assertFalse(carBand.isEnabled());assertFalse(find(main,"Restaurar").isEnabled());
++            find(main,"Restaurar").performClick();assertEquals(40,carBand.getProgress());
++            byDesc(main,"Painel 6 • Neon").performClick();
++            SeekBar newBand=(SeekBar)byDesc(main,"Portas dianteiras • Motorista");
++            assertEquals(40,newBand.getProgress());assertFalse(newBand.isEnabled());
++            assertTrue(byDesc(main,"Fixar ajustes de volume do AutoCar").isSelected());
++        }
++        try(ActivityController<CarMicActivity> c=Robolectric.buildActivity(CarMicActivity.class).setup()){
++            ViewGroup main=root(c.get());
++            View profileLock=byDesc(main,"Fixar perfil do equalizador"),cabinLock=byDesc(main,"Fixar ajustes de volume do AutoCar");
++            assertTrue(profileLock.isSelected());assertTrue(cabinLock.isSelected());
++            assertNotNull(find(main,"Perfil: Graves  ▾"));
++            assertFalse(((android.widget.Switch)byDesc(main,"Ativar equalização experimental")).isChecked());
++            assertEquals(40,((SeekBar)byDesc(main,"Portas dianteiras • Motorista")).getProgress());
++            profileLock.performClick();cabinLock.performClick();
++            assertTrue(find(main,"Rock").isEnabled());
++            assertTrue(byDesc(main,"Portas dianteiras • Motorista").isEnabled());
++            find(main,"Rock").performClick();assertNotNull(find(main,"Perfil: Rock  ▾"));
++        }finally{
++            ui.edit().remove("guardian_eq_profile_locked").remove("guardian_eq_locked_profile").commit();
++            cabinPrefs.edit().clear().commit();
++        }
++    }
+     @Test public void deviceSoundSettingsMovedAndActionWorks() throws Exception {
+         try(ActivityController<AutoCarSettingsActivity> c=Robolectric.buildActivity(AutoCarSettingsActivity.class).setup()){
+             AutoCarSettingsActivity activity=c.get();ViewGroup main=root(activity);
