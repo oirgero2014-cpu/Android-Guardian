@@ -1,7 +1,7 @@
-name: Guardian 0.22.74 - EQ profile and AutoCar adjustment locks
+name: Guardian 0.22.75 - Shizuku and ADB connection lock appearance
 on:
   push:
-    branches: [guardian146-profile-and-cabin-locks]
+    branches: [guardian147-connection-locks]
     paths:
       - '.github/workflows/guardian50-recorder-test.yml'
 permissions:
@@ -120,7 +120,10 @@ jobs:
           echo 'b279075830400f67ccf56e2698ab1d6f102202ea2993b97d1b00d1ea28c1f6d7  patches/guardian146-profile-and-cabin-locks.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian146-profile-and-cabin-locks.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian146-profile-and-cabin-locks.patch
-      - name: Advance only the version metadata to Build 146
+          echo '91bce6feeaafe81935b746ec2e74f2d4442e97fad98680b63a5eccee1f8dfd79  patches/guardian147-connection-locks.patch' | sha256sum -c -
+          patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian147-connection-locks.patch
+          patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian147-connection-locks.patch
+      - name: Advance only the version metadata to Build 147
         working-directory: Guardian48-Fonte-116-r11-revisada
         shell: bash
         run: |
@@ -132,7 +135,7 @@ jobs:
           old="versionCode 124; versionName '0.22.52'"
           assert s.count(old)==1
           assert "'.test50recorder'" in s
-          p.write_text(s.replace(old, "versionCode 146; versionName '0.22.74'"))
+          p.write_text(s.replace(old, "versionCode 147; versionName '0.22.75'"))
           PY
       - name: Use Google-hosted mirror of Maven Central for CI dependencies
         working-directory: Guardian48-Fonte-116-r11-revisada
@@ -230,8 +233,8 @@ jobs:
           test -s "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging "$apk" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='146' versionName='0.22.74'" verification/package.txt
-          grep -Fx "application-label:'Guardian Teste 0.22.74'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='147' versionName='0.22.75'" verification/package.txt
+          grep -Fx "application-label:'Guardian Teste 0.22.75'" verification/package.txt
           if [ -z "$GUARDIAN_KEYSTORE_B64" ] || [ -z "$GUARDIAN_SIGNING_PASSWORD" ]; then
             echo 'Permanent signing secrets unavailable; refusing to publish an APK.' >&2
             exit 1
@@ -248,15 +251,15 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: be5ca549c28d8b729e8c2044f36870bc3ba395b1546542bff4334b5c0b07d4e8' verification/certificate.txt
           "$tools/zipalign" -c -v 4 "$signed"
           "$tools/aapt2" dump badging "$signed" > verification/package.txt
-          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='146' versionName='0.22.74'" verification/package.txt
+          grep -F "package: name='org.androidguardian.app.test50recorder' versionCode='147' versionName='0.22.75'" verification/package.txt
           mkdir -p release
-          cp "$signed" release/Guardian-0.22.74-Build146.apk
-          sha256sum release/Guardian-0.22.74-Build146.apk
+          cp "$signed" release/Guardian-0.22.75-Build147.apk
+          sha256sum release/Guardian-0.22.75-Build147.apk
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.verify.outputs.signed == 'true'
         with:
-          name: guardian-0.22.74-build146-signed
-          path: release/Guardian-0.22.74-Build146.apk
+          name: guardian-0.22.75-build147-signed
+          path: release/Guardian-0.22.75-Build147.apk
           if-no-files-found: error
           retention-days: 7
