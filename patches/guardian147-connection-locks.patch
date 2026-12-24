@@ -1,0 +1,92 @@
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+index 59fa55f..4016786 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarConnectionPanel.java
+@@ -6,7 +6,6 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.SharedPreferences;
+ import android.content.pm.PackageManager;
+-import android.content.res.ColorStateList;
+ import android.graphics.Typeface;
+ import android.graphics.drawable.GradientDrawable;
+ import android.os.SystemClock;
+@@ -61,11 +60,11 @@ final class AutoCarConnectionPanel extends LinearLayout {
+         shizukuCard=card(row,narrow);adbCard=card(row,narrow);
+         icon(shizukuCard,GuardianGlyph.Kind.NX_SHIELD,GREEN);
+         label(shizukuCard,"Shizuku",18,WHITE,true);
+-        shizukuSwitch=toggle(shizukuCard,"Conectar ou autorizar Shizuku",GREEN);
++        shizukuSwitch=toggle(shizukuCard,"Conectar ou autorizar Shizuku");
+         shizukuStatus=label(shizukuCard,"",13,GREEN,false);
+         icon(adbCard,GuardianGlyph.Kind.TERMINAL,BLUE);
+         label(adbCard,"ADB",18,WHITE,true);
+-        adbSwitch=toggle(adbCard,"Ativar diagnóstico ADB/DUMP",BLUE);
++        adbSwitch=toggle(adbCard,"Ativar diagnóstico ADB/DUMP");
+         adbStatus=label(adbCard,"",13,BLUE,false);
+         shizukuSwitch.setOnClickListener(v->{if(!updating)changeShizuku();});
+         adbSwitch.setOnClickListener(v->{if(!updating)changeAdb();});
+@@ -97,13 +96,23 @@ final class AutoCarConnectionPanel extends LinearLayout {
+         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+         parent.addView(icon,dp(35),dp(35));
+     }
+-    private Switch toggle(LinearLayout parent,String desc,int color){
+-        Switch s=new Switch(host);s.setShowText(false);s.setMinHeight(dp(48));s.setSwitchMinWidth(dp(58));
++    // Retain the native Switch interaction and checked state; only draw a
++    // padlock instead of the thumb/track. The system permission flow stays intact.
++    private final class ConnectionLock extends Switch {
++        private final GuardianGlyph open=new GuardianGlyph(GuardianGlyph.Kind.UNLOCK,0xffff5555);
++        private final GuardianGlyph closed=new GuardianGlyph(GuardianGlyph.Kind.LOCK,0xff32ef9a);
++        ConnectionLock(){super(AutoCarConnectionPanel.this.host);setShowText(false);}
++        @Override protected void onDraw(android.graphics.Canvas canvas){
++            GuardianGlyph glyph=isChecked()?closed:open;
++            int size=Math.min(dp(34),Math.min(getWidth(),getHeight()));
++            int x=(getWidth()-size)/2,y=(getHeight()-size)/2;
++            glyph.setBounds(x,y,x+size,y+size);glyph.draw(canvas);
++        }
++    }
++    private Switch toggle(LinearLayout parent,String desc){
++        Switch s=new ConnectionLock();s.setMinHeight(dp(48));s.setSwitchMinWidth(dp(58));
+         s.setContentDescription(desc);s.setSaveEnabled(false);
+-        int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
+-        s.setThumbTintList(new ColorStateList(states,new int[]{0xffe2fff7,0xffc1ccd0}));
+-        s.setTrackTintList(new ColorStateList(states,new int[]{color,0xff52616b}));
+-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(48));p.gravity=Gravity.CENTER;
++        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(58),dp(48));p.gravity=Gravity.CENTER;
+         parent.addView(s,p);return s;
+     }
+     private GradientDrawable surface(int[] colors,int edge,int radius,int stroke){
+@@ -159,6 +168,10 @@ final class AutoCarConnectionPanel extends LinearLayout {
+             shizukuSwitch.setContentDescription(active?"Pausar e abrir Shizuku para revogar":"Conectar ou autorizar Shizuku");
+             adbSwitch.setChecked(adb);adbSwitch.setEnabled(LocalDiagnosticAccess.supported());
+             adbSwitch.setContentDescription(adb?"Pausar diagnóstico ADB/DUMP":"Ativar diagnóstico ADB/DUMP");
++            shizukuSwitch.setStateDescription(active?"Cadeado fechado · Shizuku autorizado e ativo":
++                pending?"Cadeado aberto · aguardando autorização":"Cadeado aberto · Shizuku não ativo");
++            adbSwitch.setStateDescription(adb?"Cadeado fechado · uso local DUMP ativo":
++                "Cadeado aberto · uso local DUMP inativo");
+         }finally{updating=false;}
+         String s=pending?"Aguardando autorização":active?"Autorizado · ativo":state==ShizukuUsage.State.PAUSED?ShizukuConnectionModel.pausedLabel(ShizukuUsage.authorizationState(host)):
+             state==ShizukuUsage.State.NEEDS_PERMISSION?"Falta autorizar":state==ShizukuUsage.State.UNSUPPORTED?"Indisponível":"Desconectado";
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
+index d3fd2ce..774445b 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarConnectionPanelTest.java
+@@ -46,12 +46,19 @@ public class AutoCarConnectionPanelTest {
+             assertSame(body,panel.getParent());assertEquals(body.indexOfChild(cabin)+1,body.indexOfChild(panel));
+             assertEquals(2,panel.selectedStyle());
+             assertNotNull(find(panel,"Shizuku"));assertNotNull(find(panel,"ADB"));
+-            assertFalse(locate(panel,Switch.class).isChecked());
++            Switch shizuku=locate((View)find(panel,"Shizuku").getParent(),Switch.class);
++            Switch adb=locate((View)find(panel,"ADB").getParent(),Switch.class);
++            assertNotNull(shizuku);assertNotNull(adb);
++            assertFalse(shizuku.isChecked());assertFalse(adb.isChecked());
++            assertTrue(shizuku.getStateDescription().toString().startsWith("Cadeado aberto"));
++            assertTrue(adb.getStateDescription().toString().startsWith("Cadeado aberto"));
+             for(int i=0;i<6;i++){
+                 assertTrue(find(panel,new String[]{"Verde","Grafite","Cristal","Transparente","Preto","Branco"}[i]).performClick());
+                 assertEquals(i,panel.selectedStyle());
+                 assertFalse(ShizukuUsage.enabled(app));
+                 assertFalse(LocalDiagnosticAccess.optedIn(app));
++                panel.refresh();
++                assertFalse(shizuku.isChecked());assertFalse(adb.isChecked());
+             }
+             find(panel,"Grafite").performClick();
+             assertEquals(1,prefs.getInt("style",-1));
