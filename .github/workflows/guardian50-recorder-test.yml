@@ -108,7 +108,7 @@ jobs:
           echo '9cb2d34bc9de492680ccc85484f030a1e160d9ce8d35c430d955a71813dc40d0  patches/guardian142-clear-eq.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian142-clear-eq.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian142-clear-eq.patch
-          echo '1a307fcb44c91c8055b9f45b2589522c96115d2686090dcf998639191e09f9eb  patches/guardian143-shared-lock-bars.patch' | sha256sum -c -
+          echo 'ac0c343440b2b1d2d7dd2c8493a0ec44b59eee4abab09dd02d1b743c16591a53  patches/guardian143-shared-lock-bars.patch' | sha256sum -c -
           patch --dry-run --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian143-shared-lock-bars.patch
           patch --batch --forward --fuzz=0 -p1 -d Guardian48-Fonte-116-r11-revisada < patches/guardian143-shared-lock-bars.patch
       - name: Advance only the version metadata to Build 143
