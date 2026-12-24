@@ -1,0 +1,242 @@
+diff --git a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+index ee5b903..461170f 100644
+--- a/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
++++ b/app/src/androidTest/java/org/androidguardian/app/RecorderBoosterProbe.java
+@@ -103,6 +103,9 @@ public final class RecorderBoosterProbe extends Instrumentation {
+                 View check=control(root,"Entendo os riscos");
+                 if(accept==null||check==null||!accept.isShown())continue;
+                 require(!accept.isEnabled(),"gain enabled before consent");
++                android.graphics.Rect visible=new android.graphics.Rect();
++                require(accept.getGlobalVisibleRect(visible)&&visible.height()>=accept.getHeight(),
++                        "activation button is clipped");
+                 require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),
+                         "consent must start unchecked");
+                 // CompoundButton toggles its checked state before View.performClick().
+diff --git a/app/src/main/java/org/androidguardian/app/AutoCarTransport.java b/app/src/main/java/org/androidguardian/app/AutoCarTransport.java
+index 7c9ea28..776d2f5 100644
+--- a/app/src/main/java/org/androidguardian/app/AutoCarTransport.java
++++ b/app/src/main/java/org/androidguardian/app/AutoCarTransport.java
+@@ -21,6 +21,9 @@ import java.util.function.BooleanSupplier;
+ final class AutoCarTransport {
+     interface Status {
+         void show(String text);
++        default void requestDirectAccess(){
++            show("Controle direto precisa de acesso às sessões de mídia. Autorize o Guardian.");
++        }
+         default void chooseYouTubeControl(){
+             show("Abra o controle de música do AutoCar para configurar o YouTube ou usar o modo Android.");
+         }
+@@ -82,13 +85,14 @@ final class AutoCarTransport {
+         permitted=guard;
+         dispatchFinished=finished;
+         target=player;
+-        if(player==AutoCarPlayer.YOUTUBE){
+-            // The user can switch video, app or account between any two taps.
++        // Prefer the exact active player on every explicit command. Do not send
++        // a system-wide key from the green lock, or route to a different app.
++        controller=MediaSessionAccess.current(context,false,player);
++        if(controller==null&&player==AutoCarPlayer.YOUTUBE)
+             controller=MediaSessionAccess.youtube(context);
+-            if(controller!=null){
+-                dispatch(cmd,label,status);
+-                return;
+-            }
++        if(controller!=null){
++            dispatch(cmd,label,status);
++            return;
+         }
+         status.show("Conectando ao "+player.label+"…");
+         List<ComponentName> services=new ArrayList<>();
+@@ -194,7 +198,8 @@ final class AutoCarTransport {
+             boolean youtubePlay=target==AutoCarPlayer.YOUTUBE && cmd==AutoCarMediaKeys.Command.PLAY;
+             completeDispatch();close();
+             if(youtubePlay&&!MediaSessionAccess.enabled(context))status.chooseYouTubeControl();
+-            else status.show("Comando recusado. Tente o modo Android.");
++            else if(!MediaSessionAccess.enabled(context))status.requestDirectAccess();
++            else status.show("Comando recusado pela sessão selecionada. Abra o player e tente novamente.");
+         }finally{completeDispatch();}
+     }
+ 
+@@ -233,7 +238,7 @@ final class AutoCarTransport {
+             }else if(cmd==AutoCarMediaKeys.Command.PLAY){
+                 status.chooseYouTubeControl();
+             }else{
+-                status.show("Toque em Tocar para configurar o YouTube ou marque Modo Android.");
++                status.requestDirectAccess();
+             }
+             return;
+         }
+@@ -252,7 +257,8 @@ final class AutoCarTransport {
+         }catch(RuntimeException ignored){
+             // No verified direct command.
+         }finally{completeDispatch();}
+-        status.show(target.label+" não liberou controle direto. Ative o modo Android e tente novamente.");
++        if(!MediaSessionAccess.enabled(context))status.requestDirectAccess();
++        else status.show(target.label+" não liberou controle direto. Abra o player e tente novamente.");
+     }
+ }
+ 
+diff --git a/app/src/main/java/org/androidguardian/app/CarMicActivity.java b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+index e234587..abbe208 100644
+--- a/app/src/main/java/org/androidguardian/app/CarMicActivity.java
++++ b/app/src/main/java/org/androidguardian/app/CarMicActivity.java
+@@ -299,7 +299,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+             if(continuity.armed())stopExtraGain("Player alterado. Ative o Booster para a nova seleção.");
+             transport.close();
+             getPreferences(MODE_PRIVATE).edit().putBoolean("systemMedia",on).apply();
+-            mediaStatus.setText(on?"O Android escolhe o player.":lastOpenedPlayer==null?"Escolha um aplicativo acima.":"Controle direto • "+lastOpenedPlayer.label);
++            mediaStatus.setText(on?"Modo Android · o sistema escolhe o player.":lastOpenedPlayer==null?"Modo Guardian · escolha um aplicativo acima.":"Modo Guardian · controle direto de "+lastOpenedPlayer.label);
+             refreshPlayerShortcuts();
+         });
+         panel.addView(systemMedia,-1,-2);
+@@ -461,19 +461,32 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         }
+         if(!skipAccess&&offerBoosterAccess(step))return;
+         CheckBox accept=new CheckBox(this);
+-        accept.setText(equalizer?"Entendo os riscos para a audição e os alto-falantes e quero ativar o equalizador e a sessão compartilhada com o Booster.":"Entendo os riscos para a audição e os alto-falantes e quero ativar o Booster.");
+-        accept.setPadding(dp(20),dp(8),dp(20),dp(8));
+-        String selection=equalizer?"GuardianEQ e Booster são ativados juntos. Ganho inicial: "+step+"%, sem alterar o volume do telefone. Os ajustes DSP podem afetar o nível sonoro.":step>0?"Ganho escolhido de "+step+"%. O aumento será gradual."
+-            :"Comece em 0% e ajuste com o botão + ou a barra.";
++        accept.setText("Entendo os riscos para a audição e os alto-falantes.");
++        accept.setPadding(0,dp(8),0,dp(8));
++        String selection=equalizer?"GuardianEQ e Booster serão ativados juntos. Ganho inicial: "+step+"%, sem alterar o volume do telefone.":"Ganho inicial: "+step+"%. O aumento será gradual.";
++        // Keep the entire explanation and consent in ONE scrollable area.
++        // AlertDialog's button row must remain separate from that area.
++        ScrollView consentScroll=new ScrollView(this);
++        LinearLayout consentContent=new LinearLayout(this);
++        consentContent.setOrientation(LinearLayout.VERTICAL);
++        consentContent.setPadding(dp(24),dp(12),dp(24),dp(8));
++        TextView warning=new TextView(this);
++        warning.setTextSize(16);
++        warning.setText(selection+"\n\nReduza o volume antes de testar, sem fones e com o carro parado. Se houver distorção, reduza o ganho. "
++            +"O DSP precisa de música e sessão compatível; com o gravador ligado, use Shizuku autorizado. Não há ganho global.");
++        consentContent.addView(warning,-1,-2);
++        consentContent.addView(accept,-1,-2);
++        TextView details=new TextView(this);
++        details.setTextSize(14);
++        details.setText("Detalhes: até +7,54 dB de ganho direto e +2 dB antes do limitador (+9,54 dB nominal). Limites alternativos: +6,02 dB com limitador ou +3 dB no modo básico. "
++            +"Entre músicas, o ganho retorna gradualmente na mesma saída e player compatível. Zerar remove o ganho. "
++            +"A mudança de saída exige nova autorização; falhas removem o ganho até revalidar a sessão. "
++            +"Use Parar na notificação para desligar. O Android pode interromper o serviço.");
++        consentContent.addView(details,-1,-2);
++        consentScroll.addView(consentContent,-1,-2);
+         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+-            .setTitle("Volume Booster")
+-            .setMessage(selection+"\n\nReduza o volume do aparelho antes de testar, sem fones e com o carro parado. "
+-                +"Se ouvir distorção, reduza o ganho.\n\nO efeito só começa com música. Entre músicas, a autorização permanece ativa e o ganho retorna gradualmente na mesma saída e player compatível. "
+-                +"Com a notificação do Guardian ativa, o ganho pode continuar enquanto você usa o player; use Parar na notificação para desligar. "
+-                +"Em sessões compatíveis, o reforço ampliado soma até +7,54 dB de ganho direto e até +2 dB nos trechos menos intensos antes do limitador (máximo nominal +9,54 dB). O limitador reduz picos. Se o reforço não for aceito, permanecem os limites anteriores de +6,02 dB com limitador ou +3 dB no modo básico. O equalizador DSP requer uma sessão compatível. Zerar remove o ganho.\n\n"
+-                +"Com o gravador ligado, só a sessão da música pode receber ganho. Autorize o Shizuku e use um player compatível. "
+-                +"Não há ganho global. Mudança de saída exige nova autorização. Se a sessão de áudio falhar, o ganho é removido e só retorna após nova validação da sessão. O Android pode interromper o serviço.")
+-            .setView(accept).setNegativeButton("Cancelar",null)
++            .setTitle(equalizer?"Ativar Booster e GuardianEQ":"Ativar Volume Booster")
++            .setView(consentScroll).setNegativeButton("Cancelar",null)
+             .setPositiveButton("Ativar",(d,w)->{
+                 if(accept.isChecked()){
+                     if(equalizer)markSessionEqualizerRequested();
+@@ -994,7 +1007,19 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     private final AutoCarTransport.Status transportStatus=new AutoCarTransport.Status(){
+         @Override public void show(String message){mediaStatus.setText(message);}
+         @Override public void chooseYouTubeControl(){offerYouTubeControl();}
++        @Override public void requestDirectAccess(){offerDirectControlAccess();}
+     };
++    private void offerDirectControlAccess(){
++        if(!visibleForPlay()||systemMedia.isChecked()||lastOpenedPlayer==null)return;
++        if(youtubeChoice!=null&&youtubeChoice.isShowing())return;
++        mediaStatus.setText("Modo Guardian · autorize o acesso às sessões de mídia para controlar "+lastOpenedPlayer.label+".");
++        youtubeChoice=new android.app.AlertDialog.Builder(this)
++            .setTitle("Controle direto do Guardian")
++            .setMessage("O cadeado verde mantém o controle direto do player selecionado. Para acessar a sessão de música, o Android pode exigir autorização de acesso às notificações. Não lemos nem salvamos mensagens. Autorize e volte para usar os botões.")
++            .setPositiveButton("Autorizar",(dialog,which)->openMediaSettings())
++            .setNegativeButton("Agora não",null).create();
++        youtubeChoice.show();
++    }
+     private void offerYouTubeControl(){
+         if(!visibleForPlay()||lastOpenedPlayer!=AutoCarPlayer.YOUTUBE||systemMedia.isChecked())return;
+         if(youtubeChoice!=null&&youtubeChoice.isShowing())return;
+@@ -1032,7 +1057,7 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+     }
+     private void sendMedia(AutoCarMediaKeys.Command command,String label,AutoCarTransport.Status status){
+         if(!systemMedia.isChecked()){
+-            if(lastOpenedPlayer==null){status.show("Escolha um aplicativo acima.");return;}
++            if(lastOpenedPlayer==null){status.show("Modo Guardian · escolha um aplicativo acima.");return;}
+             transport.send(lastOpenedPlayer,command,label,status);
+             return;
+         }
+@@ -1055,8 +1080,8 @@ public final class CarMicActivity extends AutoCarEqualizerActivity {
+         if(returningFromMediaSettings){
+             returningFromMediaSettings=false;
+             mediaStatus.setText(MediaSessionAccess.enabled(this)
+-                ?"Controle direto disponível. Toque em Tocar para retomar o YouTube."
+-                :"Controle direto sem autorização. Você pode usar o modo Android.");
++                ?"Modo Guardian · acesso autorizado. Toque no controle de música desejado."
++                :"Modo Guardian · acesso ainda não autorizado. O cadeado vermelho seleciona o modo Android.");
+         }
+         refreshPlayerShortcuts();refreshMixerControls();ui.removeCallbacks(refresh);refresh.run();
+     }
+diff --git a/app/src/main/java/org/androidguardian/app/MediaSessionAccess.java b/app/src/main/java/org/androidguardian/app/MediaSessionAccess.java
+index 2112201..b5cb191 100644
+--- a/app/src/main/java/org/androidguardian/app/MediaSessionAccess.java
++++ b/app/src/main/java/org/androidguardian/app/MediaSessionAccess.java
+@@ -33,8 +33,13 @@ public final class MediaSessionAccess extends NotificationListenerService {
+         try{
+             MediaSessionManager manager=context.getSystemService(MediaSessionManager.class);
+             if(manager==null)return null;
+-            android.media.session.MediaSession.Token token=manager.getMediaKeyEventSession();
+-            MediaController preferred=token==null?null:new MediaController(context,token);
++            MediaController preferred=null;
++            // Some Android variants deny the global media-key query even
++            // with an allowed notification listener; still try exact sessions.
++            try{
++                android.media.session.MediaSession.Token token=manager.getMediaKeyEventSession();
++                if(token!=null)preferred=new MediaController(context,token);
++            }catch(RuntimeException keySessionUnavailable){}
+             if(system)return preferred;
+             if(preferred!=null&&player.pkg.equals(preferred.getPackageName()))return preferred;
+             MediaController found=null;
+diff --git a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+index 3264867..1a66a65 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
++++ b/app/src/screenTest/java/org/androidguardian/app/AutoCarR4Test.java
+@@ -141,8 +141,17 @@ public class AutoCarR4Test {
+             assertNotNull(confirm);assertTrue(confirm.isShowing());
+             // Dialog.onShow is posted to the main looper; wait for consent gating.
+             shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+-            assertEquals("Volume Booster",shadowOf(confirm).getTitle().toString());
+-            assertFalse(confirm.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
++            assertEquals("Ativar Booster e GuardianEQ",shadowOf(confirm).getTitle().toString());
++            android.widget.Button activate=confirm.getButton(AlertDialog.BUTTON_POSITIVE);
++            android.widget.CheckBox consent=(android.widget.CheckBox)find(confirm.getWindow().getDecorView(),
++                "Entendo os riscos para a audição e os alto-falantes.");
++            assertNotNull(consent);
++            assertTrue(consent.getParent().getParent() instanceof android.widget.ScrollView);
++            assertFalse(activate.isEnabled());
++            consent.setChecked(true);
++            assertTrue(activate.isEnabled());
++            consent.setChecked(false);
++            assertFalse(activate.isEnabled());
+             confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+             assertFalse(activity.extraGain.active());
+         }
+diff --git a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+index b15075a..30ddef9 100644
+--- a/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
++++ b/app/src/screenTest/java/org/androidguardian/app/PhoneRecorderTest.java
+@@ -420,10 +420,17 @@ public class PhoneRecorderTest {
+             assertEquals(0xff32ef9a,lock.getCurrentTextColor());
+             assertEquals("Cadeado fechado: controle direto do Guardian",lock.getStateDescription());
+             assertFalse(a.getPreferences(android.content.Context.MODE_PRIVATE).getBoolean("systemMedia",true));
++            find(root(a),"Tocar").performClick();
++            TextView directStatus=org.robolectric.util.ReflectionHelpers.getField(a,"mediaStatus");
++            assertTrue(directStatus.getText().toString().contains("Modo Guardian"));
++            // No explicit player: the green lock must not dispatch a system key.
++            assertTrue(directStatus.getText().toString().contains("escolha um aplicativo"));
+             lock.performClick();
+             assertTrue(lock.isChecked());
+             assertEquals(0xffff5555,lock.getCurrentTextColor());
+             assertTrue(a.getPreferences(android.content.Context.MODE_PRIVATE).getBoolean("systemMedia",false));
++            find(root(a),"Tocar").performClick();
++            assertTrue(directStatus.getText().toString().contains("comando enviado ao Android"));
+         }
+     }
+ 
